@@ -1,0 +1,8 @@
+{
+  "name": "Remix e-bookBd - বাংলা ই-বুক লাইব্রেরি",
+  "description": "ই-বুকবিডি: নিখরচায় বাংলা পিডিএফ ই-বুক লাইব্রেরি ও রিডার। অনুসন্ধান, পঠন অগ্রগতি সংরক্ষণ ও বই আপলোড।",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

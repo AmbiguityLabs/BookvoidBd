@@ -1,0 +1,330 @@
+/**
+ * Auth Context for e-bookBd
+ * 100% Real Supabase Authentication & Session Management
+ * Direct integration with https://msuetondmaoivismldpy.supabase.co
+ * Provides real user profile, genuine JWT token for Worker, and role state.
+ */
+
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
+import type { Profile, UserRole, UserPreferences } from '../types';
+
+interface AuthContextType {
+  user: Profile | null;
+  supabaseUser: any | null;
+  token: string | null;
+  role: UserRole;
+  isAdminOrMod: boolean;
+  isAdmin: boolean;
+  isLoading: boolean;
+  isAuthModalOpen: boolean;
+  authModalMode: 'signin' | 'signup';
+  openAuthModal: (mode?: 'signin' | 'signup') => void;
+  closeAuthModal: () => void;
+  signIn: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
+  signUp: (email: string, pass: string, displayName: string, username: string) => Promise<{ success: boolean; error?: string }>;
+  signOut: () => Promise<void>;
+  updatePreferences: (prefs: Partial<UserPreferences>) => Promise<void>;
+  updateProfileDetails: (details: { display_name?: string; bio?: string }) => Promise<{ success: boolean; error?: string }>;
+  refreshProfile: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [supabaseUser, setSupabaseUser] = useState<any | null>(null);
+  const [user, setUser] = useState<Profile | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
+
+  const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
+    setAuthModalMode(mode);
+    setIsAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setIsAuthModalOpen(false);
+  }, []);
+
+  // Fetch full profile from Supabase
+  const loadProfile = useCallback(async (userId: string, email?: string, userMetadata?: any) => {
+    try {
+      const p = await getProfile(userId);
+      if (p) {
+        setUser({
+          ...p,
+          email: email || p.email,
+        });
+      } else {
+        const fallbackProfile: Profile = {
+          id: userId,
+          email: email,
+          username: userMetadata?.username || (email ? email.split('@')[0] : 'reader'),
+          display_name: userMetadata?.display_name || userMetadata?.username || 'পাঠক',
+          avatar_url: null,
+          bio: null,
+          role: email === 'sb2127061@gmail.com' ? 'admin' : 'user',
+          banned: false,
+          preferences: {
+            theme: 'light',
+            palette: 'indigo',
+            bengali_digits: true,
+            notifications_enabled: true,
+          },
+          created_at: new Date().toISOString(),
+        };
+        setUser(fallbackProfile);
+      }
+    } catch (err) {
+      console.warn('Error loading profile from Supabase:', err);
+    }
+  }, []);
+
+  // Initialize session and listen for auth state changes
+  useEffect(() => {
+    let mounted = true;
+
+    async function initSession() {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) {
+          console.warn('Supabase getSession error:', error.message);
+        }
+
+        if (session && session.user && mounted) {
+          setSupabaseUser(session.user);
+          setToken(session.access_token);
+          await loadProfile(
+            session.user.id,
+            session.user.email,
+            session.user.user_metadata
+          );
+        } else if (mounted) {
+          setSupabaseUser(null);
+          setUser(null);
+          setToken(null);
+        }
+      } catch (err) {
+        console.warn('Auth init error:', err);
+      } finally {
+        if (mounted) setIsLoading(false);
+      }
+    }
+
+    initSession();
+
+    // Listen to real auth state changes
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      async (_event, session) => {
+        if (!mounted) return;
+
+        if (session && session.user) {
+          setSupabaseUser(session.user);
+          setToken(session.access_token);
+          await loadProfile(
+            session.user.id,
+            session.user.email,
+            session.user.user_metadata
+          );
+        } else {
+          setSupabaseUser(null);
+          setUser(null);
+          setToken(null);
+        }
+        setIsLoading(false);
+      }
+    );
+
+    return () => {
+      mounted = false;
+      authListener?.subscription?.unsubscribe();
+    };
+  }, [loadProfile]);
+
+  // Real Sign In with Supabase email & password
+  const signIn = async (email: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password: pass,
+      });
+
+      if (error) {
+        let msg = error.message;
+        if (msg.includes('Invalid login credentials')) {
+          msg = 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';
+        } else if (msg.includes('Email not confirmed')) {
+          msg = 'আপনার ইমেইল ঠিকানা এখনো নিশ্চিত করা হয়নি।';
+        } else if (msg.includes('User not found')) {
+          msg = 'এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।';
+        }
+        return { success: false, error: msg };
+      }
+
+      if (data.session) {
+        setSupabaseUser(data.user);
+        setToken(data.session.access_token);
+        if (data.user) {
+          await loadProfile(data.user.id, data.user.email, data.user.user_metadata);
+        }
+        closeAuthModal();
+        return { success: true };
+      }
+
+      return { success: false, error: 'লগইন ব্যর্থ হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'নেটওয়ার্ক সংযোগে ত্রুটি দেখা দিয়েছে।' };
+    }
+  };
+
+  // Real Sign Up with Supabase
+  const signUp = async (
+    email: string,
+    pass: string,
+    displayName: string,
+    username: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (cleanUsername.length < 3 || cleanUsername.length > 30) {
+        return { success: false, error: 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের মধ্যে হতে হবে (শুধু ইংরেজি ছোট অক্ষর, সংখ্যা ও _)।' };
+      }
+
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password: pass,
+        options: {
+          data: {
+            username: cleanUsername,
+            display_name: displayName.trim() || cleanUsername,
+          },
+        },
+      });
+
+      if (error) {
+        let msg = error.message;
+        if (msg.includes('User already registered')) {
+          msg = 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট নিবন্ধিত রয়েছে। লগইন করুন।';
+        } else if (msg.includes('Password should be at least')) {
+          msg = 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।';
+        } else if (msg.includes('invalid format')) {
+          msg = 'অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।';
+        }
+        return { success: false, error: msg };
+      }
+
+      if (data.session) {
+        setSupabaseUser(data.user);
+        setToken(data.session.access_token);
+        if (data.user) {
+          await loadProfile(data.user.id, data.user.email, data.user.user_metadata);
+        }
+        closeAuthModal();
+        return { success: true };
+      } else if (data.user) {
+        return {
+          success: true,
+          error: 'নিবন্ধন সম্পন্ন হয়েছে! আপনার ইনবক্সে ভেরিফিকেশন লিঙ্ক পাঠানো হয়েছে।',
+        };
+      }
+
+      return { success: false, error: 'নিবন্ধন প্রক্রিয়া সম্পন্ন করা যায়নি।' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'নিবন্ধন প্রক্রিয়া ব্যর্থ হয়েছে।' };
+    }
+  };
+
+  // Sign Out
+  const signOut = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.warn('Sign out error:', err);
+    } finally {
+      setSupabaseUser(null);
+      setUser(null);
+      setToken(null);
+    }
+  };
+
+  // Update preferences
+  const updatePreferences = async (prefs: Partial<UserPreferences>) => {
+    if (!user) return;
+    const newPrefs = { ...user.preferences, ...prefs };
+    setUser(prev => prev ? { ...prev, preferences: newPrefs } : null);
+    if (user.id) {
+      await updateProfilePreferences(user.id, newPrefs);
+    }
+  };
+
+  // Update profile details
+  const updateProfileDetails = async (details: { display_name?: string; bio?: string }) => {
+    if (!user) return { success: false, error: 'লগইন করা নেই।' };
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          display_name: details.display_name?.trim() || user.display_name,
+          bio: details.bio?.trim() ?? user.bio,
+        })
+        .eq('id', user.id);
+
+      if (error) throw error;
+
+      setUser(prev => prev ? {
+        ...prev,
+        display_name: details.display_name?.trim() || prev.display_name,
+        bio: details.bio?.trim() ?? prev.bio,
+      } : null);
+
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'প্রোফাইল আপডেট ব্যর্থ হয়েছে।' };
+    }
+  };
+
+  const refreshProfile = async () => {
+    if (user?.id) {
+      await loadProfile(user.id, user.email);
+    }
+  };
+
+  const role: UserRole = user?.role || 'user';
+  const isAdmin = role === 'admin';
+  const isAdminOrMod = role === 'admin' || role === 'moderator';
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        supabaseUser,
+        token,
+        role,
+        isAdminOrMod,
+        isAdmin,
+        isLoading,
+        isAuthModalOpen,
+        authModalMode,
+        openAuthModal,
+        closeAuthModal,
+        signIn,
+        signUp,
+        signOut,
+        updatePreferences,
+        updateProfileDetails,
+        refreshProfile,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
+  return context;
+}

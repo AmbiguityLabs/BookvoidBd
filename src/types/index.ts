@@ -1,0 +1,257 @@
+/**
+ * e-bookBd Type Definitions
+ * Source of truth: e-bookBd-AI-docs.md & schema_fixed.sql
+ */
+
+export type UserRole = 'user' | 'moderator' | 'admin';
+
+export type PaletteTheme = 'indigo' | 'crimson' | 'amber' | 'teal';
+
+export interface UserPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  palette?: PaletteTheme;
+  bengali_digits?: boolean;
+  notifications_enabled?: boolean;
+  font_size?: number; // reader font size
+}
+
+export interface Profile {
+  id: string;
+  email?: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  bio: string | null;
+  role: UserRole;
+  banned: boolean;
+  banned_reason?: string | null;
+  banned_at?: string | null;
+  preferences: UserPreferences;
+  created_at: string;
+}
+
+export type BookStatus = 'pending' | 'approved' | 'rejected' | 'removed';
+
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  category: string; // matches categories.name
+  category_id?: number | null;
+  description: string | null;
+  language: string; // 'bn', 'en', etc.
+  pages: number | null;
+  size_bytes: number;
+  sha256: string;
+  file_url: string;
+  cover_url: string | null;
+  status: BookStatus;
+  reject_reason: string | null;
+  uploader_id: string;
+  is_featured: boolean;
+  featured_order: number | null;
+  view_count: number;
+  download_count: number;
+  like_count: number;
+  bookmark_count: number;
+  rating_count: number;
+  rating_avg: number;
+  tags?: string[];
+  created_at: string;
+  updated_at?: string;
+  approved_at?: string | null;
+}
+
+export interface Category {
+  id?: number;
+  name: string;
+  slug: string;
+  description: string | null;
+  parent_id?: number | null;
+  kind?: 'general' | 'level' | 'admission' | 'exam' | 'topic';
+  sort_order: number;
+  is_active: boolean;
+  book_count?: number;
+}
+
+export interface Tag {
+  id?: number;
+  name: string;
+  slug: string;
+  kind?: 'general' | 'subject' | 'topic' | 'exam';
+}
+
+export interface ReadingProgress {
+  user_id: string;
+  book_id: string;
+  last_page: number;
+  updated_at: string;
+  book?: Book;
+}
+
+export interface ContinueReadingItem {
+  book_id: string;
+  last_page: number;
+  updated_at: string;
+  title: string;
+  author: string;
+  pages: number | null;
+  cover_url: string | null;
+  file_url: string;
+  category: string;
+}
+
+export interface Bookmark {
+  user_id: string;
+  book_id: string;
+  note: string | null;
+  created_at: string;
+  book?: Book;
+}
+
+export interface BookReview {
+  id: string;
+  book_id: string;
+  user_id: string;
+  rating: number; // 1 - 5
+  body: string | null;
+  status: 'visible' | 'hidden';
+  created_at: string;
+  author_name?: string;
+  author_avatar?: string | null;
+}
+
+export interface HistoryItem {
+  id: string;
+  user_id: string;
+  book_id: string;
+  action: 'view' | 'download' | 'read';
+  created_at: string;
+  book?: Book;
+}
+
+export interface BookCollection {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  is_public: boolean;
+  created_at: string;
+  book_count?: number;
+  books?: Book[];
+}
+
+export type ReportTargetType = 'book' | 'review' | 'user' | 'collection';
+export type ReportReason = 'copyright' | 'inappropriate' | 'broken_file' | 'spam' | 'other';
+
+export interface Report {
+  id: string;
+  reporter_id: string;
+  target_type: ReportTargetType;
+  target_id: string;
+  reason: ReportReason;
+  details: string | null;
+  status: 'open' | 'resolved' | 'dismissed';
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  kind: string;
+  title: string;
+  body: string;
+  link: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  level: 'info' | 'warning' | 'success';
+  starts_at: string;
+  ends_at: string | null;
+}
+
+export interface SiteSettings {
+  site_name: string;
+  maintenance_mode: boolean;
+  registration_open: boolean;
+  uploads_enabled: boolean;
+  reviews_enabled: boolean;
+  max_upload_mb: number;
+  daily_jobs_per_user: number;
+}
+
+export interface UploadPlanSingle {
+  mode: 'single';
+  url: string;
+  headers?: Record<string, string>;
+}
+
+export interface UploadPlanMulti {
+  mode: 'multi';
+  chunk: number;
+  urls: string[];
+}
+
+export interface UploadPlanExists {
+  mode: 'exists';
+}
+
+export type UploadPlan = UploadPlanSingle | UploadPlanMulti | UploadPlanExists;
+
+export interface UploadInitResponse {
+  token: string;
+  plan: UploadPlan;
+}
+
+export interface UploadCompleteResponse {
+  ok: boolean;
+  book_id: string;
+  status: BookStatus;
+  repo: string;
+  path: string;
+  size: number;
+  sha256: string;
+  name: string;
+  meta: {
+    title: string;
+    author: string;
+    category: string;
+    description: string;
+  };
+  url: string;
+}
+
+export interface AdminStats {
+  total_books: number;
+  approved_books: number;
+  pending_books: number;
+  total_users: number;
+  total_views: number;
+  total_downloads: number;
+  total_reports: number;
+}
+
+export interface BookRequest {
+  id: string;
+  user_id?: string;
+  title: string;
+  author: string;
+  category_id?: number | null;
+  category_name?: string | null;
+  category?: string | null;
+  note?: string | null;
+  status: 'open' | 'fulfilled' | 'rejected';
+  fulfilled_book_id?: string | null;
+  fulfilled_book?: Book | null;
+  reject_reason?: string | null;
+  vote_count: number;
+  i_voted?: boolean;
+  requester_name?: string | null;
+  created_at: string;
+}
+

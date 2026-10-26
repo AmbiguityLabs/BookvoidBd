@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+    
+    /* Design Tokens from §3 e-bookBd base specification */
+    --bg: #F6F7F9;
+    --surface: #FFFFFF;
+    --ink: #14202B;
+    --muted: #52606D;
+    --line: #D9DEE4;
+    --brand: #0B6E6E;
+    --brand-ink: #FFFFFF;
+    --brand-50: #f0fdfa;
+    --brand-100: #ccfbf1;
+    --brand-200: #99f6e4;
+    --brand-500: #0d9488;
+    --brand-600: #0B6E6E;
+    --brand-700: #095959;
+    --brand-800: #084848;
+    --brand-900: #042f2e;
+    --brand-950: #021a19;
+
+    --vote: #B45309;
+    --vote-bg: #FFF1E0;
+    --ok: #166534;
+    --ok-bg: #DCFCE7;
+    --danger: #B42318;
+    --danger-bg: #FEE4E2;
+
+    --radius: 12px;
+    --radius-sm: 8px;
+    --space: 4px;
+
+    /* Semantic mappings */
+    --bg-canvas: var(--bg);
+    --bg-surface: var(--surface);
+    --bg-surface-subtle: #EDF1F5;
+    --text-primary: var(--ink);
+    --text-secondary: var(--muted);
+    --text-muted: #738496;
+    --border-subtle: var(--line);
+    --border-strong: #BDC6D0;
+  }
+
+  .dark {
+    --bg: #0F1720;
+    --surface: #17212B;
+    --ink: #E8EDF2;
+    --muted: #A5B1BD;
+    --line: #2B3946;
+    --brand: #3FB6B0;
+    --brand-ink: #06201F;
+    --brand-50: #042423;
+    --brand-100: #073534;
+    --brand-200: #0d514f;
+    --brand-500: #25a09a;
+    --brand-600: #3FB6B0;
+    --brand-700: #62c7c2;
+    --brand-800: #90dcd8;
+    --brand-900: #c5f1ef;
+    --brand-950: #e7faf9;
+
+    --vote: #F59E0B;
+    --vote-bg: #291C0E;
+    --ok: #22C55E;
+    --ok-bg: #0D2619;
+    --danger: #F87171;
+    --danger-bg: #2E1214;
+
+    --bg-canvas: var(--bg);
+    --bg-surface: var(--surface);
+    --bg-surface-subtle: #1E2B38;
+    --text-primary: var(--ink);
+    --text-secondary: var(--muted);
+    --text-muted: #7A8998;
+    --border-subtle: var(--line);
+    --border-strong: #3F5263;
+  }
+
+  /* Optional Theme Variations */
+  [data-palette="indigo"] {
+    --brand: #4338ca;
+    --brand-600: #4338ca;
+    --brand-700: #3730a3;
+    --brand-ink: #FFFFFF;
+  }
+
+  [data-palette="crimson"] {
+    --brand: #9f1239;
+    --brand-600: #be123c;
+    --brand-700: #9f1239;
+    --brand-ink: #FFFFFF;
+  }
+
+  [data-palette="amber"] {
+    --brand: #b45309;
+    --brand-600: #b45309;
+    --brand-700: #92400e;
+    --brand-ink: #FFFFFF;
+  }
+
+  [data-palette="teal"] {
+    --brand: #0B6E6E;
+    --brand-600: #0B6E6E;
+    --brand-700: #095959;
+    --brand-ink: #FFFFFF;
+  }
+
+  html {
+    font-family: var(--font-bengali);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    line-height: 1.7;
+    min-height: 100vh;
+  }
+
+  /* Bengali typography protections: strictly no mid-conjunct letter-spacing */
+  p, span, h1, h2, h3, h4, h5, h6, a, button, input, textarea, select {
+    letter-spacing: normal !important;
+  }
+
+  /* Focus ring rule */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+/* Custom reader theme styles */
+.reader-theme-light {
+  background-color: #ffffff;
+  color: #111827;
+}
+
+.reader-theme-sepia {
+  background-color: #fbf3e4;
+  color: #3b2c1b;
+}
+
+.reader-theme-dark {
+  background-color: #0b0f19;
+  color: #e2e8f0;
+}
+
+/* GPU-optimized smooth interaction feedback */
+.touch-press {
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.touch-press:active {
+  transform: scale(0.975);
+  transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1);
+}

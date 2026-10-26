@@ -22,25 +22,25 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   ...props
 }) => {
-  const baseClasses = `relative inline-flex items-center justify-center font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-600)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-lg ${fullWidth ? 'w-full' : ''}`;
+  const baseClasses = `relative inline-flex items-center justify-center font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-xl ${fullWidth ? 'w-full' : ''}`;
 
   // Size styling ensuring minimum 44px mobile touch target
   const sizeClasses = {
-    sm: 'min-h-[44px] px-3.5 py-2 text-sm gap-1.5',
-    md: 'min-h-[44px] px-4 py-2.5 text-base gap-2',
-    lg: 'min-h-[48px] px-6 py-3 text-lg gap-2.5',
+    sm: 'min-h-[44px] px-3.5 py-2 text-xs sm:text-sm gap-1.5',
+    md: 'min-h-[44px] px-4 py-2.5 text-sm sm:text-base gap-2',
+    lg: 'min-h-[48px] px-6 py-3 text-base sm:text-lg gap-2.5',
   }[size];
 
-  // Variants using tokens
+  // Variants using master tokens with balanced light/dark contrast
   const variantClasses = {
     primary:
-      'bg-[var(--brand-600)] text-white hover:bg-[var(--brand-700)] active:bg-[var(--brand-800)] shadow-xs border border-[var(--brand-700)]/20',
+      'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold hover:opacity-95 active:opacity-90 shadow-2xs border border-[var(--brand)]/30',
     secondary:
-      'bg-neutral-100 dark:bg-neutral-850 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-800 border border-neutral-300 dark:border-neutral-700',
+      'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--bg)] active:opacity-90 border border-[var(--line)] shadow-2xs',
     ghost:
-      'bg-transparent text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-850',
+      'bg-transparent text-[var(--ink)] hover:bg-[var(--surface)] active:bg-[var(--bg)]',
     danger:
-      'bg-red-600 text-white hover:bg-red-700 active:bg-red-800 shadow-xs border border-red-700/20',
+      'bg-[var(--danger)] text-white hover:opacity-95 active:opacity-90 shadow-2xs border border-[var(--danger)]/30',
   }[variant];
 
   return (

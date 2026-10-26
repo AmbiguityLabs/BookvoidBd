@@ -134,6 +134,7 @@ export const AdminScreen: React.FC = () => {
       await adminApproveBook(book.id, token);
       setPendingBooks((prev) => prev.filter((b) => b.id !== book.id));
       showToast(`"${book.title}" অনুমোদন সম্পন্ন হয়েছে।`);
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
       showError(err.message || 'বই অনুমোদন ব্যর্থ হয়েছে।');
     } finally {
@@ -149,6 +150,7 @@ export const AdminScreen: React.FC = () => {
       await adminRejectBook(rejectingBook.id, rejectReason.trim(), token);
       setPendingBooks((prev) => prev.filter((b) => b.id !== rejectingBook.id));
       showToast(`"${rejectingBook.title}" প্রত্যাখ্যান করা হয়েছে।`);
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
       setRejectingBook(null);
       setRejectReason('');
     } catch (err: any) {

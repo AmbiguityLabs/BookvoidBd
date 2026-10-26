@@ -21,6 +21,7 @@ import type {
   ReportReason,
   Profile,
   BookRequest,
+  HistoryItem,
 } from '../types';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -117,6 +118,25 @@ export async function searchBooks(options: SearchOptions = {}): Promise<Book[]> 
     console.warn('searchBooks query error:', err);
     return [];
   }
+}
+
+/**
+ * Master contract Section B.1 / B.3 §4:
+ * RPC: rpc('search_books', { p_sort: 'newest', p_limit: 6 })
+ * Fetches newest approved books without querying the books table directly.
+ */
+export async function getRecentlyAddedBooks(limit = 6): Promise<Book[]> {
+  const res = await supabase.rpc('search_books', {
+    p_sort: 'newest',
+    p_limit: limit,
+  });
+
+  if (res.error) {
+    console.error('getRecentlyAddedBooks RPC search_books error:', res.error, res);
+    throw res.error;
+  }
+
+  return (res.data || []) as Book[];
 }
 
 /**
@@ -407,6 +427,70 @@ export async function toggleBookmark(userId: string, bookId: string, note?: stri
   } catch (err) {
     console.warn('toggleBookmark error:', err);
     return false;
+  }
+}
+
+/**
+ * Fetch all books uploaded by the current user (all statuses: pending, approved, rejected)
+ */
+export async function getMyUploads(userId: string): Promise<Book[]> {
+  const res = await supabase
+    .from('books')
+    .select('*')
+    .eq('uploader_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (res.error) {
+    console.error('getMyUploads error:', res.error, res);
+    throw res.error;
+  }
+
+  return (res.data || []) as Book[];
+}
+
+/**
+ * Fetch download/view history for user (Master update: ignore read progress, track download & view)
+ */
+export async function getUserHistory(userId: string): Promise<HistoryItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('history')
+      .select(`
+        id,
+        user_id,
+        book_id,
+        action,
+        created_at,
+        book:books(*)
+      `)
+      .eq('user_id', userId)
+      .in('action', ['download', 'view'])
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) throw error;
+    return (data || []).map((row: any) => ({
+      ...row,
+      book: Array.isArray(row.book) ? row.book[0] : row.book,
+    })) as HistoryItem[];
+  } catch (err) {
+    console.warn('getUserHistory error:', err);
+    return [];
+  }
+}
+
+/**
+ * Clear user history
+ */
+export async function clearUserHistory(userId: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from('history')
+      .delete()
+      .eq('user_id', userId);
+    if (error) throw error;
+  } catch (err) {
+    console.warn('clearUserHistory error:', err);
   }
 }
 

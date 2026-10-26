@@ -20,7 +20,6 @@ import type { Category, Book, UploadCompleteResponse } from '../../types';
 interface UploadScreenProps {
   onUploadSuccess: (bookId: string) => void;
   onViewBook: (book: Book) => void;
-  onOpenReader?: (book: Book) => void;
 }
 
 type UploadStep = 'form' | 'uploading' | 'completed' | 'duplicate' | 'error';
@@ -28,7 +27,6 @@ type UploadStep = 'form' | 'uploading' | 'completed' | 'duplicate' | 'error';
 export const UploadScreen: React.FC<UploadScreenProps> = ({
   onUploadSuccess,
   onViewBook,
-  onOpenReader,
 }) => {
   const { user, token, isAdminOrMod, openAuthModal } = useAuth();
   const { bengaliDigits } = useTheme();
@@ -272,6 +270,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       setUploadPercent(100);
       setStep('completed');
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
       console.error('Upload failed:', err);
       // Check if duplicate on complete
@@ -566,10 +565,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-              বইটি সফলভাবে আপলোড সম্পন্ন হয়েছে!
+              বইটি জমা হয়েছে। অনুমোদনের পর সাইটে দেখা যাবে।
             </h2>
-            <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md mt-1">
-              <strong>"{completedResult.meta?.title || completedResult.name}"</strong> বইটি হাগিং ফেস স্টোরেজে সংরক্ষিত হয়েছে।
+            <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md mt-1.5">
+              <strong>"{completedResult.meta?.title || completedResult.name}"</strong> বইটি সফলভাবে স্টোরেজে জমা হয়েছে।
             </p>
           </div>
 
@@ -661,19 +660,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {duplicateBook && duplicateBook.status === 'approved' && onOpenReader && (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => onOpenReader(duplicateBook)}
-              >
-                সরাসরি বইটি পড়ুন
-              </Button>
-            )}
-
             {duplicateBook && (
               <Button
-                variant="secondary"
+                variant="primary"
                 size="md"
                 onClick={() => onViewBook(duplicateBook)}
               >

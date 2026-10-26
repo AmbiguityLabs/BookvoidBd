@@ -1,6 +1,6 @@
 /**
  * e-bookBd - Main Application Entry
- * Bengali PDF E-Book Library & Reader
+ * Bengali PDF E-Book Library
  */
 
 import React, { useState, useEffect } from 'react';
@@ -12,7 +12,6 @@ import { OfflineBanner } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { BrowseScreen } from './components/screens/BrowseScreen';
 import { BookDetailScreen } from './components/screens/BookDetailScreen';
-import { ReaderScreen } from './components/screens/ReaderScreen';
 import { UploadScreen } from './components/screens/UploadScreen';
 import { LibraryScreen } from './components/screens/LibraryScreen';
 import { DemandScreen } from './components/screens/DemandScreen';
@@ -27,8 +26,6 @@ function MainApp() {
 
   const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
-  const [readingBook, setReadingBook] = useState<Book | null>(null);
-  const [readerStartPage, setReaderStartPage] = useState<number>(1);
   const [browseCategory, setBrowseCategory] = useState<string>('');
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
@@ -65,11 +62,6 @@ function MainApp() {
     setSelectedBook(book);
   };
 
-  const handleOpenReader = (book: Book, startPage = 1) => {
-    setReadingBook(book);
-    setReaderStartPage(startPage);
-  };
-
   const handleNavigateToCategory = (cat: string) => {
     setBrowseCategory(cat);
     setSelectedBook(null);
@@ -82,19 +74,22 @@ function MainApp() {
     if (tab === 'browse') {
       setBrowseCategory('');
     }
+    if (tab === 'home') {
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    }
     setCurrentTab(tab as any);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
       {/* Offline Alert if user loses connection */}
       {isOffline && <OfflineBanner />}
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 border-b border-[var(--brand-200)] dark:border-[var(--brand-800)]/30 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand-900)] dark:text-[var(--brand-200)]">
+        <div className="bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 border-b border-[var(--brand-200)] dark:border-[var(--brand-800)]/30 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)]">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -111,7 +106,6 @@ function MainApp() {
           <BookDetailScreen
             book={selectedBook}
             onBack={() => setSelectedBook(null)}
-            onOpenReader={(b) => handleOpenReader(b, 1)}
             onSelectRelatedBook={handleSelectBook}
           />
         ) : (
@@ -119,7 +113,6 @@ function MainApp() {
             {currentTab === 'home' && (
               <HomeScreen
                 onSelectBook={handleSelectBook}
-                onOpenReader={handleOpenReader}
                 onNavigateToCategory={handleNavigateToCategory}
                 onNavigateToBrowse={() => handleTabChange('browse')}
               />
@@ -139,13 +132,11 @@ function MainApp() {
               <UploadScreen
                 onUploadSuccess={() => handleTabChange('library')}
                 onViewBook={handleSelectBook}
-                onOpenReader={(b) => handleOpenReader(b, 1)}
               />
             )}
             {currentTab === 'library' && (
               <LibraryScreen
                 onSelectBook={handleSelectBook}
-                onOpenReader={handleOpenReader}
                 onNavigateToBrowse={() => handleTabChange('browse')}
               />
             )}
@@ -160,15 +151,6 @@ function MainApp() {
         currentTab={selectedBook ? '' : currentTab}
         onNavigate={handleTabChange}
       />
-
-      {/* Fullscreen Distraction-Free Reader */}
-      {readingBook && (
-        <ReaderScreen
-          book={readingBook}
-          startPage={readerStartPage}
-          onClose={() => setReadingBook(null)}
-        />
-      )}
 
       {/* Supabase Live Auth Modal */}
       <AuthModal />

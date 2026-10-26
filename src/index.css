@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
     
-    /* Design Tokens from §3 e-bookBd base specification */
+    /* Design Tokens from §3 e-bookBd master specification (Light Mode) */
     --bg: #F6F7F9;
     --surface: #FFFFFF;
     --ink: #14202B;
@@ -44,7 +46,9 @@
     --border-strong: #BDC6D0;
   }
 
+  :root.dark,
   .dark {
+    /* Design Tokens from §3 e-bookBd master specification (Dark Mode) */
     --bg: #0F1720;
     --surface: #17212B;
     --ink: #E8EDF2;
@@ -79,33 +83,66 @@
     --border-strong: #3F5263;
   }
 
-  /* Optional Theme Variations */
-  [data-palette="indigo"] {
+  /* Optional Palette Theme Variations - Light Mode */
+  [data-palette="indigo"]:not(.dark) {
     --brand: #4338ca;
     --brand-600: #4338ca;
     --brand-700: #3730a3;
     --brand-ink: #FFFFFF;
   }
 
-  [data-palette="crimson"] {
-    --brand: #9f1239;
+  [data-palette="crimson"]:not(.dark) {
+    --brand: #be123c;
     --brand-600: #be123c;
     --brand-700: #9f1239;
     --brand-ink: #FFFFFF;
   }
 
-  [data-palette="amber"] {
+  [data-palette="amber"]:not(.dark) {
     --brand: #b45309;
     --brand-600: #b45309;
     --brand-700: #92400e;
     --brand-ink: #FFFFFF;
   }
 
-  [data-palette="teal"] {
+  [data-palette="teal"]:not(.dark) {
     --brand: #0B6E6E;
     --brand-600: #0B6E6E;
     --brand-700: #095959;
     --brand-ink: #FFFFFF;
+  }
+
+  /* Optional Palette Theme Variations - Dark Mode (high contrast, accessible on dark surfaces) */
+  .dark[data-palette="indigo"],
+  :root.dark[data-palette="indigo"] {
+    --brand: #818cf8;
+    --brand-600: #818cf8;
+    --brand-700: #a5b4fc;
+    --brand-ink: #0f172a;
+  }
+
+  .dark[data-palette="crimson"],
+  :root.dark[data-palette="crimson"] {
+    --brand: #fb7185;
+    --brand-600: #fb7185;
+    --brand-700: #fda4af;
+    --brand-ink: #4c0519;
+  }
+
+  .dark[data-palette="amber"],
+  :root.dark[data-palette="amber"] {
+    --brand: #fbbf24;
+    --brand-600: #fbbf24;
+    --brand-700: #fde68a;
+    --brand-ink: #451a03;
+  }
+
+  .dark[data-palette="teal"],
+  :root.dark[data-palette="teal"] {
+    --brand: #3FB6B0;
+    --brand-600: #3FB6B0;
+    --brand-700: #62c7c2;
+    --brand-ink: #06201F;
   }
 
   html {

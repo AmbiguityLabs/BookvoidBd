@@ -1,13 +1,17 @@
 /**
  * Theme & Localization Display Context
- * Manages light/dark mode, Bengali digits setting, and brand color palette
+ * Manages light/dark/system mode, Bengali digits setting, and brand color palette
  */
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import type { PaletteTheme } from '../types';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 interface ThemeContextType {
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
   isDark: boolean;
   toggleTheme: () => void;
   bengaliDigits: boolean;
@@ -20,54 +24,100 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, updatePreferences } = useAuth();
-  
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (user?.preferences?.theme) {
-      return user.preferences.theme === 'dark';
-    }
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+  // Selected mode: 'system' | 'light' | 'dark'
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    return (user?.preferences?.theme as ThemeMode) || 'system';
   });
 
+  // Track system preference dynamically
+  const [systemIsDark, setSystemIsDark] = useState<boolean>(() => {
+    return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  // Default palette to e-bookBd master brand ('teal')
   const [palette, setPaletteState] = useState<PaletteTheme>(() => {
-    return user?.preferences?.palette || 'indigo';
+    return user?.preferences?.palette || 'teal';
   });
 
   const bengaliDigits = user?.preferences?.bengali_digits ?? true;
 
+  // Sync state with user profile preferences when loaded
   useEffect(() => {
+    if (user?.preferences?.theme) {
+      setThemeModeState(user.preferences.theme as ThemeMode);
+    }
+    if (user?.preferences?.palette) {
+      setPaletteState(user.preferences.palette);
+    }
+  }, [user?.preferences?.theme, user?.preferences?.palette]);
+
+  // Listen to OS dark mode changes
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (e: MediaQueryListEvent) => {
+      setSystemIsDark(e.matches);
+    };
+
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener('change', handler);
+      return () => mediaQuery.removeEventListener('change', handler);
+    } else if ((mediaQuery as any).addListener) {
+      (mediaQuery as any).addListener(handler);
+      return () => (mediaQuery as any).removeListener(handler);
+    }
+  }, []);
+
+  // Compute active dark state
+  const isDark = themeMode === 'system' ? systemIsDark : themeMode === 'dark';
+
+  // Apply .dark and .light classes to documentElement
+  useEffect(() => {
+    const root = document.documentElement;
     if (isDark) {
-      document.documentElement.classList.add('dark');
+      root.classList.add('dark');
+      root.classList.remove('light');
     } else {
-      document.documentElement.classList.remove('dark');
+      root.classList.remove('dark');
+      root.classList.add('light');
     }
   }, [isDark]);
 
+  // Apply palette attribute
   useEffect(() => {
-    if (palette === 'indigo') {
-      document.documentElement.removeAttribute('data-palette');
+    const root = document.documentElement;
+    if (palette === 'teal') {
+      root.removeAttribute('data-palette');
     } else {
-      document.documentElement.setAttribute('data-palette', palette);
+      root.setAttribute('data-palette', palette);
     }
   }, [palette]);
 
-  const toggleTheme = () => {
-    const next = !isDark;
-    setIsDark(next);
-    updatePreferences({ theme: next ? 'dark' : 'light' });
-  };
+  const setThemeMode = useCallback((newMode: ThemeMode) => {
+    setThemeModeState(newMode);
+    updatePreferences({ theme: newMode });
+  }, [updatePreferences]);
 
-  const setPalette = (newPalette: PaletteTheme) => {
+  const toggleTheme = useCallback(() => {
+    const nextMode: ThemeMode = isDark ? 'light' : 'dark';
+    setThemeMode(nextMode);
+  }, [isDark, setThemeMode]);
+
+  const setPalette = useCallback((newPalette: PaletteTheme) => {
     setPaletteState(newPalette);
     updatePreferences({ palette: newPalette });
-  };
+  }, [updatePreferences]);
 
-  const toggleBengaliDigits = () => {
+  const toggleBengaliDigits = useCallback(() => {
     updatePreferences({ bengali_digits: !bengaliDigits });
-  };
+  }, [bengaliDigits, updatePreferences]);
 
   return (
     <ThemeContext.Provider
       value={{
+        themeMode,
+        setThemeMode,
         isDark,
         toggleTheme,
         bengaliDigits,

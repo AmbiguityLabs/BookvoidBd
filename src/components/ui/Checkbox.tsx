@@ -22,15 +22,15 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             type="checkbox"
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
-            className={`mt-1 h-5 w-5 rounded border-neutral-300 dark:border-neutral-700 text-[var(--brand-600)] focus:ring-[var(--brand-600)] transition-colors shrink-0 ${className}`}
+            className={`mt-1 h-5 w-5 rounded border-[var(--line)] text-[var(--brand)] focus:ring-[var(--brand)] transition-colors shrink-0 bg-[var(--surface)] ${className}`}
             {...props}
           />
-          <span className="text-sm font-medium text-neutral-800 dark:text-neutral-200 leading-snug pt-0.5">
+          <span className="text-sm font-medium text-[var(--ink)] leading-snug pt-0.5">
             {label}
           </span>
         </label>
         {error && (
-          <p id={errorId} role="alert" className="text-xs font-medium text-red-600 dark:text-red-400 pl-8">
+          <p id={errorId} role="alert" className="text-xs font-medium text-[var(--danger)] pl-8">
             {error}
           </p>
         )}

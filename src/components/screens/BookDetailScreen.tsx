@@ -56,6 +56,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
   // Feedback banner
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -96,6 +97,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   };
 
   const handleDownload = () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+
     if (user && token && book.status === 'approved') {
       reportBookEvent({ book_id: book.id, action: 'download' }, token);
     }
@@ -112,8 +116,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     link.click();
     document.body.removeChild(link);
 
-    setToastMessage('ডাউনলোড শুরু হচ্ছে...');
-    setTimeout(() => setToastMessage(null), 3000);
+    setToastMessage('Processing...');
+    setTimeout(() => {
+      setIsDownloading(false);
+      setToastMessage(null);
+    }, 2200);
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -281,13 +288,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               size="lg"
               variant="primary"
               onClick={handleDownload}
+              disabled={isDownloading}
               icon={
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
+                isDownloading ? (
+                  <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                )
               }
             >
-              {bn.book.downloadPdf}
+              {isDownloading ? 'Processing...' : bn.book.downloadPdf}
             </Button>
 
             {/* Bookmark button */}

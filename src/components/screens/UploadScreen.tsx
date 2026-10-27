@@ -385,11 +385,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   {formatFileSize(file.size, bengaliDigits)}
                 </span>
                 {isHashing ? (
-                  <div className="flex flex-col items-center mt-2 w-full max-w-xs">
-                    <span className="text-xs text-[var(--brand)] font-medium">
-                      ফাইল যাচাই ও হ্যাস গণনা হচ্ছে: {formatNumber(hashProgress, bengaliDigits)}%
-                    </span>
-                    <div className="w-full bg-neutral-200 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden mt-1">
+                  <div className="flex flex-col items-center mt-2.5 w-full max-w-xs gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="w-3.5 h-3.5 border-2 border-[var(--brand)]/30 border-t-[var(--brand)] rounded-full animate-spin" />
+                      <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                        Processing...
+                      </span>
+                      <span className="text-xs font-semibold text-[var(--brand)] tabular-nums">
+                        {hashProgress}%
+                      </span>
+                    </div>
+                    <div className="w-full bg-neutral-200 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
                       <div
                         className="bg-[var(--brand)] h-full transition-all duration-150 rounded-full"
                         style={{ width: `${hashProgress}%` }}
@@ -500,52 +506,62 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               {!user
                 ? 'প্রথমে লগইন করুন'
                 : isHashing
-                ? `যাচাই হচ্ছে (${formatNumber(hashProgress, bengaliDigits)}%)...`
+                ? 'Processing...'
                 : 'আপলোড করুন'}
             </Button>
           </div>
         </form>
       )}
 
-      {/* Step 2: Honest Real Upload Progress */}
+      {/* Step 2: Modern Sleek Processing UI */}
       {step === 'uploading' && (
-        <div className="p-8 sm:p-10 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex flex-col gap-6 text-center shadow-xs">
-          <div className="flex flex-col items-center gap-2">
-            <div className="w-12 h-12 rounded-full border-3 border-[var(--brand)]/20 border-t-[var(--brand)] animate-spin" />
-            <h3 className="text-base sm:text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-2">
-              {phase === 'preparing' && 'ফাইল যাচাই ও প্রস্তুত করা হচ্ছে...'}
-              {phase === 'transferring' && 'ফাইল আপলোড হচ্ছে...'}
-              {phase === 'finalizing' && 'সংরক্ষণ সম্পন্ন করা হচ্ছে...'}
-            </h3>
-            {file && (
-              <p className="text-xs text-neutral-500 max-w-sm truncate">
-                {file.name} ({formatFileSize(file.size, bengaliDigits)})
-              </p>
-            )}
+        <div className="p-8 sm:p-12 rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 flex flex-col gap-8 text-center shadow-lg shadow-neutral-100/50 dark:shadow-none transition-all duration-300">
+          <div className="flex flex-col items-center gap-3">
+            {/* Elegant pulse & spin indicator */}
+            <div className="relative flex items-center justify-center w-16 h-16">
+              <div className="absolute inset-0 rounded-full border-4 border-[var(--brand)]/20 animate-ping opacity-30" />
+              <div className="w-16 h-16 rounded-full border-3 border-[var(--brand)]/20 border-t-[var(--brand)] border-r-[var(--brand)] animate-spin" />
+              <div className="absolute w-7 h-7 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
+                <svg className="w-4 h-4 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center mt-1">
+              <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 dark:text-neutral-50">
+                Processing...
+              </h3>
+              {file && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 max-w-sm truncate font-medium">
+                  {file.name}
+                </p>
+              )}
+            </div>
           </div>
 
-          {/* Real Percentage Progress Bar */}
-          <div className="flex flex-col gap-2 max-w-md mx-auto w-full">
-            <div className="w-full bg-neutral-200 dark:bg-neutral-800 rounded-full h-3 overflow-hidden">
+          {/* Real Percentage Progress Bar with sleek new UI */}
+          <div className="flex flex-col gap-2.5 max-w-md mx-auto w-full">
+            <div className="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-3.5 p-0.5 overflow-hidden border border-neutral-200/60 dark:border-neutral-700/60">
               <div
-                className="bg-[var(--brand)] h-full transition-all duration-150 ease-out rounded-full"
-                style={{ width: `${uploadPercent}%` }}
+                className="h-full rounded-full bg-gradient-to-r from-[var(--brand)] to-teal-500 transition-all duration-200 ease-out shadow-xs"
+                style={{ width: `${Math.max(2, uploadPercent)}%` }}
               />
             </div>
 
-            <div className="flex justify-between items-center text-xs text-neutral-600 dark:text-neutral-400 tabular-nums">
-              <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                {formatNumber(uploadPercent, bengaliDigits)}% সম্পন্ন
+            <div className="flex justify-between items-center text-xs text-neutral-600 dark:text-neutral-400 tabular-nums px-1">
+              <span className="font-bold text-neutral-900 dark:text-neutral-100 text-sm">
+                {uploadPercent}%
               </span>
               {totalBytes > 0 && uploadedBytes > 0 && (
-                <span>
-                  {formatFileSize(uploadedBytes, bengaliDigits)} / {formatFileSize(totalBytes, bengaliDigits)}
+                <span className="font-medium text-neutral-500 dark:text-neutral-400">
+                  {formatFileSize(uploadedBytes, false)} / {formatFileSize(totalBytes, false)}
                 </span>
               )}
             </div>
           </div>
 
-          <div>
+          <div className="pt-1">
             <Button variant="ghost" size="sm" onClick={handleCancelUpload}>
               বাতিল করুন
             </Button>

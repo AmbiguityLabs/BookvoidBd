@@ -18,7 +18,8 @@ import {
   adminUpdateSiteSetting,
   searchBooks,
 } from '../../api/supabase';
-import { adminApproveBook, adminRejectBook, getBookFileUrl } from '../../api/worker';
+import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
@@ -77,6 +78,25 @@ export const AdminScreen: React.FC = () => {
   const showError = (msg: string) => {
     setErrorMsg(msg);
     setTimeout(() => setErrorMsg(null), 4000);
+  };
+
+  const handleDownloadPendingFile = async (book: Book) => {
+    if (!token) return;
+    try {
+      showToast('Processing...');
+      const turnstileToken = await getTurnstileToken('download');
+      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `${book.title}.pdf`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err: any) {
+      showError(err.detail || err.message || 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।');
+    }
   };
 
   const loadTabData = async () => {
@@ -431,14 +451,13 @@ export const AdminScreen: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-neutral-100 dark:border-neutral-800">
-                        <a
-                          href={getBookFileUrl(book.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center font-medium min-h-[36px] px-3 py-1.5 text-xs rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleDownloadPendingFile(book)}
                         >
-                          ফাইল দেখুন
-                        </a>
+                          ফাইল ডাউনলোড
+                        </Button>
                         <Button
                           size="sm"
                           variant="primary"

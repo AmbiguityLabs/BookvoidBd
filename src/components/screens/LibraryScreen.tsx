@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Bookmark, Book, HistoryItem } from '../../types';
 import { getBookmarks, getMyUploads, getUserHistory, clearUserHistory } from '../../api/supabase';
-import { getBookDownloadUrl } from '../../api/worker';
+import { requestPdfTicket, WorkerApiError } from '../../api/worker';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { BookCard } from '../ui/BookCard';
@@ -21,7 +22,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onSelectBook,
   onNavigateToBrowse,
 }) => {
-  const { user, openAuthModal } = useAuth();
+  const { user, token, openAuthModal } = useAuth();
   const { bengaliDigits } = useTheme();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
@@ -29,6 +30,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [myUploads, setMyUploads] = useState<Book[]>([]);
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [downloadingBookId, setDownloadingBookId] = useState<string | null>(null);
+  const [downloadToast, setDownloadToast] = useState<string | null>(null);
 
   // Clear History Modal
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
@@ -82,8 +85,68 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     setIsClearModalOpen(false);
   };
 
+  const handleDownloadBook = async (book: Book) => {
+    if (downloadingBookId) return;
+    if (!user || !token) {
+      openAuthModal('signin');
+      return;
+    }
+
+    setDownloadingBookId(book.id);
+    setDownloadToast('Processing...');
+
+    try {
+      const turnstileToken = await getTurnstileToken('download');
+      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `${book.title}.pdf`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setDownloadToast('ডাউনলোড শুরু হয়েছে...');
+      setTimeout(() => setDownloadToast(null), 2500);
+    } catch (err: any) {
+      console.warn('Download ticket notice:', err?.detail || err?.message || err);
+      let msg = err.detail || err.message || 'ডাউনলোড করতে সমস্যা দেখা দিয়েছে।';
+      if (err instanceof WorkerApiError) {
+        if (err.status === 401) {
+          msg = 'ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
+          openAuthModal('signin');
+        } else if (
+          err.status === 403 ||
+          err.status === 400 ||
+          (err.detail && err.detail.includes('বট')) ||
+          (err.message && err.message.includes('বট'))
+        ) {
+          msg = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
+        } else if (err.status === 429) {
+          msg = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
+        }
+      }
+      setDownloadToast(msg);
+      setTimeout(() => setDownloadToast(null), 4000);
+    } finally {
+      setDownloadingBookId(null);
+    }
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-12 flex flex-col gap-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-12 flex flex-col gap-6 relative">
+      {/* Toast Notice */}
+      {downloadToast && (
+        <div
+          role="status"
+          className="fixed top-20 right-4 sm:right-8 z-50 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in slide-in-from-top-2"
+        >
+          {downloadToast}
+        </div>
+      )}
+
       {/* Header & Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -377,15 +440,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                               >
                                 বিস্তারিত দেখুন
                               </Button>
-                              <a
-                                href={getBookDownloadUrl(book.id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download
-                                className="inline-flex items-center justify-center font-medium min-h-[36px] px-3 py-1.5 text-xs rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity"
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={() => handleDownloadBook(book)}
+                                loading={downloadingBookId === book.id}
                               >
                                 ডাউনলোড
-                              </a>
+                              </Button>
                             </div>
                           ) : book.status === 'pending' ? (
                             <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">

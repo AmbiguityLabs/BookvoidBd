@@ -10,7 +10,8 @@ import {
   toggleLike,
   submitReport,
 } from '../../api/supabase';
-import { reportBookEvent, getBookDownloadUrl, getBookFileUrl } from '../../api/worker';
+import { requestPdfTicket, WorkerApiError } from '../../api/worker';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
@@ -69,10 +70,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     getRelatedBooks(book.id).then(setRelated).catch(console.warn);
     setLikeCount(book.like_count);
 
-    // Record 'view' event to Worker
-    if (user && token && book.status === 'approved') {
-      reportBookEvent({ book_id: book.id, action: 'view' }, token);
-    }
+    // Note: 'view' events are now recorded automatically by the server when ticket is issued
   }, [book.id, user?.id]);
 
   const handleToggleBookmark = async () => {
@@ -96,31 +94,59 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setLikeCount(res.count);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (isDownloading) return;
-    setIsDownloading(true);
 
-    if (user && token && book.status === 'approved') {
-      reportBookEvent({ book_id: book.id, action: 'download' }, token);
+    if (!user || !token) {
+      openAuthModal('signin');
+      return;
     }
 
-    // Direct download through Worker / Server streaming (resolves private Hugging Face dataset)
-    const downloadUrl = getBookDownloadUrl(book.id);
-
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.download = `${book.title}.pdf`;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
+    setIsDownloading(true);
     setToastMessage('Processing...');
-    setTimeout(() => {
+
+    try {
+      // 1. Obtain invisible Turnstile token
+      const turnstileToken = await getTurnstileToken('download');
+
+      // 2. Request download ticket from Worker
+      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+
+      // 3. Trigger download via ticket URL
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `${book.title}.pdf`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setToastMessage('ডাউনলোড শুরু হয়েছে...');
+      setTimeout(() => setToastMessage(null), 2500);
+    } catch (err: any) {
+      console.warn('Download ticket notice:', err?.detail || err?.message || err);
+      let msg = err.detail || err.message || 'ডাউনলোড করতে সমস্যা দেখা দিয়েছে।';
+      if (err instanceof WorkerApiError) {
+        if (err.status === 401) {
+          msg = 'ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
+          openAuthModal('signin');
+        } else if (
+          err.status === 403 ||
+          err.status === 400 ||
+          (err.detail && err.detail.includes('বট')) ||
+          (err.message && err.message.includes('বট'))
+        ) {
+          msg = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
+        } else if (err.status === 429) {
+          msg = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
+        }
+      }
+      setToastMessage(msg);
+      setTimeout(() => setToastMessage(null), 4000);
+    } finally {
       setIsDownloading(false);
-      setToastMessage(null);
-    }, 2200);
+    }
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {

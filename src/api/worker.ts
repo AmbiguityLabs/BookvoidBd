@@ -9,12 +9,19 @@ import type { UploadInitResponse, UploadCompleteResponse } from '../types';
 
 export class WorkerApiError extends Error {
   status: number;
-  detail: string;
+  private _detail: string;
   constructor(status: number, detail: string) {
     super(detail);
     this.name = 'WorkerApiError';
     this.status = status;
-    this.detail = detail;
+    this._detail = detail;
+  }
+  get detail(): string {
+    return this._detail;
+  }
+  set detail(val: string) {
+    this._detail = val;
+    this.message = val;
   }
 }
 
@@ -51,12 +58,13 @@ async function request<T>(
         }
       } catch {
         // Fallback for non-JSON response
-        if (res.status === 401) detail = 'লগইন সেশন মেয়াদোত্তীর্ণ বা অবৈধ।';
-        else if (res.status === 403) detail = 'এই কাজের অনুমতি আপনার নেই।';
+        if (res.status === 401) detail = 'লগইন সেশন মেয়াদোত্তীর্ণ বা লগইন করা নেই।';
+        else if (res.status === 403) detail = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
         else if (res.status === 409) detail = 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।';
         else if (res.status === 413) detail = 'ফাইলের আকার অনুমোদিত সীমার চেয়ে বেশি।';
         else if (res.status === 415) detail = 'শুধুমাত্র পিডিএফ ফাইল অনুমোদিত।';
         else if (res.status === 422) detail = 'পিডিএফ ফাইলটি অসম্পূর্ণ বা ক্ষতিগ্রস্ত।';
+        else if (res.status === 429) detail = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
         else if (res.status >= 500) detail = 'সার্ভারে সাময়িক ত্রুটি দেখা দিয়েছে।';
       }
       throw new WorkerApiError(res.status, detail);
@@ -362,45 +370,98 @@ export async function adminRejectBook(bookId: string, reason: string, token: str
   }, token);
 }
 
+export interface PdfTicketResponse {
+  url: string;
+}
+
 /**
- * Send reading or download event to Worker
- * action: 'view' | 'download' | 'read'
- * last_page required when action === 'read'
+ * Request a temporary secure ticket before serving any PDF.
+ * POST WORKER_URL/download/ticket
+ * Body: { book_id, scope: 'download' | 'read', turnstile: '<token>' }
+ * Response: { url: string }
+ *
+ * Scope "download" expires in ~5 minutes; scope "read" expires in ~2 hours.
+ */
+export async function requestPdfTicket(
+  bookId: string,
+  scope: 'download' | 'read',
+  authToken?: string | null,
+  turnstileToken?: string
+): Promise<string> {
+  if (!authToken) {
+    throw new WorkerApiError(401, 'ডাউনলোড বা পড়ার জন্য প্রথমে লগইন করুন।');
+  }
+
+  const payload = {
+    book_id: bookId,
+    scope,
+    turnstile: turnstileToken || '',
+  };
+
+  try {
+    const res = await request<PdfTicketResponse>(
+      '/download/ticket',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      authToken
+    );
+
+    if (!res || !res.url) {
+      throw new Error('সার্ভার থেকে ফাইলের লিংক পাওয়া যায়নি।');
+    }
+
+    return res.url;
+  } catch (err: any) {
+    if (err instanceof WorkerApiError) {
+      if (err.status === 401) {
+        err.detail = 'ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
+      } else if (
+        err.status === 403 ||
+        err.status === 400 ||
+        (err.detail && err.detail.includes('বট যাচাই')) ||
+        (err.message && err.message.includes('বট যাচাই'))
+      ) {
+        err.detail = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
+      } else if (err.status === 429) {
+        err.detail = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
+      }
+      throw err;
+    }
+    throw new WorkerApiError(0, err.message || 'পিডিএফ টিকেট অনুরোধে সমস্যা দেখা দিয়েছে।');
+  }
+}
+
+/**
+ * Send reading progress event to Worker.
+ * Server now records 'view' and 'download' automatically via ticket issuance.
+ * Client only reports 'read' along with last_page for page progress.
  */
 export async function reportBookEvent(
   params: { book_id: string; action: 'view' | 'download' | 'read'; last_page?: number },
   token?: string | null
 ): Promise<void> {
-  if (!token) return; // Worker requires authentication for /book/event
+  // Only action "read" with last_page is sent from client
+  if (params.action !== 'read' || !params.last_page || !token) {
+    return;
+  }
+
   try {
-    await request('/book/event', {
-      method: 'POST',
-      body: JSON.stringify(params),
-    }, token);
+    await request(
+      '/book/event',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          book_id: params.book_id,
+          action: 'read',
+          last_page: params.last_page,
+        }),
+      },
+      token
+    );
   } catch (err) {
-    console.warn('Could not record book event:', err);
+    console.warn('Could not record reading progress event:', err);
   }
 }
 
-/**
- * Get direct stream URL for private PDF via Worker (GET /file/:book_id)
- * Safe for private Hugging Face datasets because the Worker authenticates server-side
- */
-export function getBookFileUrl(bookId: string, download: boolean = false): string {
-  const base = WORKER_BASE_URL.replace(/\/$/, '');
-  return `${base}/file/${bookId}${download ? '?dl=1' : ''}`;
-}
-
-/**
- * Get direct download URL for private PDF via Worker (GET /file/:book_id?dl=1)
- */
-export function getBookDownloadUrl(bookId: string): string {
-  return getBookFileUrl(bookId, true);
-}
-
-/**
- * Local server fallback proxy URL (/api/file/:bookId)
- */
-export function getBookProxyUrl(bookId: string, download: boolean = false): string {
-  return `/api/file/${bookId}${download ? '?dl=1' : ''}`;
-}

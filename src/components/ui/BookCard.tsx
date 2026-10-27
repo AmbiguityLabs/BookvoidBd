@@ -54,18 +54,14 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
           <div
             className={`w-full h-full bg-gradient-to-br ${theme.bg} p-4 flex flex-col justify-between text-white relative select-none overflow-hidden`}
           >
-            {/* Fine cloth paper grain overlay */}
-            <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:12px_12px] pointer-events-none" />
-
-            {/* Top decorative spine marker & language indicator */}
+            {/* Top language indicator */}
             <div className="flex justify-between items-start relative z-10 opacity-70">
               <span className="text-[10px] font-mono tracking-widest uppercase">
                 {book.language === 'bn' ? 'বাংলা' : book.language?.toUpperCase() || 'PDF'}
               </span>
-              <div className="w-1.5 h-5 rounded-full bg-white/20" />
             </div>
 
-            {/* Central prominent literary glyph / initial letter */}
+            {/* Central prominent literary initial letter */}
             <div className="flex flex-col items-center justify-center my-auto relative z-10 text-center px-1">
               <span
                 className="text-4xl sm:text-5xl font-display italic font-semibold leading-none drop-shadow-md transition-transform duration-300 group-hover:scale-105"
@@ -80,20 +76,8 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
               )}
             </div>
 
-            {/* Bottom Title Snippet on cover */}
-            <div className="border-t border-white/10 pt-2.5 relative z-10">
-              <p
-                className="text-xs font-medium line-clamp-2 leading-tight"
-                style={{ color: theme.accent }}
-              >
-                {book.title}
-              </p>
-              {book.author && (
-                <p className="text-[10px] text-white/60 truncate mt-0.5">
-                  {book.author}
-                </p>
-              )}
-            </div>
+            {/* Bottom spacer to keep initial letter centered */}
+            <div className="h-4 relative z-10" />
           </div>
         )}
 
@@ -114,36 +98,36 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
         </div>
       </div>
 
-      {/* Book Metadata - Clean unboxed text strictly adhering to zero-pill rule */}
-      <div className="mt-2.5 flex flex-col gap-0.5">
-        <h4 className="text-sm font-semibold text-[var(--ink)] line-clamp-2 leading-snug group-hover:text-[var(--brand)] transition-colors">
+      {/* Book Metadata - Strictly aligned rows */}
+      <div className="mt-2.5 flex flex-col gap-0.5 w-full min-w-0">
+        <h4 className="text-sm font-semibold text-[var(--ink)] line-clamp-2 min-h-[2.5rem] leading-snug group-hover:text-[var(--brand)] transition-colors">
           {book.title}
         </h4>
-        <p className="text-xs text-[var(--muted)] truncate font-normal">
+        <p className="text-xs text-[var(--muted)] truncate font-normal leading-4">
           {book.author || (lang === 'bn' ? 'অজ্ঞাত লেখক' : 'Unknown Author')}
         </p>
 
         {/* Clean Typographic Separator Line: Category · Rating / Downloads */}
-        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5">
+        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4">
           {book.category && (
-            <span className="truncate max-w-[100px] text-[var(--muted)]">
+            <span className="truncate text-[var(--muted)] shrink-0 max-w-[55%]">
               {book.category}
             </span>
           )}
 
           {book.category && (book.rating_avg > 0 || book.download_count > 0) && (
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="shrink-0">·</span>
           )}
 
           {book.rating_avg > 0 ? (
-            <div className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-medium">
-              <svg className="w-3 h-3 fill-current" viewBox="0 0 20 20">
+            <div className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-medium shrink-0">
+              <svg className="w-3 h-3 fill-current shrink-0" viewBox="0 0 20 20">
                 <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
               </svg>
               <span>{book.rating_avg.toFixed(1)}</span>
             </div>
           ) : book.download_count > 0 ? (
-            <span>
+            <span className="truncate shrink min-w-0">
               {formatNumber(book.download_count)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
             </span>
           ) : null}

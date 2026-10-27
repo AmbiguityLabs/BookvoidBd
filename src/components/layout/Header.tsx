@@ -30,17 +30,17 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 w-full bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-md border-b border-[var(--line)] transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-6">
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6 flex-nowrap min-w-0">
         
         {/* Zone 1: Brand Wordmark with Soft Tactile Book Icon */}
         <button
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl shrink-0 whitespace-nowrap group select-none"
+          className="flex items-center gap-2 sm:gap-3 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl shrink min-w-0 whitespace-nowrap group select-none"
         >
-          <div className="relative w-8.5 h-8.5 rounded-xl bg-[var(--brand)] flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200">
+          <div className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-xl bg-[var(--brand)] flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200 shrink-0">
             {/* Soft decorative book page curve */}
             <svg
-              className="w-4.5 h-4.5"
+              className="w-4 h-4 sm:w-4.5 sm:h-4.5"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -55,11 +55,11 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[var(--surface)]" />
           </div>
 
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <span className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)] font-display flex items-center gap-1.5 leading-none">
               {t.app.name}
             </span>
-            <span className="text-[10px] font-medium text-[var(--muted)] tracking-wider uppercase mt-0.5 hidden xs:inline">
+            <span className="text-[10px] font-medium text-[var(--muted)] tracking-wider uppercase mt-0.5 hidden md:inline">
               {lang === 'bn' ? 'বাংলা ই-বুক লাইব্রেরি' : 'Digital Library'}
             </span>
           </div>
@@ -142,12 +142,12 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Zone 3: Language Toggle, Palette Switcher, Theme Toggle, Upload CTA, User Profile */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-nowrap min-w-0">
           
-          {/* Language Switcher Button (English Default vs Bengali) */}
+          {/* Language Switcher Button (Desktop only to prevent mobile header overflow) */}
           <button
             onClick={toggleLang}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--ink)] hover:border-[var(--brand)]/40 transition-all touch-press"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--ink)] hover:border-[var(--brand)]/40 transition-all touch-press"
             title={lang === 'en' ? 'Switch to বাংলা (Bengali)' : 'Switch to English'}
             aria-label="Language selector"
           >
@@ -156,8 +156,8 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </button>
 
-          {/* Quick Palette Switcher */}
-          <div className="relative">
+          {/* Quick Palette Switcher (Desktop only to prevent mobile header overflow) */}
+          <div className="relative hidden sm:block">
             <button
               onClick={() => setPaletteMenuOpen(!paletteMenuOpen)}
               className="p-2 rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
@@ -205,47 +205,49 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Theme toggle */}
-          <IconButton
-            icon={
-              isDark ? (
-                <svg
-                  className="w-4.5 h-4.5 text-amber-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className="w-4.5 h-4.5 text-[var(--muted)]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-                  />
-                </svg>
-              )
-            }
-            aria-label={isDark ? 'Light mode' : 'Dark mode'}
-            onClick={toggleTheme}
-          />
+          {/* Theme toggle (Desktop only to prevent mobile header overflow) */}
+          <div className="hidden sm:flex">
+            <IconButton
+              icon={
+                isDark ? (
+                  <svg
+                    className="w-4.5 h-4.5 text-amber-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    className="w-4.5 h-4.5 text-[var(--muted)]"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+                    />
+                  </svg>
+                )
+              }
+              aria-label={isDark ? 'Light mode' : 'Dark mode'}
+              onClick={toggleTheme}
+            />
+          </div>
 
           {/* Upload Button */}
           <button
             onClick={() => onNavigate('upload')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs hover:opacity-95 transition-all touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs hover:opacity-95 transition-all touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] shrink-0"
           >
             <svg
               className="w-3.5 h-3.5"
@@ -264,9 +266,9 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={() => onNavigate('profile')}
               title={user.display_name}
-              className="flex items-center gap-2 pl-2 border-l border-[var(--line)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg py-1 touch-press"
+              className="flex items-center gap-2 pl-1 sm:pl-2 border-l border-[var(--line)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg py-1 touch-press shrink-0"
             >
-              <div className="w-8 h-8 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] font-semibold text-xs flex items-center justify-center shadow-xs">
+              <div className="w-8 h-8 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] font-semibold text-xs flex items-center justify-center shadow-xs shrink-0">
                 {user.display_name?.charAt(0) || user.username?.charAt(0) || 'U'}
               </div>
               <span className="hidden lg:inline text-xs font-medium text-[var(--ink)] max-w-[100px] truncate">
@@ -276,7 +278,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <button
               onClick={() => openAuthModal('signin')}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line)] text-[var(--ink)] border border-[var(--line)] flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line)] text-[var(--ink)] border border-[var(--line)] flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press shrink-0"
             >
               <svg className="w-3.5 h-3.5 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />

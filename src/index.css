@@ -149,13 +149,6 @@
   }
 
   html {
-    width: 100%;
-    max-width: 100vw;
-    height: 100%;
-    overflow-x: hidden;
-    overscroll-behavior-y: none;
-    overscroll-behavior-x: none;
-    -webkit-text-size-adjust: 100%;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -167,29 +160,10 @@
   }
 
   body {
-    width: 100%;
-    max-width: 100vw;
-    min-height: 100%;
-    position: relative;
-    overflow-x: hidden;
-    overscroll-behavior: none;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     line-height: 1.65;
-  }
-
-  #root {
-    width: 100%;
-    min-height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow-x: hidden;
-    position: relative;
-  }
-
-  /* Prevent media from breaking grid / container width */
-  img, svg, video, canvas, audio, iframe, embed, object {
-    max-width: 100%;
+    min-height: 100vh;
   }
 
   :focus-visible {

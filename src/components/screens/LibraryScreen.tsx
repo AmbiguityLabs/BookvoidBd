@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Bookmark, Book, HistoryItem } from '../../types';
 import { getBookmarks, getMyUploads, getUserHistory, clearUserHistory } from '../../api/supabase';
+import { getBookDownloadUrl } from '../../api/worker';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { BookCard } from '../ui/BookCard';
@@ -376,17 +377,15 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                               >
                                 বিস্তারিত দেখুন
                               </Button>
-                              {book.file_url && (
-                                <a
-                                  href={book.file_url.includes('?') ? `${book.file_url}&download=true` : `${book.file_url}?download=true`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  download
-                                  className="inline-flex items-center justify-center font-medium min-h-[36px] px-3 py-1.5 text-xs rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity"
-                                >
-                                  ডাউনলোড
-                                </a>
-                              )}
+                              <a
+                                href={getBookDownloadUrl(book.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                download
+                                className="inline-flex items-center justify-center font-medium min-h-[36px] px-3 py-1.5 text-xs rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity"
+                              >
+                                ডাউনলোড
+                              </a>
                             </div>
                           ) : book.status === 'pending' ? (
                             <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">

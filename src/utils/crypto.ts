@@ -1,58 +1,75 @@
 /**
- * Cryptographic utility for computing SHA-256 with progress reporting
- * Provides full compatibility with modern Web Crypto API.
+ * Cryptographic utility for computing SHA-256 with streaming and progress reporting
+ * Uses hash-wasm in a dedicated Web Worker to prevent UI freezes and memory bloat.
  */
+
+import { createSHA256 } from 'hash-wasm';
 
 export async function computeSHA256(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<string> {
-  const chunkSize = 2 * 1024 * 1024; // 2MB chunk
-  const totalChunks = Math.ceil(file.size / chunkSize);
+  const startTime = performance.now();
 
-  // If file is small (<= 16MB), compute directly with subtle.digest
-  if (file.size <= 16 * 1024 * 1024) {
-    if (onProgress) onProgress(20);
-    const buffer = await file.arrayBuffer();
-    if (onProgress) onProgress(60);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    if (onProgress) onProgress(100);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-  }
+  // Method 1: Web Worker execution (UI thread completely free)
+  if (typeof Worker !== 'undefined') {
+    try {
+      const hash = await new Promise<string>((resolve, reject) => {
+        const worker = new Worker(new URL('./hash.worker.ts', import.meta.url), {
+          type: 'module',
+        });
 
-  // For larger files, read chunks and track progress
-  // Since SubtleCrypto doesn't provide an incremental streaming API in browser standard,
-  // we read the ArrayBuffer with chunked progress feedback, then hash.
-  const reader = file.stream().getReader();
-  let receivedBytes = 0;
-  const chunks: Uint8Array[] = [];
+        worker.onmessage = (e) => {
+          const { type, percent, sha256, error } = e.data;
+          if (type === 'progress') {
+            onProgress?.(percent);
+          } else if (type === 'done') {
+            worker.terminate();
+            resolve(sha256);
+          } else if (type === 'error') {
+            worker.terminate();
+            reject(new Error(error || 'Worker hashing failed'));
+          }
+        };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    receivedBytes += value.length;
-    if (onProgress) {
-      const pct = Math.min(90, Math.round((receivedBytes / file.size) * 90));
-      onProgress(pct);
+        worker.onerror = (err) => {
+          worker.terminate();
+          reject(err);
+        };
+
+        worker.postMessage({ file, chunkSize: 2 * 1024 * 1024 });
+      });
+
+      const elapsed = Math.round(performance.now() - startTime);
+      console.log(`[Upload Timing] SHA-256 Hash (Worker): ${elapsed}ms (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
+      return hash;
+    } catch (workerErr) {
+      console.warn('Web Worker hashing failed or was blocked, falling back to main-thread streaming hash-wasm:', workerErr);
     }
   }
 
-  // Combine chunks into single ArrayBuffer for digest
-  const combined = new Uint8Array(receivedBytes);
+  // Method 2: Fallback to main-thread streaming with hash-wasm (still chunked, zero whole-file RAM bloat)
+  const chunkSize = 2 * 1024 * 1024;
+  const hasher = await createSHA256();
+  hasher.init();
+
   let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.length;
+  const totalBytes = file.size;
+
+  while (offset < totalBytes) {
+    const slice = file.slice(offset, offset + chunkSize);
+    const buffer = await slice.arrayBuffer();
+    hasher.update(new Uint8Array(buffer));
+    offset += slice.size;
+
+    const percent = totalBytes > 0 ? Math.min(100, Math.round((offset / totalBytes) * 100)) : 100;
+    onProgress?.(percent);
   }
 
-  if (onProgress) onProgress(95);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', combined.buffer);
-  if (onProgress) onProgress(100);
-
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+  const hash = hasher.digest('hex');
+  const elapsed = Math.round(performance.now() - startTime);
+  console.log(`[Upload Timing] SHA-256 Hash (Main Thread Stream): ${elapsed}ms`);
+  return hash;
 }
 
 /**

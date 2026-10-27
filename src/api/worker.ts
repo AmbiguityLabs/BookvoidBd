@@ -102,45 +102,139 @@ export async function initUpload(
   payload: UploadInitPayload,
   token?: string | null
 ): Promise<UploadInitResponse> {
-  return request<UploadInitResponse>('/upload/init', {
+  const t0 = performance.now();
+  const resp = await request<UploadInitResponse>('/upload/init', {
     method: 'POST',
     body: JSON.stringify(payload),
   }, token);
+  const elapsed = Math.round(performance.now() - t0);
+  console.log(`[Upload Timing] /upload/init: ${elapsed}ms (Plan: ${resp.plan.mode})`);
+  return resp;
 }
 
 /**
- * Step 2: Upload direct to Hugging Face per plan with progress tracking
+ * Helper to upload an individual part with isolated 3x retry & exponential backoff
+ */
+async function uploadPartWithRetry(
+  partIndex: number,
+  chunkBlob: Blob,
+  targetUrl: string,
+  onPartProgress: (loaded: number) => void,
+  abortSignal?: AbortSignal,
+  maxRetries = 3
+): Promise<string> {
+  const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(targetUrl)}`;
+  let lastError: any = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (abortSignal?.aborted) {
+      throw new Error('আপলোড বাতিল করা হয়েছে');
+    }
+
+    if (attempt > 0) {
+      const backoff = 500 * Math.pow(2, attempt - 1) + Math.random() * 200;
+      console.warn(`[Upload Retry] Part ${partIndex + 1} failed. Retrying attempt ${attempt}/${maxRetries} after ${Math.round(backoff)}ms...`);
+      await new Promise((res, rej) => {
+        const timer = setTimeout(res, backoff);
+        if (abortSignal) {
+          abortSignal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            rej(new Error('আপলোড বাতিল করা হয়েছে'));
+          }, { once: true });
+        }
+      });
+    }
+
+    try {
+      const etag = await new Promise<string>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+
+        const onAbort = () => {
+          xhr.abort();
+          reject(new Error('আপলোড বাতিল করা হয়েছে'));
+        };
+
+        if (abortSignal) {
+          if (abortSignal.aborted) {
+            return reject(new Error('আপলোড বাতিল করা হয়েছে'));
+          }
+          abortSignal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            onPartProgress(e.loaded);
+          }
+        };
+
+        xhr.onload = () => {
+          if (abortSignal) {
+            abortSignal.removeEventListener('abort', onAbort);
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            onPartProgress(chunkBlob.size);
+            const rawEtag = xhr.getResponseHeader('ETag') || '';
+            const cleanEtag = rawEtag.replace(/^"|"$/g, '');
+            resolve(cleanEtag);
+          } else {
+            reject(new Error(`পার্ট ${partIndex + 1} আপলোড ব্যর্থ হয়েছে (${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => {
+          if (abortSignal) {
+            abortSignal.removeEventListener('abort', onAbort);
+          }
+          reject(new Error(`ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে (পার্ট ${partIndex + 1})`));
+        };
+
+        xhr.open('PUT', proxyUploadUrl);
+        xhr.send(chunkBlob);
+      });
+
+      return etag;
+    } catch (err: any) {
+      if (abortSignal?.aborted) throw err;
+      lastError = err;
+    }
+  }
+
+  throw lastError || new Error(`পার্ট ${partIndex + 1} আপলোড ৩ বার চেষ্টার পরও ব্যর্থ হয়েছে`);
+}
+
+/**
+ * Step 2: Upload direct to Hugging Face per plan with parallel pool and progress tracking
  */
 export async function uploadToHuggingFace(
   file: File,
   plan: UploadInitResponse['plan'],
-  onProgress?: (percent: number, speedMBps: number) => void,
+  onProgress?: (percent: number, loaded: number, total: number) => void,
   abortSignal?: AbortSignal
 ): Promise<string[]> {
+  const t0 = performance.now();
+
+  // 1. Plan mode === 'exists': Skip uploading entirely
   if (plan.mode === 'exists') {
-    if (onProgress) onProgress(100, 0);
+    if (onProgress) onProgress(100, file.size, file.size);
+    console.log(`[Upload Timing] Part Upload skipped: File already exists on storage.`);
     return [];
   }
 
-  const startTime = Date.now();
-  let uploadedBytes = 0;
-
+  // 2. Plan mode === 'single': Upload full file with headers
   if (plan.mode === 'single') {
     const xhr = new XMLHttpRequest();
-    return new Promise((resolve, reject) => {
+    const etags = await new Promise<string[]>((resolve, reject) => {
       if (abortSignal) {
         abortSignal.addEventListener('abort', () => {
           xhr.abort();
-          reject(new Error('আপলোড বাতিল করা হয়েছে'));
+          reject(new Error('আপলোড বাতিল করা হয়েছে'));
         });
       }
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
-          const percent = Math.round((e.loaded / e.total) * 100);
-          const elapsedSec = (Date.now() - startTime) / 1000;
-          const speedMBps = elapsedSec > 0 ? (e.loaded / (1024 * 1024)) / elapsedSec : 0;
-          if (onProgress) onProgress(percent, speedMBps);
+          const percent = Math.min(100, Math.max(0, Math.round((e.loaded / e.total) * 100)));
+          if (onProgress) onProgress(percent, e.loaded, e.total);
         }
       };
 
@@ -148,13 +242,12 @@ export async function uploadToHuggingFace(
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve([]);
         } else {
-          reject(new Error(`হাগিং ফেস ফাইল সংরক্ষণ ব্যর্থ হয়েছে (${xhr.status})`));
+          reject(new Error(`ফাইল আপলোড ব্যর্থ হয়েছে (${xhr.status})`));
         }
       };
 
-      xhr.onerror = () => reject(new Error('ফাইল ক্লাউডে আপলোডের সময় নেটওয়ার্ক সংযোগ বিচ্ছিন্ন হয়েছে।'));
+      xhr.onerror = () => reject(new Error('ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে।'));
 
-      // Proxy through full-stack backend endpoint to bypass Hugging Face CORS 403 preflight restriction
       const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(plan.url)}`;
       xhr.open('PUT', proxyUploadUrl);
       if (plan.headers) {
@@ -162,54 +255,69 @@ export async function uploadToHuggingFace(
       }
       xhr.send(file);
     });
+
+    const elapsed = Math.round(performance.now() - t0);
+    console.log(`[Upload Timing] Single Part Upload: ${elapsed}ms`);
+    return etags;
   }
 
+  // 3. Plan mode === 'multi': Parallel upload pool (Concurrency 4) with independent retries
   if (plan.mode === 'multi') {
-    const etags: string[] = [];
-    const chunkSize = plan.chunk;
-    const totalParts = plan.urls.length;
+    const CONCURRENCY = 4;
+    const { chunk: chunkSize, urls: partUrls } = plan;
+    const totalParts = partUrls.length;
+    const etags: string[] = new Array(totalParts);
+    const loadedBytesPerPart: number[] = new Array(totalParts).fill(0);
 
-    for (let i = 0; i < totalParts; i++) {
-      if (abortSignal?.aborted) {
-        throw new Error('আপলোড বাতিল করা হয়েছে');
-      }
+    const updateOverallProgress = () => {
+      if (!onProgress) return;
+      const currentTotalLoaded = loadedBytesPerPart.reduce((acc, bytes) => acc + bytes, 0);
+      const percent = file.size > 0 ? Math.min(100, Math.round((currentTotalLoaded / file.size) * 100)) : 100;
+      onProgress(percent, currentTotalLoaded, file.size);
+    };
 
-      const start = i * chunkSize;
-      const end = Math.min(file.size, start + chunkSize);
-      const chunkBlob = file.slice(start, end);
-      const targetUrl = plan.urls[i];
-      const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(targetUrl)}`;
+    let nextIndex = 0;
 
-      const etag = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        if (abortSignal) {
-          abortSignal.addEventListener('abort', () => xhr.abort());
+    async function workerThread() {
+      while (nextIndex < totalParts) {
+        if (abortSignal?.aborted) {
+          throw new Error('আপলোড বাতিল করা হয়েছে');
         }
 
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            uploadedBytes += (end - start);
-            const totalPercent = Math.round((uploadedBytes / file.size) * 100);
-            const elapsedSec = (Date.now() - startTime) / 1000;
-            const speed = elapsedSec > 0 ? (uploadedBytes / (1024 * 1024)) / elapsedSec : 0;
-            if (onProgress) onProgress(totalPercent, speed);
+        const i = nextIndex++;
+        const start = i * chunkSize;
+        const end = Math.min(file.size, start + chunkSize);
+        // Zero-copy slice: creates a light Blob chunk without reading entire file into RAM
+        const chunkBlob = file.slice(start, end);
+        const targetUrl = partUrls[i];
 
-            const rawEtag = xhr.getResponseHeader('ETag') || '';
-            const cleanEtag = rawEtag.replace(/^"|"$/g, '');
-            resolve(cleanEtag);
-          } else {
-            reject(new Error(`পার্ট ${i + 1} আপলোড ব্যর্থ হয়েছে (${xhr.status})`));
-          }
-        };
+        const etag = await uploadPartWithRetry(
+          i,
+          chunkBlob,
+          targetUrl,
+          (partLoaded) => {
+            loadedBytesPerPart[i] = partLoaded;
+            updateOverallProgress();
+          },
+          abortSignal,
+          3
+        );
 
-        xhr.onerror = () => reject(new Error(`পার্ট ${i + 1} আপলোডে নেটওয়ার্ক সংযোগ বিচ্ছিন্ন হয়েছে`));
-        xhr.open('PUT', proxyUploadUrl);
-        xhr.send(chunkBlob);
-      });
-
-      etags.push(etag);
+        etags[i] = etag;
+        loadedBytesPerPart[i] = chunkBlob.size;
+        updateOverallProgress();
+      }
     }
 
+    const workerPool = Array.from(
+      { length: Math.min(CONCURRENCY, totalParts) },
+      () => workerThread()
+    );
+
+    await Promise.all(workerPool);
+
+    const elapsed = Math.round(performance.now() - t0);
+    console.log(`[Upload Timing] Part Upload (${totalParts} parts, concurrency ${CONCURRENCY}): ${elapsed}ms`);
     return etags;
   }
 
@@ -224,10 +332,14 @@ export async function completeUpload(
   etags: string[] = [],
   authToken?: string | null
 ): Promise<UploadCompleteResponse> {
-  return request<UploadCompleteResponse>('/upload/complete', {
+  const t0 = performance.now();
+  const resp = await request<UploadCompleteResponse>('/upload/complete', {
     method: 'POST',
     body: JSON.stringify({ token, etags }),
   }, authToken);
+  const elapsed = Math.round(performance.now() - t0);
+  console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
+  return resp;
 }
 
 /**
@@ -268,4 +380,27 @@ export async function reportBookEvent(
   } catch (err) {
     console.warn('Could not record book event:', err);
   }
+}
+
+/**
+ * Get direct stream URL for private PDF via Worker (GET /file/:book_id)
+ * Safe for private Hugging Face datasets because the Worker authenticates server-side
+ */
+export function getBookFileUrl(bookId: string, download: boolean = false): string {
+  const base = WORKER_BASE_URL.replace(/\/$/, '');
+  return `${base}/file/${bookId}${download ? '?dl=1' : ''}`;
+}
+
+/**
+ * Get direct download URL for private PDF via Worker (GET /file/:book_id?dl=1)
+ */
+export function getBookDownloadUrl(bookId: string): string {
+  return getBookFileUrl(bookId, true);
+}
+
+/**
+ * Local server fallback proxy URL (/api/file/:bookId)
+ */
+export function getBookProxyUrl(bookId: string, download: boolean = false): string {
+  return `/api/file/${bookId}${download ? '?dl=1' : ''}`;
 }

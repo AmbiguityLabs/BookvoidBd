@@ -91,6 +91,66 @@ async function startServer() {
     res.json({ ok: true, timestamp: new Date().toISOString() });
   });
 
+  // Secure streaming / download endpoint for private PDFs
+  // Proxies directly to the Worker's GET /file/:bookId or Hugging Face
+  app.get('/api/file/:bookId', async (req, res) => {
+    const { bookId } = req.params;
+    const isDownload = req.query.dl === '1' || req.query.download === '1';
+    const workerBase = process.env.VITE_WORKER_URL || 'https://e-bookbdbackend.pasamaraooo49.workers.dev';
+    const targetUrl = `${workerBase.replace(/\/$/, '')}/file/${bookId}${isDownload ? '?dl=1' : ''}`;
+
+    try {
+      const fetchHeaders: Record<string, string> = {};
+      if (req.headers['range']) {
+        fetchHeaders['Range'] = req.headers['range'] as string;
+      }
+      if (req.headers['authorization']) {
+        fetchHeaders['Authorization'] = req.headers['authorization'] as string;
+      }
+
+      const workerRes = await fetch(targetUrl, {
+        method: 'GET',
+        headers: fetchHeaders,
+      });
+
+      if (!workerRes.ok && workerRes.status !== 206) {
+        const errorText = await workerRes.text();
+        return res.status(workerRes.status).send(errorText);
+      }
+
+      res.status(workerRes.status);
+      const copyHeaders = [
+        'content-type',
+        'content-length',
+        'content-range',
+        'accept-ranges',
+        'content-disposition',
+        'etag',
+      ];
+      for (const h of copyHeaders) {
+        const val = workerRes.headers.get(h);
+        if (val) {
+          res.setHeader(h, val);
+        }
+      }
+
+      if (isDownload && !res.getHeader('content-disposition')) {
+        res.setHeader('Content-Disposition', `attachment; filename="book-${bookId}.pdf"`);
+      }
+
+      if (workerRes.body) {
+        const nodeStream = Readable.fromWeb(workerRes.body as any);
+        nodeStream.pipe(res);
+      } else {
+        res.end();
+      }
+    } catch (err: any) {
+      console.error('Error streaming PDF file:', err);
+      res.status(502).json({ error: 'পিডিএফ ফাইল লোড করতে সমস্যা হয়েছে।' });
+    }
+  });
+
+
   if (!isProd) {
     const vite = await createViteServer({
       server: {

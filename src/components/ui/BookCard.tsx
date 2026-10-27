@@ -99,12 +99,16 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
         <div className="flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
           <span className="truncate max-w-[90px]">{book.category}</span>
           <span aria-hidden="true" className="text-neutral-400 dark:text-neutral-600">·</span>
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="text-amber-500 text-[11px]" aria-hidden="true">★</span>
-            <span className="font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
-              {formatNumber(book.rating_avg > 0 ? book.rating_avg.toFixed(1) : '৪.৫', bengaliDigits)}
-            </span>
-          </div>
+          {book.rating_count > 0 ? (
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-amber-500 text-[11px]" aria-hidden="true">★</span>
+              <span className="font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
+                {formatNumber(book.rating_avg.toFixed(1), bengaliDigits)}
+              </span>
+            </div>
+          ) : (
+            <span className="text-[11px] text-neutral-400">নতুন</span>
+          )}
         </div>
       </div>
     </div>

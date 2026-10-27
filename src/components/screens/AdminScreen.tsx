@@ -18,7 +18,7 @@ import {
   adminUpdateSiteSetting,
   searchBooks,
 } from '../../api/supabase';
-import { adminApproveBook, adminRejectBook } from '../../api/worker';
+import { adminApproveBook, adminRejectBook, getBookFileUrl } from '../../api/worker';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
@@ -431,6 +431,14 @@ export const AdminScreen: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-neutral-100 dark:border-neutral-800">
+                        <a
+                          href={getBookFileUrl(book.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center font-medium min-h-[36px] px-3 py-1.5 text-xs rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
+                        >
+                          ফাইল দেখুন
+                        </a>
                         <Button
                           size="sm"
                           variant="primary"

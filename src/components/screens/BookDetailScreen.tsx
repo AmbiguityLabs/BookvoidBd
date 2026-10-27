@@ -10,7 +10,7 @@ import {
   toggleLike,
   submitReport,
 } from '../../api/supabase';
-import { reportBookEvent } from '../../api/worker';
+import { reportBookEvent, getBookDownloadUrl, getBookFileUrl } from '../../api/worker';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
@@ -100,15 +100,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       reportBookEvent({ book_id: book.id, action: 'download' }, token);
     }
 
-    if (!book.file_url) {
-      setToastMessage('ডাউনলোড লিঙ্ক পাওয়া যায়নি।');
-      return;
-    }
-
-    // Hugging Face serves as direct attachment when ?download=true is appended
-    const downloadUrl = book.file_url.includes('?')
-      ? `${book.file_url}&download=true`
-      : `${book.file_url}?download=true`;
+    // Direct download through Worker / Server streaming (resolves private Hugging Face dataset)
+    const downloadUrl = getBookDownloadUrl(book.id);
 
     const link = document.createElement('a');
     link.href = downloadUrl;
@@ -282,7 +275,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </div>
           </div>
 
-          {/* Primary Action Buttons (Download only, no in-app reader per master specification) */}
+          {/* Primary Action Buttons: Download PDF, Bookmark, Like */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <Button
               size="lg"

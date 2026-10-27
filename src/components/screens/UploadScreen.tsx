@@ -20,6 +20,8 @@ import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
+import { CoverEditorModal, type CroppedCoverResult } from '../ui/CoverEditorModal';
+import { Image as ImageIcon, Crop, Trash2, Edit3, Sparkles } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
@@ -73,7 +75,30 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+
+  // Cover Photo states
+  const [coverResult, setCoverResult] = useState<CroppedCoverResult | null>(null);
+  const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
+  const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
+
+  const handleCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    if (!selected.type.startsWith('image/')) {
+      alert(lang === 'bn' ? 'অনুগ্রহ করে একটি ছবি ফাইল নির্বাচন করুন।' : 'Please select an image file.');
+      return;
+    }
+    setCoverFileForEditor(selected);
+    setIsCoverEditorOpen(true);
+    e.target.value = '';
+  };
+
+  const handleRemoveCover = () => {
+    setCoverResult(null);
+    setCoverFileForEditor(null);
+  };
 
   useEffect(() => {
     getCategories()
@@ -181,6 +206,27 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         setHeadBase64(currentHead);
       }
 
+      // Upload Cover Photo if selected
+      let coverPublicUrl: string | undefined = undefined;
+      if (coverResult && user) {
+        try {
+          const ext = coverResult.file.name.split('.').pop() || 'webp';
+          const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
+          const { error: storageErr } = await supabase.storage
+            .from('avatars')
+            .upload(coverPath, coverResult.file, { upsert: true });
+
+          if (!storageErr) {
+            const { data: urlData } = supabase.storage
+              .from('avatars')
+              .getPublicUrl(coverPath);
+            coverPublicUrl = urlData.publicUrl;
+          }
+        } catch (covErr) {
+          console.warn('Cover photo upload notice:', covErr);
+        }
+      }
+
       // Initialize session
       let initResp;
       try {
@@ -196,6 +242,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             category: category.trim(),
             category_id: catId,
             description: description.trim() || undefined,
+            cover_url: coverPublicUrl,
           },
           token
         );
@@ -262,6 +309,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       }
 
       setCompletedResult(completeResp);
+
+      if (completeResp.book_id && coverPublicUrl) {
+        try {
+          await supabase
+            .from('books')
+            .update({ cover_url: coverPublicUrl })
+            .eq('id', completeResp.book_id);
+        } catch (covUpdErr) {
+          console.warn('Cover url link notice:', covUpdErr);
+        }
+      }
 
       if (isAdminOrMod && autoApproveAsAdmin && completeResp.book_id) {
         try {
@@ -474,6 +532,147 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {formErrors.file && (
             <p className="text-xs text-red-600 dark:text-red-400 -mt-3">{formErrors.file}</p>
           )}
+
+          {/* Book Cover Photo Upload & Mini Editor Card */}
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-4 sm:p-5 shadow-xs">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
+                  <ImageIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
+                    {lang === 'bn' ? 'বইয়ের কভার ছবি (Cover Photo)' : 'Book Cover Photo'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {lang === 'bn'
+                      ? 'মিনি এডিটরে ২:৩ বুক অনুপাতে ক্রপ ও পিক্সেল সাইজ (৬০০×৯০০) নির্ধারণ করুন'
+                      : 'Crop to 2:3 aspect ratio & resize pixel dimensions (600×900 px)'}
+                  </p>
+                </div>
+              </div>
+
+              {coverResult && (
+                <button
+                  type="button"
+                  onClick={() => setIsCoverEditorOpen(true)}
+                  className="px-3 py-1 bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {lang === 'bn' ? 'এডিট ও রিসাইজ' : 'Edit & Resize'}
+                </button>
+              )}
+            </div>
+
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif"
+              onChange={handleCoverSelect}
+              className="hidden"
+            />
+
+            {coverResult ? (
+              /* Cropped Cover Preview Card */
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-[var(--bg)]/60 rounded-xl border border-[var(--line)]">
+                <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-[var(--line)] shadow-md bg-neutral-900 shrink-0 relative group">
+                  <img
+                    src={coverResult.dataUrl}
+                    alt="Cropped Cover"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setIsCoverEditorOpen(true)}
+                      className="p-1.5 bg-white/95 text-neutral-900 rounded-md shadow-xs text-xs font-semibold cursor-pointer"
+                      title={lang === 'bn' ? 'ক্রপ করুন' : 'Crop'}
+                    >
+                      <Crop className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 flex flex-col justify-between py-1 text-center sm:text-left">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-[var(--brand)]/10 text-[var(--brand)]">
+                      <Sparkles className="w-3 h-3" />
+                      <span>{coverResult.width} × {coverResult.height} px</span>
+                      <span>•</span>
+                      <span>{coverResult.file.type.replace('image/', '').toUpperCase()}</span>
+                    </div>
+                    <p className="text-xs text-[var(--muted)] mt-1.5 font-medium">
+                      {lang === 'bn'
+                        ? 'কভার ছবি প্রস্তুত! নিখুঁত ২:৩ অনুপাতে রিসাইজ করা হয়েছে।'
+                        : 'Cover photo ready! Perfectly cropped to 2:3 ratio.'}
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)] font-mono mt-0.5">
+                      {formatFileSize(coverResult.file.size)}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 mt-3 justify-center sm:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => setIsCoverEditorOpen(true)}
+                      className="px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
+                      {lang === 'bn' ? 'পুনরায় ক্রপ' : 'Recrop'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => coverInputRef.current?.click()}
+                      className="px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-lg transition-colors cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'অন্য ছবি' : 'Change'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCover}
+                      className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
+                      title={lang === 'bn' ? 'কভার মুছে ফেলুন' : 'Remove Cover'}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* No Cover Chosen yet Dropzone */
+              <div
+                onClick={() => coverInputRef.current?.click()}
+                className="border border-dashed border-[var(--line)] hover:border-[var(--brand)] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--bg)]/40 hover:bg-[var(--bg)] transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] group-hover:scale-105 transition-transform flex items-center justify-center shrink-0">
+                    <ImageIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                      {lang === 'bn' ? 'কভার ছবি আপলোড ও ক্রপ করুন' : 'Upload & Crop Book Cover'}
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      {lang === 'bn'
+                        ? 'প্রস্তাবিত: ৬০০ × ৯০০ px (২:৩ অনুপাত) • JPG, PNG বা WebP'
+                        : 'Recommended: 600 × 900 px (2:3 aspect ratio) • JPG, PNG or WebP'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    coverInputRef.current?.click();
+                  }}
+                  className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 cursor-pointer"
+                >
+                  {lang === 'bn' ? 'ছবি নির্বাচন করুন' : 'Select Photo'}
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Metadata Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -758,6 +957,20 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       )}
         </>
       )}
+
+      {/* Cover Photo Editor & Resizer Modal */}
+      <CoverEditorModal
+        isOpen={isCoverEditorOpen}
+        onClose={() => setIsCoverEditorOpen(false)}
+        initialImageFile={coverFileForEditor}
+        initialImageUrl={coverResult?.dataUrl}
+        bookTitle={title || undefined}
+        bookAuthor={author || undefined}
+        onApply={(result) => {
+          setCoverResult(result);
+          setIsCoverEditorOpen(false);
+        }}
+      />
     </div>
   );
 };

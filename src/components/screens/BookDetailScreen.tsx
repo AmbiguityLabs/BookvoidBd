@@ -23,6 +23,10 @@ import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { PublicProfileModal } from '../ui/PublicProfileModal';
+import { ShareModal } from '../ui/ShareModal';
+import { CoverEditorModal, type CroppedCoverResult } from '../ui/CoverEditorModal';
+import { supabase } from '../../api/supabase';
+import { Crop, Camera, Sparkles } from 'lucide-react';
 
 interface BookDetailScreenProps {
   book: Book;
@@ -59,6 +63,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   // Feedback banner
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
 
   // Contributor Public Profile Modal
   const [isUploaderModalOpen, setIsUploaderModalOpen] = useState(false);
@@ -67,6 +72,58 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     username?: string | null;
     avatar_url: string | null;
   } | null>(null);
+
+  // Cover photo editor state
+  const [currentCoverUrl, setCurrentCoverUrl] = useState<string | null>(book.cover_url || null);
+  const [isCoverEditorOpen, setIsCoverEditorOpen] = useState(false);
+  const [isUpdatingCover, setIsUpdatingCover] = useState(false);
+
+  const canEditCover = Boolean(
+    user && (user.id === book.uploader_id || user.role === 'admin' || user.role === 'moderator')
+  );
+
+  const handleCoverApplied = async (result: CroppedCoverResult) => {
+    if (!user) return;
+    setIsUpdatingCover(true);
+    setToastMessage(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা হচ্ছে...' : 'Saving cover photo...');
+    try {
+      const ext = result.file.name.split('.').pop() || 'webp';
+      const coverPath = `${user.id}/cover_${book.id}_${Date.now()}.${ext}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(coverPath, result.file, { upsert: true });
+
+      let publicUrl = result.dataUrl;
+      if (!uploadErr) {
+        const { data: urlData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(coverPath);
+        publicUrl = urlData.publicUrl;
+      }
+
+      const { error: updateErr } = await supabase
+        .from('books')
+        .update({ cover_url: publicUrl })
+        .eq('id', book.id);
+
+      if (updateErr) {
+        throw updateErr;
+      }
+
+      setCurrentCoverUrl(publicUrl);
+      book.cover_url = publicUrl;
+      setToastMessage(lang === 'bn' ? 'কভার ফটো সফলভাবে আপডেট করা হয়েছে!' : 'Cover photo updated successfully!');
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      console.error('Failed to update cover on book:', err);
+      setToastMessage(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.');
+    } finally {
+      setIsUpdatingCover(false);
+      setIsCoverEditorOpen(false);
+      setTimeout(() => setToastMessage(null), 3000);
+    }
+  };
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -111,6 +168,49 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     const res = await toggleLike(user.id, book.id);
     setLiked(res.liked);
     setLikeCount(res.count);
+  };
+
+  const handleShare = async () => {
+    const shareUrl = `${window.location.origin}${window.location.pathname}#/book/${book.id}`;
+    const shareTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
+    const shareText = lang === 'bn'
+      ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — e-bookBd বাংলা ই-বুক লাইব্রেরিতে পড়ুন ও বিনামূল্যে ডাউনলোড করুন।`
+      : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} on e-bookBd.`;
+
+    // Attempt native Web Share API
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: shareUrl,
+        });
+        setToastMessage(lang === 'bn' ? 'সফলভাবে শেয়ার করা হয়েছে!' : 'Shared successfully!');
+        setTimeout(() => setToastMessage(null), 3000);
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return; // User closed native sheet
+      }
+    }
+
+    // Graceful fallback: clipboard copy
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = shareUrl;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      setToastMessage(lang === 'bn' ? 'লিংক ক্লিপবোর্ডে কপি করা হয়েছে!' : 'Link copied to clipboard!');
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch {
+      // If clipboard is also blocked, open the rich share modal
+      setIsShareOpen(true);
+    }
   };
 
   const handleDownload = async () => {
@@ -238,11 +338,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       {/* Main Book Detail Canvas */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Cover Column with Realistic 3D Physical Book Frame */}
-        <div className="md:col-span-4 lg:col-span-4 max-w-[280px] sm:max-w-[320px] mx-auto md:mx-0 w-full">
-          <div className="aspect-[2/3] w-full rounded-2xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
-            {book.cover_url ? (
+        <div className="md:col-span-4 lg:col-span-4 max-w-[280px] sm:max-w-[320px] mx-auto md:mx-0 w-full flex flex-col items-center">
+          <div className="aspect-[2/3] w-full rounded-2xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)] relative group">
+            {currentCoverUrl ? (
               <img
-                src={book.cover_url}
+                src={currentCoverUrl}
                 alt={book.title}
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
@@ -258,7 +358,43 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 <div className="h-4 relative z-10" />
               </div>
             )}
+
+            {canEditCover && (
+              <button
+                type="button"
+                onClick={() => setIsCoverEditorOpen(true)}
+                className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 text-white cursor-pointer backdrop-blur-2xs"
+                title={lang === 'bn' ? 'কভার ফটো এডিট ও ক্রপ করুন' : 'Edit & Crop Cover'}
+              >
+                <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shadow-md">
+                  <Crop className="w-5 h-5 text-white" />
+                </div>
+                <span className="text-xs font-bold px-3 py-1 bg-black/60 rounded-full">
+                  {lang === 'bn' ? 'কভার ক্রপ ও এডিট' : 'Edit & Crop Cover'}
+                </span>
+              </button>
+            )}
           </div>
+
+          {canEditCover && (
+            <button
+              type="button"
+              disabled={isUpdatingCover}
+              onClick={() => setIsCoverEditorOpen(true)}
+              className="mt-3 w-full py-2 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs hover:bg-[var(--brand)]/5 disabled:opacity-50"
+            >
+              <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <span>
+                {currentCoverUrl
+                  ? lang === 'bn'
+                    ? 'কভার ফটো এডিট / রিসাইজ'
+                    : 'Edit / Resize Cover'
+                  : lang === 'bn'
+                  ? 'কভার ফটো যুক্ত করুন'
+                  : 'Add Cover Photo'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Info Column */}
@@ -559,6 +695,43 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           onSelectBook={onSelectRelatedBook}
         />
       )}
+
+      {/* Floating Share Button */}
+      <button
+        type="button"
+        onClick={handleShare}
+        aria-label={lang === 'bn' ? 'বইটি শেয়ার করুন' : 'Share this book'}
+        className="fixed bottom-22 right-4 sm:bottom-8 sm:right-8 z-40 p-3.5 sm:px-4 sm:py-3 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-elevated hover:scale-105 active:scale-95 transition-all flex items-center gap-2 group cursor-pointer border border-white/20"
+        title={lang === 'bn' ? 'শেয়ার করুন' : 'Share'}
+      >
+        <svg className="w-5 h-5 transition-transform group-hover:rotate-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+        </svg>
+        <span className="text-xs font-bold font-display hidden sm:inline-block">
+          {lang === 'bn' ? 'শেয়ার' : 'Share'}
+        </span>
+      </button>
+
+      {/* Details Share Handler Modal */}
+      <ShareModal
+        book={book}
+        isOpen={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
+        onToast={(msg) => {
+          setToastMessage(msg);
+          setTimeout(() => setToastMessage(null), 3500);
+        }}
+      />
+
+      {/* Cover Photo Editor & Resizer Modal */}
+      <CoverEditorModal
+        isOpen={isCoverEditorOpen}
+        onClose={() => setIsCoverEditorOpen(false)}
+        initialImageUrl={currentCoverUrl || undefined}
+        bookTitle={book.title}
+        bookAuthor={book.author}
+        onApply={handleCoverApplied}
+      />
     </div>
   );
 };

@@ -1,19 +1,22 @@
 /**
- * Profile Screen for e-bookBd
- * Mobile-first (390px) profile management, genuine Supabase stats,
- * avatar upload to storage, theme toggle (system/light/dark), language selector, and staff admin gateway.
- * Zero telemetry, zero mock data, bilingual support (English & Bengali).
+ * e-bookBd - Sophisticated & Visually Premium Profile Screen
+ * Features:
+ *  - Modern profile header featuring a rich gradient background
+ *  - Circular avatar with layered border overlapping the gradient canvas
+ *  - Organized card-based sections for reader statistics and account settings
+ *  - Featured "My Uploaded Books" section with moderation states and direct actions
+ *  - Full bilingual support (Bengali & English) with zero bloat
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
-import { supabase, getUserUploadedBooks } from '../../api/supabase';
+import { supabase, getUserUploadedBooks, getContinueReading } from '../../api/supabase';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
-import type { Book } from '../../types';
+import type { Book, ContinueReadingItem } from '../../types';
 
 interface NotificationItem {
   id: number;
@@ -42,31 +45,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
   const { t, lang, setLang, formatNumber, formatDate } = useI18n();
 
-  // User Stats State
+  // Statistics State
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [uploadCount, setUploadCount] = useState<number | null>(null);
   const [bookmarkCount, setBookmarkCount] = useState<number | null>(null);
   const [requestCount, setRequestCount] = useState<number | null>(null);
+  const [pendingBooksCount, setPendingBooksCount] = useState<number>(0);
+  const [readingCount, setReadingCount] = useState<number>(0);
 
-  // User Uploaded Books State
+  // Uploaded Books
   const [uploadedBooks, setUploadedBooks] = useState<Book[]>([]);
   const [activeUploadFilter, setActiveUploadFilter] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
   const [uploadsLoading, setUploadsLoading] = useState(false);
   const [uploadsError, setUploadsError] = useState<string | null>(null);
-  const myUploadsSectionRef = useRef<HTMLDivElement>(null);
+  const uploadsSectionRef = useRef<HTMLDivElement>(null);
 
-  // Staff State (Pending books count)
-  const [pendingBooksCount, setPendingBooksCount] = useState<number>(0);
-
-  // Notifications Modal State
+  // Notifications Modal
   const [isNotifModalOpen, setIsNotifModalOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifsLoading, setNotifsLoading] = useState(false);
 
-  // Edit Profile Sheet State
-  const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
+  // Edit Profile Modal
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
@@ -74,16 +76,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Avatar image load error fallback flag
+  // Image fallback
   const [imgLoadFailed, setImgLoadFailed] = useState(false);
 
-  // Theme selection
+  // Theme
   const selectedTheme = user?.preferences?.theme || 'system';
 
-  // Fetch counts: My Uploads, Bookmarks, Book Requests, and Pending Books for Staff
+  // Fetch all user statistics and content
   const fetchProfileData = useCallback(async () => {
     if (!user) {
       setStatsLoading(false);
@@ -94,64 +96,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     setStatsError(null);
 
     try {
-      const [uploadsRes, bookmarksRes, requestsRes, notifsRes] = await Promise.all([
-        supabase
-          .from('books')
-          .select('*', { count: 'exact', head: true })
-          .eq('uploader_id', user.id),
-        supabase
-          .from('bookmarks')
-          .select('*', { count: 'exact', head: true })
-          .eq('user_id', user.id),
-        supabase
-          .from('book_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('requester_id', user.id),
-        supabase
-          .from('notifications')
-          .select('*', { count: 'exact', head: true })
-          .eq('user_id', user.id)
-          .eq('is_read', false),
+      const [uploadsRes, bookmarksRes, requestsRes, notifsRes, readingItems] = await Promise.all([
+        supabase.from('books').select('*', { count: 'exact', head: true }).eq('uploader_id', user.id),
+        supabase.from('bookmarks').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+        supabase.from('book_requests').select('*', { count: 'exact', head: true }).eq('requester_id', user.id),
+        supabase.from('notifications').select('*', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_read', false),
+        getContinueReading(user.id).catch(() => [] as ContinueReadingItem[]),
       ]);
-
-      if (uploadsRes.error) throw uploadsRes.error;
-      if (bookmarksRes.error) throw bookmarksRes.error;
-      if (requestsRes.error) throw requestsRes.error;
 
       setUploadCount(uploadsRes.count ?? 0);
       setBookmarkCount(bookmarksRes.count ?? 0);
       setRequestCount(requestsRes.count ?? 0);
       setUnreadCount(notifsRes.count ?? 0);
+      setReadingCount(readingItems?.length ?? 0);
 
-      // If Staff, fetch pending books count
+      // Staff check
       if (user.role === 'admin' || user.role === 'moderator') {
-        const { count: pendingCount, error: pendingErr } = await supabase
+        const { count: pendingCount } = await supabase
           .from('books')
           .select('*', { count: 'exact', head: true })
           .eq('status', 'pending');
-
-        if (!pendingErr && pendingCount !== null) {
-          setPendingBooksCount(pendingCount);
-        }
+        if (pendingCount !== null) setPendingBooksCount(pendingCount);
       }
 
-      // Fetch user's uploaded books list
+      // Fetch uploaded books
       setUploadsLoading(true);
       setUploadsError(null);
       try {
         const booksData = await getUserUploadedBooks(user.id);
         setUploadedBooks(booksData);
-      } catch (booksErr: any) {
-        console.warn('Could not fetch user uploaded books:', booksErr);
-        setUploadsError(
-          lang === 'bn' ? 'আপলোডকৃত বই লোড করতে সমস্যা হয়েছে।' : 'Could not load your uploaded books.'
-        );
+      } catch (e: any) {
+        console.warn('Could not load user uploads:', e);
+        setUploadsError(lang === 'bn' ? 'আপলোডকৃত বই লোড করা যায়নি।' : 'Could not load your uploaded books.');
       } finally {
         setUploadsLoading(false);
       }
     } catch (err: any) {
       console.error('Error fetching profile data:', err);
-      setStatsError(lang === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load reader statistics.');
+      setStatsError(lang === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load stats.');
     } finally {
       setStatsLoading(false);
     }
@@ -160,16 +142,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   useEffect(() => {
     fetchProfileData();
 
-    const handleBooksChanged = () => {
-      fetchProfileData();
-    };
+    const handleBooksChanged = () => fetchProfileData();
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
-    return () => {
-      window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
-    };
+    return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
   }, [fetchProfileData]);
 
-  // Sync edit form with current user details
+  // Sync edit form with user details
   useEffect(() => {
     if (user) {
       setEditDisplayName(user.display_name || '');
@@ -180,7 +158,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   }, [user]);
 
-  // Load notifications list when modal opens
+  // Load notifications
   const loadNotifications = async () => {
     if (!user) return;
     setNotifsLoading(true);
@@ -190,7 +168,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
-        .limit(40);
+        .limit(30);
 
       if (error) throw error;
       setNotifications((data || []) as NotificationItem[]);
@@ -209,11 +187,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const handleMarkAllNotificationsRead = async () => {
     if (!user || notifications.length === 0) return;
     try {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', user.id);
-
+      await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
     } catch (err) {
@@ -221,13 +195,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   };
 
-  // Theme switch handler
+  // Theme switcher
   const handleSelectTheme = async (mode: 'system' | 'light' | 'dark') => {
-    if (mode === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else if (mode === 'light') {
-      document.documentElement.classList.remove('dark');
-    } else {
+    if (mode === 'dark') document.documentElement.classList.add('dark');
+    else if (mode === 'light') document.documentElement.classList.remove('dark');
+    else {
       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
         document.documentElement.classList.add('dark');
       } else {
@@ -237,20 +209,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     await updatePreferences({ theme: mode });
   };
 
-  // Open profile edit sheet
-  const handleOpenEditSheet = () => {
-    if (user) {
-      setEditDisplayName(user.display_name || '');
-      setEditUsername(user.username || '');
-      setEditBio(user.bio || '');
-      setAvatarPreviewUrl(user.avatar_url || null);
-      setAvatarFile(null);
-      setEditError(null);
-      setIsEditSheetOpen(true);
-    }
-  };
-
-  // Handle avatar file selection
+  // Avatar file selection
   const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -262,14 +221,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
     if (!allowedTypes.includes(file.type)) {
-      setEditError(lang === 'bn' ? 'শুধুমাত্র JPG, PNG অথবা WebP ফরম্যাটের ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+      setEditError(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
       return;
     }
 
     setAvatarFile(file);
     setEditError(null);
-    const objectUrl = URL.createObjectURL(file);
-    setAvatarPreviewUrl(objectUrl);
+    setAvatarPreviewUrl(URL.createObjectURL(file));
   };
 
   // Save profile updates
@@ -317,7 +275,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         finalAvatarUrl = urlData.publicUrl;
       }
 
-      // Update public.profiles row
       const { error: updateErr } = await supabase
         .from('profiles')
         .update({
@@ -329,29 +286,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         .eq('id', user.id);
 
       if (updateErr) {
-        if (
-          updateErr.code === '23505' ||
-          updateErr.message.includes('profiles_username_uq') ||
-          updateErr.message.includes('unique')
-        ) {
+        if (updateErr.code === '23505' || updateErr.message.includes('unique')) {
           throw new Error(lang === 'bn' ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।' : 'This username is already taken. Please choose another.');
-        }
-        if (updateErr.message.includes('profiles_username_check')) {
-          throw new Error(lang === 'bn' ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে।' : 'Username must be 3-30 characters long.');
-        }
-        if (updateErr.code === '42501') {
-          throw new Error(lang === 'bn' ? 'এই তথ্য পরিবর্তনের অনুমতি নেই।' : 'You do not have permission to modify this.');
         }
         throw new Error(updateErr.message || (lang === 'bn' ? 'প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save profile.'));
       }
 
       await refreshProfile();
-      setIsEditSheetOpen(false);
-      setEditSuccessMsg(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
-      setTimeout(() => setEditSuccessMsg(null), 3000);
+      setIsEditModalOpen(false);
+      setFeedbackToast(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
+      setTimeout(() => setFeedbackToast(null), 3000);
     } catch (err: any) {
-      console.error('Error saving profile:', err);
-      setEditError(err.message || (lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে, পুনরায় চেষ্টা করুন।' : 'Save failed. Please try again.'));
+      setEditError(err.message || (lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে।' : 'Save failed.'));
     } finally {
       setEditLoading(false);
     }
@@ -360,7 +306,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const initialLetter =
     user?.display_name?.trim()?.charAt(0) ||
     user?.username?.trim()?.charAt(0) ||
-    'R';
+    'ব';
 
   const approvedUploads = uploadedBooks.filter((b) => b.status === 'approved');
   const pendingUploads = uploadedBooks.filter((b) => b.status === 'pending');
@@ -370,261 +316,340 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     if (activeUploadFilter === 'approved') return b.status === 'approved';
     if (activeUploadFilter === 'pending') return b.status === 'pending';
     if (activeUploadFilter === 'rejected') return b.status === 'rejected';
-    return true; // 'all'
+    return true;
   });
 
   return (
-    <div className="w-full max-w-[520px] sm:max-w-xl mx-auto px-4 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
-      {/* Success Notification Alert */}
-      {editSuccessMsg && (
-        <div
-          role="status"
-          className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-sm font-medium border border-emerald-300 dark:border-emerald-800/60 shadow-xs animate-in fade-in"
-        >
-          {editSuccessMsg}
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
+      {/* Feedback Toast Notification */}
+      {feedbackToast && (
+        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-200">
+          <span className="w-2 h-2 rounded-full bg-[var(--brand)] animate-ping" />
+          <span className="text-xs sm:text-sm font-semibold">{feedbackToast}</span>
         </div>
       )}
 
       {/* Guest / Not Logged In State */}
       {!user ? (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-sm flex flex-col items-center text-center gap-4">
+        <div className="p-8 sm:p-12 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col items-center text-center gap-5 max-w-md mx-auto">
           <div className="w-16 h-16 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
-              {lang === 'bn' ? 'e-bookBd অ্যাকাউন্টে স্বাগতম' : 'Welcome to Your Library Profile'}
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display tracking-tight">
+              {lang === 'bn' ? 'পাঠক প্রোফাইলে স্বাগতম' : 'Welcome to Your Profile'}
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm mt-1 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed max-w-xs mx-auto">
               {lang === 'bn'
-                ? 'বই বুকমার্ক করা, চাহিদা জানানো এবং নিজস্ব আপলোড ট্র্যাক করতে লগইন করুন।'
-                : 'Sign in to save books, track reading progress, vote on catalog requests, and contribute PDF volumes.'}
+                ? 'বই সংরক্ষণ, বইয়ের চাহিদা প্রদান এবং নিজস্ব বই আপলোড ট্র্যাক করতে লগইন করুন।'
+                : 'Sign in to save books, submit requests, and track your library submissions.'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 w-full max-w-xs">
+          <div className="w-full max-w-xs pt-1">
             <Button
               variant="primary"
               size="md"
               fullWidth
               onClick={() => openAuthModal('signin')}
             >
-              {t.profile?.login || 'Sign In / Register'}
+              {lang === 'bn' ? 'লগইন বা সাইন-আপ' : 'Sign In / Register'}
             </Button>
           </div>
         </div>
       ) : (
         <>
-          {/* Header Card: Avatar, Name, @username, Role */}
+          {/* ========================================================================= */}
+          {/* 1. SOPHISTICATED MODERN PROFILE HEADER (Gradient Banner & Circular Avatar) */}
+          {/* ========================================================================= */}
           <section
-            aria-label="User Profile"
-            className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-sm flex items-center gap-5"
+            aria-label="User Profile Header"
+            className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card overflow-hidden"
           >
-            {/* Avatar */}
-            <div className="relative shrink-0">
-              {user.avatar_url && !imgLoadFailed ? (
-                <img
-                  src={user.avatar_url}
-                  alt={user.display_name || user.username}
-                  onError={() => setImgLoadFailed(true)}
-                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[var(--line)] shadow-xs"
-                />
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-[var(--brand)] text-[var(--brand-ink)] font-bold text-3xl font-serif flex items-center justify-center shrink-0 shadow-xs select-none"
-                >
-                  {initialLetter}
-                </div>
-              )}
-            </div>
+            {/* Rich Gradient Header Canvas */}
+            <div className="h-36 sm:h-48 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative p-4 sm:p-6 flex items-start justify-between">
+              {/* Subtle Ambient Decorative Circles */}
+              <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-2xl pointer-events-none -mr-20 -mt-20" />
+              <div className="absolute bottom-0 left-1/4 w-40 h-40 bg-teal-400/10 rounded-full blur-xl pointer-events-none -mb-10" />
 
-            {/* Identity & Role */}
-            <div className="flex flex-col min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg sm:text-xl font-bold text-[var(--ink)] truncate font-serif">
-                  {user.display_name}
-                </h1>
-                {role === 'admin' && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 shrink-0">
-                    {t.profile?.adminBadge || 'Admin'}
-                  </span>
-                )}
-                {role === 'moderator' && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-500/30 shrink-0">
-                    {t.profile?.moderatorBadge || 'Curator'}
-                  </span>
-                )}
+              {/* Top Banner Actions */}
+              <div className="relative z-10 text-[11px] font-mono tracking-widest uppercase font-semibold text-white/70">
+                {lang === 'bn' ? 'ই-বুকবিডি পাঠক কার্ড' : 'e-bookBd Reader ID'}
               </div>
 
-              <p className="text-xs text-[var(--muted)] font-mono mt-0.5 truncate">
-                @{user.username}
-              </p>
+              <div className="relative z-10 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenNotifications}
+                  className="relative p-2 rounded-xl bg-black/25 hover:bg-black/40 text-white backdrop-blur-xs transition-colors border border-white/10"
+                  title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--vote)] text-white text-[9px] font-bold font-mono flex items-center justify-center">
+                      {formatNumber(unreadCount)}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
 
-              {user.bio && (
-                <p className="text-xs text-[var(--muted)] mt-2 line-clamp-2 leading-relaxed">
-                  {user.bio}
-                </p>
-              )}
+            {/* Avatar & Profile Details Strip */}
+            <div className="px-5 sm:px-8 pb-6 sm:pb-8 pt-0 flex flex-col sm:flex-row sm:items-end justify-between gap-5 relative">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-5 -mt-16 sm:-mt-20">
+                {/* Circular Avatar with Distinctive Layered Border */}
+                <div
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="relative cursor-pointer group shrink-0 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-4 border-[var(--surface)] shadow-elevated bg-[var(--surface-subtle)] overflow-hidden mx-auto sm:mx-0"
+                  title={lang === 'bn' ? 'ছবি পরিবর্তন করতে ক্লিক করুন' : 'Click to change photo'}
+                >
+                  {user.avatar_url && !imgLoadFailed ? (
+                    <img
+                      src={user.avatar_url}
+                      alt={user.display_name || user.username}
+                      onError={() => setImgLoadFailed(true)}
+                      className="w-full h-full object-cover rounded-full"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] to-[#052320] text-[#8CE0D6] font-display font-bold text-3xl flex items-center justify-center select-none rounded-full">
+                      {initialLetter}
+                    </div>
+                  )}
+
+                  {/* Hover Camera Icon */}
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white rounded-full">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Identity Text */}
+                <div className="flex flex-col text-center sm:text-left min-w-0 pb-1">
+                  <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+                    <h1 className="text-xl sm:text-2xl font-bold font-display text-[var(--ink)] tracking-tight">
+                      {user.display_name}
+                    </h1>
+
+                    {role === 'admin' && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 shrink-0">
+                        {lang === 'bn' ? 'অ্যাডমিন' : 'Admin'}
+                      </span>
+                    )}
+                    {role === 'moderator' && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-500/30 shrink-0">
+                        {lang === 'bn' ? 'কিউরেটর' : 'Curator'}
+                      </span>
+                    )}
+                  </div>
+
+                  <span className="text-xs font-mono text-[var(--muted)] mt-0.5">
+                    @{user.username}
+                  </span>
+
+                  {user.bio ? (
+                    <p className="text-xs sm:text-sm text-[var(--muted)] mt-2 leading-relaxed max-w-lg italic">
+                      „{user.bio}“
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)] mt-1.5 italic">
+                      {lang === 'bn' ? 'প্রিয় সাহিত্য উদ্ধৃতি যোগ করতে প্রোফাইল সম্পাদনা করুন।' : 'Add a bio or literary quote in Edit Profile.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Edit Profile Action */}
+              <div className="flex items-center justify-center sm:justify-end gap-2 shrink-0">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setIsEditModalOpen(true)}
+                  icon={
+                    <svg className="w-3.5 h-3.5 text-[var(--brand)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
+                  }
+                >
+                  <span>{lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}</span>
+                </Button>
+              </div>
             </div>
           </section>
 
-          {/* Staff Gateway: Admin Panel link */}
+          {/* Staff Editorial Bar (Only for Staff) */}
           {isAdminOrMod && (
             <a
               href="#/admin"
-              className="group p-4 rounded-2xl bg-neutral-900 text-white dark:bg-neutral-800 dark:border dark:border-neutral-700 shadow-sm flex items-center justify-between gap-3 min-h-[56px] transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+              className="group p-4 sm:p-5 rounded-2xl bg-neutral-900 text-white dark:bg-neutral-800 border border-neutral-700 shadow-sm flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                  <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                   </svg>
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors font-serif">
-                    {t.admin?.title || 'Editorial & Moderation'}
+                  <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors">
+                    {lang === 'bn' ? 'সম্পাদকীয় ও মডারেশন প্যানেল' : 'Editorial & Moderation Gateway'}
                   </span>
                   <span className="text-xs text-neutral-400 truncate">
-                    {lang === 'bn' ? 'বই অনুমোদন, ক্যাটাগরি ও সিস্টেম নিয়ন্ত্রণ' : 'Catalog queue, approvals & settings'}
+                    {lang === 'bn' ? 'বইয়ের অনুমোদন ও ক্যাটাগরি ব্যবস্থাপনা' : 'Moderate catalog submissions and taxonomy'}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
                   {formatNumber(pendingBooksCount)} {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
                 </span>
-                <svg className="w-4 h-4 text-neutral-400 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                </svg>
+                <span className="text-xs text-neutral-400 group-hover:translate-x-0.5 transition-transform">→</span>
               </div>
             </a>
           )}
 
-          {/* Stat Cards: Zero-pill typography with subtle borders */}
-          <section aria-label="Reader Statistics" className="flex flex-col gap-2">
-            {statsLoading ? (
-              <div className="grid grid-cols-3 gap-3">
-                {[1, 2, 3].map((i) => (
-                  <div
-                    key={i}
-                    className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col items-center justify-center gap-1.5 h-20 animate-pulse"
-                  >
-                    <div className="w-8 h-5 bg-[var(--line)] rounded-md" />
-                    <div className="w-14 h-3 bg-[var(--line)] rounded-md" />
-                  </div>
-                ))}
-              </div>
-            ) : statsError ? (
-              <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs flex items-center justify-between border border-red-200 dark:border-red-900/50">
-                <span>{statsError}</span>
-                <button
-                  onClick={fetchProfileData}
-                  className="font-semibold underline ml-2 hover:opacity-80 focus-visible:outline-hidden"
-                >
-                  {t.states?.retry || 'Retry'}
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-3">
-                {/* 1. Uploads */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveUploadFilter('all');
-                    myUploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors cursor-pointer"
-                >
-                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
-                    {formatNumber(uploadCount ?? 0)}
-                  </span>
-                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
-                    {t.profile?.contributions || 'Submissions'}
-                  </span>
-                </button>
+          {/* ========================================================================= */}
+          {/* 2. ORGANIZED CARD-BASED SECTION: USER STATISTICS */}
+          {/* ========================================================================= */}
+          <section
+            aria-label="User Statistics"
+            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold font-display text-[var(--ink)]">
+                {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity Stats'}
+              </h2>
+              <span className="text-xs text-[var(--text-muted)] font-mono">
+                {lang === 'bn' ? 'লাইভ ডাটা' : 'Live Activity'}
+              </span>
+            </div>
 
-                {/* 2. Bookmarks */}
-                <a
-                  href="#/library"
-                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors"
-                >
-                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
-                    {formatNumber(bookmarkCount ?? 0)}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {/* Stat 1: Uploads */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveUploadFilter('all');
+                  uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[92px] cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>{lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}</span>
+                  <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
+                </div>
+                <div className="flex items-baseline gap-1 mt-2">
+                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                    {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
                   </span>
-                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
-                    {t.profile?.totalBookmarks || 'Saved'}
-                  </span>
-                </a>
+                  <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'books'}</span>
+                </div>
+              </button>
 
-                {/* 3. Requests */}
-                <a
-                  href="#/demand"
-                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors"
-                >
-                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
-                    {formatNumber(requestCount ?? 0)}
+              {/* Stat 2: Books Read / In-Progress */}
+              <a
+                href="#/library"
+                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-emerald-500/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>{lang === 'bn' ? 'পড়া চলমান' : 'Books Reading'}</span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                </div>
+                <div className="flex items-baseline gap-1 mt-2">
+                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                    {statsLoading ? '—' : formatNumber(readingCount)}
                   </span>
-                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
-                    {lang === 'bn' ? 'আমার চাহিদা' : 'Requests'}
+                  <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'books'}</span>
+                </div>
+              </a>
+
+              {/* Stat 3: Bookmarks */}
+              <a
+                href="#/library"
+                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-amber-500/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>{lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা' : 'Bookmarked'}</span>
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                </div>
+                <div className="flex items-baseline gap-1 mt-2">
+                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                    {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
                   </span>
-                </a>
-              </div>
-            )}
+                  <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'saved'}</span>
+                </div>
+              </a>
+
+              {/* Stat 4: Requests */}
+              <a
+                href="#/demand"
+                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--vote)]/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}</span>
+                  <span className="w-2 h-2 rounded-full bg-[var(--vote)]" />
+                </div>
+                <div className="flex items-baseline gap-1 mt-2">
+                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                    {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'requests'}</span>
+                </div>
+              </a>
+            </div>
           </section>
 
-          {/* My Uploaded Books Tabbed Section */}
+          {/* ========================================================================= */}
+          {/* 3. CARD-BASED SECTION: MY UPLOADED VOLUMES (The core focus) */}
+          {/* ========================================================================= */}
           <section
-            ref={myUploadsSectionRef}
-            id="my-uploads-section"
+            ref={uploadsSectionRef}
             aria-label="My Uploaded Books"
-            className="p-5 sm:p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col gap-5 scroll-mt-20"
+            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-5 scroll-mt-20"
           >
-            {/* Section Header */}
+            {/* Header row */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-bold text-[var(--ink)] font-serif">
-                    {lang === 'bn' ? 'আমার আপলোডকৃত বইসমূহ' : 'My Uploaded Volumes'}
+                  <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)]">
+                    {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'}
                   </h2>
                   <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-[var(--brand)]/10 text-[var(--brand)]">
                     {formatNumber(uploadedBooks.length)}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--muted)] mt-1">
+                <p className="text-xs text-[var(--muted)] mt-0.5">
                   {lang === 'bn'
-                    ? 'আপনার আপলোড করা সকল বইয়ের অনুমোদনের অবস্থা, পাঠকদের পড়ার সংখ্যা ও বিস্তারিত তথ্য।'
-                    : 'Track your library submissions, moderation status, readers feedback and engagement.'}
+                    ? 'আপনার আপলোড করা বইয়ের অনুমোদনের অবস্থা ও পাঠকদের পড়ার সংখ্যা।'
+                    : 'Track review status, reader downloads, and reach of your uploaded books.'}
                 </p>
               </div>
 
               <a
                 href="#/upload"
-                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 shadow-2xs"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 shadow-2xs"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
                 </svg>
-                {lang === 'bn' ? 'নতুন বই আপলোড করুন' : 'Upload New Volume'}
+                <span>{lang === 'bn' ? 'নতুন বই আপলোড' : 'Upload Book'}</span>
               </a>
             </div>
 
-            {/* Segmented Filter Tabs: All, Approved, Pending, Rejected */}
+            {/* Filter Pills */}
             <div
               role="tablist"
-              aria-label="Filter Uploaded Books"
-              className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)] overflow-x-auto text-xs"
+              className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] overflow-x-auto text-xs"
             >
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeUploadFilter === 'all'}
                 onClick={() => setActiveUploadFilter('all')}
-                className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-medium transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
                   activeUploadFilter === 'all'
-                    ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                    ? 'bg-[var(--surface)] text-[var(--brand)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
@@ -634,96 +659,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeUploadFilter === 'approved'}
                 onClick={() => setActiveUploadFilter('approved')}
-                className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-medium transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
                   activeUploadFilter === 'approved'
-                    ? 'bg-[var(--surface)] text-[var(--ok)] font-bold shadow-xs'
+                    ? 'bg-[var(--surface)] text-emerald-600 dark:text-emerald-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-[var(--ok)] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 <span>{lang === 'bn' ? 'অনুমোদিত' : 'Approved'}</span>
                 <span className="font-mono text-[11px] opacity-80">({formatNumber(approvedUploads.length)})</span>
               </button>
 
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeUploadFilter === 'pending'}
                 onClick={() => setActiveUploadFilter('pending')}
-                className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-medium transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
                   activeUploadFilter === 'pending'
-                    ? 'bg-[var(--surface)] text-[var(--vote)] font-bold shadow-xs'
+                    ? 'bg-[var(--surface)] text-amber-600 dark:text-amber-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-[var(--vote)] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                 <span>{lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}</span>
                 <span className="font-mono text-[11px] opacity-80">({formatNumber(pendingUploads.length)})</span>
               </button>
 
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeUploadFilter === 'rejected'}
                 onClick={() => setActiveUploadFilter('rejected')}
-                className={`min-h-[34px] px-3.5 py-1.5 rounded-lg font-medium transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
                   activeUploadFilter === 'rejected'
-                    ? 'bg-[var(--surface)] text-[var(--danger)] font-bold shadow-xs'
+                    ? 'bg-[var(--surface)] text-red-600 dark:text-red-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-[var(--danger)] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                 <span>{lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}</span>
                 <span className="font-mono text-[11px] opacity-80">({formatNumber(rejectedUploads.length)})</span>
               </button>
             </div>
 
-            {/* Book Cards / Status List */}
+            {/* Uploaded List */}
             {uploadsLoading ? (
               <div className="flex flex-col gap-3">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] h-24 animate-pulse flex items-center gap-4">
-                    <div className="w-12 h-16 rounded-md bg-[var(--line)] shrink-0" />
-                    <div className="flex flex-col gap-2 flex-1">
-                      <div className="w-48 h-4 bg-[var(--line)] rounded-md" />
-                      <div className="w-28 h-3 bg-[var(--line)] rounded-md" />
-                    </div>
-                  </div>
+                {[1, 2].map((i) => (
+                  <div key={i} className="h-20 rounded-2xl bg-[var(--surface-subtle)] animate-pulse" />
                 ))}
               </div>
-            ) : uploadsError ? (
-              <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-red-700 dark:text-red-300 text-xs sm:text-sm flex items-center justify-between">
-                <span>{uploadsError}</span>
-                <button
-                  onClick={fetchProfileData}
-                  className="font-semibold underline ml-2 hover:opacity-80 focus-visible:outline-hidden"
-                >
-                  {t.states?.retry || 'Retry'}
-                </button>
-              </div>
             ) : filteredUploads.length === 0 ? (
-              <div className="p-8 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-center flex flex-col items-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-[var(--line)] text-[var(--muted)] flex items-center justify-center">
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm mt-1">
+              <div className="p-8 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] text-center flex flex-col items-center gap-2">
+                <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm">
                   {activeUploadFilter === 'all'
                     ? (lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any books yet.')
-                    : activeUploadFilter === 'approved'
-                    ? (lang === 'bn' ? 'কোনো অনুমোদিত বই পাওয়া যায়নি।' : 'No approved volumes found.')
-                    : activeUploadFilter === 'pending'
-                    ? (lang === 'bn' ? 'বর্তমানে কোনো বই অনুমোদনের অপেক্ষায় নেই।' : 'No volumes awaiting moderation.')
-                    : (lang === 'bn' ? 'কোনো প্রত্যাখ্যাত বই নেই।' : 'No rejected volumes.')}
+                    : (lang === 'bn' ? 'এই ফিল্টারে কোনো বই পাওয়া যায়নি।' : 'No books in this category.')}
                 </p>
                 {activeUploadFilter === 'all' && (
                   <a
                     href="#/upload"
-                    className="mt-2 text-xs font-semibold text-[var(--brand)] hover:underline"
+                    className="text-xs font-bold text-[var(--brand)] hover:underline mt-1"
                   >
                     {lang === 'bn' ? 'প্রথম বইটি আপলোড করুন →' : 'Upload your first volume →'}
                   </a>
@@ -731,520 +725,360 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                {filteredUploads.map((book) => {
-                  const bookInitial = book.title?.trim().charAt(0) || 'ব';
-                  return (
-                    <div
-                      key={book.id}
-                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all"
-                    >
-                      <div className="flex items-start gap-3.5 min-w-0">
-                        {/* Book Thumbnail */}
-                        {book.cover_url ? (
-                          <img
-                            src={book.cover_url}
-                            alt={book.title}
-                            className="w-13 h-18 rounded-lg object-cover border border-[var(--line)] shrink-0 shadow-xs"
-                          />
+                {filteredUploads.map((b) => (
+                  <div
+                    key={b.id}
+                    className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 transition-all hover:border-[var(--brand)]/40"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {/* Thumbnail */}
+                      <div className="w-11 h-15 rounded-md overflow-hidden bg-[var(--line)] shrink-0 border border-[var(--line)] book-spine-effect">
+                        {b.cover_url ? (
+                          <img src={b.cover_url} alt={b.title} className="w-full h-full object-cover" />
                         ) : (
-                          <div className="w-13 h-18 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] font-serif font-bold text-lg flex items-center justify-center shrink-0 border border-[var(--brand)]/20 shadow-xs">
-                            {bookInitial}
+                          <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] to-[#0A1413] text-[#8CE0D6] flex items-center justify-center font-display font-bold text-base">
+                            {b.title.charAt(0)}
                           </div>
                         )}
-
-                        <div className="flex flex-col min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm sm:text-base font-bold text-[var(--ink)] font-serif truncate">
-                              {book.title}
-                            </h3>
-                            {/* Status Indicator */}
-                            {book.status === 'approved' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--ok-bg)] text-[var(--ok)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--ok)]" />
-                                {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
-                              </span>
-                            )}
-                            {book.status === 'pending' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--vote-bg)] text-[var(--vote)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--vote)] animate-pulse" />
-                                {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
-                              </span>
-                            )}
-                            {book.status === 'rejected' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--danger-bg)] text-[var(--danger)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--danger)]" />
-                                {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
-                              </span>
-                            )}
-                          </div>
-
-                          {book.author && (
-                            <p className="text-xs text-[var(--muted)] truncate mt-0.5">
-                              {book.author}
-                            </p>
-                          )}
-
-                          {/* Metadata row */}
-                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-1.5 flex-wrap">
-                            {book.category && (
-                              <span className="text-[var(--brand)] font-medium">{book.category}</span>
-                            )}
-                            {book.pages && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatNumber(book.pages)} {lang === 'bn' ? 'পৃষ্ঠা' : 'pages'}</span>
-                              </>
-                            )}
-                            {book.size_bytes && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{(book.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
-                            <span>{formatDate(book.created_at)}</span>
-                          </div>
-
-                          {/* Rejection Feedback Notice */}
-                          {book.status === 'rejected' && (
-                            <div className="mt-2.5 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-xs text-red-800 dark:text-red-300">
-                              <span className="font-semibold">{lang === 'bn' ? 'প্রত্যাখ্যানের কারণ: ' : 'Reason: '}</span>
-                              <span>{book.reject_reason || (lang === 'bn' ? 'মানসম্মত নয় বা কপিরাইট সংক্রান্ত সীমাবদ্ধতা রয়েছে।' : 'Quality or copyright restrictions.')}</span>
-                            </div>
-                          )}
-
-                          {/* Under Review Guidance */}
-                          {book.status === 'pending' && (
-                            <p className="text-[11px] text-[var(--muted)] mt-1.5">
-                              {lang === 'bn'
-                                ? 'মডারেটর কর্তৃক বইটি যাচাই করা হচ্ছে। অনুমোদন পেলে লাইব্রেরিতে উন্মুক্ত হবে।'
-                                : 'Our editorial team is reviewing the PDF file. Once approved, it will be published to the public catalog.'}
-                            </p>
-                          )}
-
-                          {/* Engagement Counters for Approved Books */}
-                          {book.status === 'approved' && (
-                            <div className="flex items-center gap-3 text-xs text-[var(--muted)] mt-2 font-mono">
-                              <span className="flex items-center gap-1">
-                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                </svg>
-                                {formatNumber(book.view_count || 0)} {lang === 'bn' ? 'দেখা' : 'views'}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="flex items-center gap-1">
-                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                                {formatNumber(book.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                              </span>
-                            </div>
-                          )}
-                        </div>
                       </div>
 
-                      {/* Right Action Button */}
-                      <div className="flex sm:flex-col items-center sm:items-end justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--line)]">
-                        {book.status === 'approved' && onSelectBook && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => onSelectBook(book)}
-                          >
-                            <svg className="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                            </svg>
-                            {lang === 'bn' ? 'বইটি পড়ুন' : 'Read Book'}
-                          </Button>
-                        )}
-                        {book.status === 'rejected' && (
-                          <a
-                            href="#/upload"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--line)] text-[var(--ink)] transition-colors"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
-                            {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
-                          </a>
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-sm font-bold font-display text-[var(--ink)] truncate">
+                            {b.title}
+                          </h3>
+
+                          {b.status === 'approved' && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                              {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
+                            </span>
+                          )}
+                          {b.status === 'pending' && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                              {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
+                            </span>
+                          )}
+                          {b.status === 'rejected' && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30">
+                              {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
+                            </span>
+                          )}
+                        </div>
+
+                        {b.author && <p className="text-xs text-[var(--muted)] truncate mt-0.5">{b.author}</p>}
+
+                        <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-[var(--text-muted)] flex-wrap">
+                          {b.category && <span className="text-[var(--brand)] font-semibold">{b.category}</span>}
+                          <span>·</span>
+                          <span>{formatDate(b.created_at)}</span>
+                          {b.status === 'approved' && (
+                            <>
+                              <span>·</span>
+                              <span>{formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}</span>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Rejection notice */}
+                        {b.status === 'rejected' && b.reject_reason && (
+                          <div className="mt-2 p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-700 dark:text-red-300">
+                            <span className="font-bold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
+                            <span>{b.reject_reason}</span>
+                          </div>
                         )}
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      {b.status === 'approved' && onSelectBook && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => onSelectBook(b)}
+                        >
+                          <span>{lang === 'bn' ? 'বইটি পড়ুন' : 'Read Book'}</span>
+                        </Button>
+                      )}
+                      {b.status === 'rejected' && (
+                        <a
+                          href="#/upload"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
+                        >
+                          {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>
 
-          {/* List Rows: Edit profile, Language, Theme, Notifications, Sign Out */}
-          <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs overflow-hidden divide-y divide-[var(--line)]">
-            {/* Row 1: Edit Profile */}
-            <button
-              onClick={handleOpenEditSheet}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg)] transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                  </svg>
-                </div>
-                <span className="text-sm font-semibold text-[var(--ink)]">
-                  {lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}
-                </span>
-              </div>
-              <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
+          {/* ========================================================================= */}
+          {/* 4. CARD-BASED SECTION: ACCOUNT SETTINGS & PREFERENCES */}
+          {/* ========================================================================= */}
+          <section
+            aria-label="Account Settings"
+            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-4"
+          >
+            <h2 className="text-base font-bold font-display text-[var(--ink)]">
+              {lang === 'bn' ? 'অ্যাকাউন্ট ও সেটিংস' : 'Account & Settings'}
+            </h2>
 
-            {/* Row 2: Language Selector (English / বাংলা) */}
-            <div className="min-h-[48px] px-4 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
-                  </svg>
-                </div>
-                <span className="text-sm font-semibold text-[var(--ink)]">
-                  {t.profile?.language || 'Language'}
+            <div className="rounded-2xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+              {/* Row 1: Language */}
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+                <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'ভাষা (Language)' : 'Language'}
                 </span>
+
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setLang('bn')}
+                    className={`px-3 py-1 rounded-lg transition-all ${
+                      lang === 'bn' ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    বাংলা
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang('en')}
+                    className={`px-3 py-1 rounded-lg transition-all ${
+                      lang === 'en' ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    English
+                  </button>
+                </div>
               </div>
 
-              <div
-                role="radiogroup"
-                aria-label="Select Language"
-                className="inline-flex items-center p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-medium"
+              {/* Row 2: Theme */}
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+                <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'রঙিন থিম (Theme)' : 'Theme Mode'}
+                </span>
+
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTheme('system')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      selectedTheme === 'system' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'অটো' : 'Auto'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTheme('light')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      selectedTheme === 'light' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'দিবা' : 'Light'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTheme('dark')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      selectedTheme === 'dark' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'নিশীথ' : 'Dark'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 3: Notifications */}
+              <button
+                type="button"
+                onClick={handleOpenNotifications}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)] transition-colors"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={lang === 'en'}
-                  onClick={() => setLang('en')}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
-                    lang === 'en'
-                      ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  English
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={lang === 'bn'}
-                  onClick={() => setLang('bn')}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
-                    lang === 'bn'
-                      ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  বাংলা
-                </button>
-              </div>
-            </div>
-
-            {/* Row 3: Color Theme */}
-            <div className="min-h-[48px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[var(--bg)] text-[var(--muted)] flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-                  </svg>
-                </div>
-                <span className="text-sm font-semibold text-[var(--ink)]">
-                  {t.profile?.themeMode || 'Color Theme'}
+                <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'বিজ্ঞপ্তি ও নোটিফিকেশন' : 'Notifications'}
                 </span>
-              </div>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--brand)] text-[var(--brand-ink)]">
+                      {formatNumber(unreadCount)}
+                    </span>
+                  )}
+                  <span className="text-xs text-[var(--muted)]">→</span>
+                </div>
+              </button>
 
-              <div
-                role="radiogroup"
-                aria-label="Select Theme"
-                className="inline-flex items-center p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-medium self-end sm:self-auto"
+              {/* Row 4: Sign Out */}
+              <button
+                type="button"
+                onClick={signOut}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-red-500/5 transition-colors text-red-600 dark:text-red-400"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedTheme === 'system'}
-                  onClick={() => handleSelectTheme('system')}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
-                    selectedTheme === 'system'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {t.profile?.systemTheme || 'System'}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedTheme === 'light'}
-                  onClick={() => handleSelectTheme('light')}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
-                    selectedTheme === 'light'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {t.profile?.lightTheme || 'Light'}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedTheme === 'dark'}
-                  onClick={() => handleSelectTheme('dark')}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
-                    selectedTheme === 'dark'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {t.profile?.darkTheme || 'Dark'}
-                </button>
-              </div>
-            </div>
-
-            {/* Row 4: Notifications */}
-            <button
-              onClick={handleOpenNotifications}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg)] transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                  </svg>
-                </div>
-                <span className="text-sm font-semibold text-[var(--ink)]">
-                  {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+                <span className="text-xs sm:text-sm font-semibold">
+                  {lang === 'bn' ? 'অ্যাকাউন্ট থেকে সাইন-আউট' : 'Sign Out'}
                 </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {unreadCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)]">
-                    {formatNumber(unreadCount)}
-                  </span>
-                )}
-                <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
                 </svg>
-              </div>
-            </button>
-
-            {/* Row 5: Sign Out */}
-            <button
-              onClick={signOut}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
-                  </svg>
-                </div>
-                <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
-                  {t.profile?.logout || 'Sign Out'}
-                </span>
-              </div>
-              <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
+              </button>
+            </div>
+          </section>
         </>
       )}
 
-      {/* Profile Edit Modal */}
+      {/* ========================================================================= */}
+      {/* 5. EDIT PROFILE MODAL */}
+      {/* ========================================================================= */}
       <Modal
-        isOpen={isEditSheetOpen}
-        onClose={() => !editLoading && setIsEditSheetOpen(false)}
+        isOpen={isEditModalOpen}
+        onClose={() => !editLoading && setIsEditModalOpen(false)}
         title={lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}
         maxWidth="md"
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
-          {/* Avatar Upload Preview */}
-          <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
-            {avatarPreviewUrl ? (
-              <img
-                src={avatarPreviewUrl}
-                alt="Avatar preview"
-                className="w-16 h-16 rounded-xl object-cover border border-[var(--line)] shrink-0"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-2xl font-bold font-serif flex items-center justify-center shrink-0">
-                {initialLetter}
-              </div>
-            )}
-
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <span className="text-xs font-semibold text-[var(--ink)]">
-                {lang === 'bn' ? 'প্রোফাইল ছবি (সর্বোচ্চ ২ MB)' : 'Profile Photo (max 2 MB)'}
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleAvatarFileChange}
-                  className="hidden"
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  icon={
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                  }
-                >
-                  {lang === 'bn' ? 'ছবি পরিবর্তন' : 'Change Photo'}
-                </Button>
-                {avatarFile && (
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium truncate">
-                    {lang === 'bn' ? 'ছবি নির্বাচিত' : 'Selected'}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Display Name Input */}
-          <Input
-            label={lang === 'bn' ? 'প্রদর্শন নাম' : 'Display Name'}
-            value={editDisplayName}
-            onChange={(e) => setEditDisplayName(e.target.value)}
-            placeholder={lang === 'bn' ? 'আপনার নাম' : 'e.g. Mahbub Rahman'}
-            maxLength={60}
-            required
-          />
-
-          {/* Username Input */}
-          <Input
-            label={lang === 'bn' ? 'ইউজারনেম (@username)' : 'Username (@username)'}
-            value={editUsername}
-            onChange={(e) => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-            placeholder={lang === 'bn' ? 'উদাহরণ: reader_01' : 'e.g. reader_01'}
-            hint={lang === 'bn' ? '৩ থেকে ৩০ অক্ষর (a-z, 0-9, _)' : '3-30 lowercase characters, numbers & underscores'}
-            maxLength={30}
-            required
-          />
-
-          {/* Bio Textarea */}
-          <Textarea
-            label={lang === 'bn' ? 'পরিচিতি / বায়ো (ঐচ্ছিক)' : 'Bio (Optional)'}
-            value={editBio}
-            onChange={(e) => setEditBio(e.target.value)}
-            placeholder={lang === 'bn' ? 'নিজের সম্পর্কে সংক্ষেপে কিছু লিখুন...' : 'A brief note about your literary tastes...'}
-            rows={3}
-            maxLength={500}
-            hint={`${editBio.length}/500`}
-          />
-
-          {/* Error Message */}
           {editError && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-medium border border-red-200 dark:border-red-900/40"
-            >
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-700 dark:text-red-300">
               {editError}
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--line)]">
+          {/* Avatar Upload Preview */}
+          <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+            <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[var(--line)] bg-[var(--surface)] shrink-0">
+              {avatarPreviewUrl ? (
+                <img src={avatarPreviewUrl} alt="Preview" className="w-full h-full object-cover rounded-full" />
+              ) : (
+                <div className="w-full h-full bg-[var(--brand)] text-[var(--brand-ink)] font-display font-bold text-xl flex items-center justify-center rounded-full">
+                  {initialLetter}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1 min-w-0 flex-1">
+              <span className="text-xs font-semibold text-[var(--ink)]">
+                {lang === 'bn' ? 'প্রোফাইল ছবি (সর্বোচ্চ ২ MB)' : 'Profile Photo (max 2 MB)'}
+              </span>
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleAvatarFileChange}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <span>{lang === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Change Photo'}</span>
+              </Button>
+            </div>
+          </div>
+
+          <Input
+            label={lang === 'bn' ? 'পূর্ণ প্রদর্শন নাম' : 'Display Name'}
+            value={editDisplayName}
+            onChange={(e) => setEditDisplayName(e.target.value)}
+            required
+            maxLength={60}
+          />
+
+          <Input
+            label={lang === 'bn' ? 'ইউজারনেম (@)' : 'Username'}
+            value={editUsername}
+            onChange={(e) => setEditUsername(e.target.value.toLowerCase())}
+            required
+            maxLength={30}
+            hint={lang === 'bn' ? 'ছোট ইংরেজি অক্ষর, সংখ্যা ও _' : 'Lowercase letters, numbers, and _'}
+          />
+
+          <Textarea
+            label={lang === 'bn' ? 'বায়ো / প্রিয় সাহিত্য উদ্ধৃতি' : 'Bio'}
+            value={editBio}
+            onChange={(e) => setEditBio(e.target.value)}
+            maxLength={500}
+            rows={3}
+            placeholder={lang === 'bn' ? 'নিজের সম্পর্কে লিখুন...' : 'Short bio...'}
+          />
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              onClick={() => setIsEditModalOpen(false)}
               disabled={editLoading}
-              onClick={() => setIsEditSheetOpen(false)}
             >
-              {t.states?.cancel || 'Cancel'}
+              {lang === 'bn' ? 'বাতিল' : 'Cancel'}
             </Button>
             <Button
               type="submit"
               variant="primary"
-              size="sm"
-              loading={editLoading}
+              disabled={editLoading}
             >
-              {t.states?.save || 'Save Changes'}
+              {editLoading ? (lang === 'bn' ? 'সংরক্ষণ হচ্ছে...' : 'Saving...') : (lang === 'bn' ? 'সংরক্ষণ করুন' : 'Save')}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Notifications Modal */}
+      {/* ========================================================================= */}
+      {/* 6. NOTIFICATIONS MODAL */}
+      {/* ========================================================================= */}
       <Modal
         isOpen={isNotifModalOpen}
         onClose={() => setIsNotifModalOpen(false)}
         title={lang === 'bn' ? 'বিজ্ঞপ্তি ও নোটিফিকেশন' : 'Notifications'}
         maxWidth="md"
       >
-        <div className="flex flex-col gap-3">
-          {notifications.some((n) => !n.is_read) && (
-            <div className="flex justify-end pb-1 border-b border-[var(--line)]">
+        <div className="flex flex-col gap-4 max-h-[60vh] overflow-y-auto">
+          {notifications.length > 0 && (
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleMarkAllNotificationsRead}
-                className="text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                className="text-xs font-semibold text-[var(--brand)] hover:underline"
               >
-                {lang === 'bn' ? 'সব পঠিত চিহ্নিত করুন' : 'Mark all as read'}
+                {lang === 'bn' ? 'সব পড়া হয়েছে হিসেবে চিহ্নিত করুন' : 'Mark all read'}
               </button>
             </div>
           )}
 
           {notifsLoading ? (
-            <div className="flex flex-col gap-2.5 py-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-14 rounded-xl bg-[var(--bg)] animate-pulse" />
+            <div className="flex flex-col gap-2">
+              {[1, 2].map((i) => (
+                <div key={i} className="h-16 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
               ))}
             </div>
           ) : notifications.length === 0 ? (
-            <div className="py-8 text-center flex flex-col items-center gap-2">
-              <div className="w-12 h-12 rounded-full bg-[var(--bg)] text-[var(--muted)] flex items-center justify-center">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                </svg>
-              </div>
-              <p className="text-sm font-medium text-[var(--muted)]">
-                {lang === 'bn' ? 'আপনার কোনো নতুন নোটিফিকেশন নেই।' : 'No new notifications.'}
-              </p>
+            <div className="p-8 text-center text-xs sm:text-sm text-[var(--muted)]">
+              {lang === 'bn' ? 'কোনো নতুন বিজ্ঞপ্তি নেই।' : 'No notifications yet.'}
             </div>
           ) : (
-            <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">
-              {notifications.map((notif) => (
+            <div className="flex flex-col gap-2.5">
+              {notifications.map((n) => (
                 <div
-                  key={notif.id}
-                  className={`p-3.5 rounded-xl border text-left transition-colors ${
-                    notif.is_read
-                      ? 'bg-[var(--surface)] border-[var(--line)]'
-                      : 'bg-[var(--brand)]/5 border-[var(--brand)]/30'
+                  key={n.id}
+                  className={`p-3.5 rounded-xl border text-xs sm:text-sm flex flex-col gap-1 transition-all ${
+                    n.is_read
+                      ? 'bg-[var(--surface-subtle)] border-[var(--line)] opacity-80'
+                      : 'bg-[var(--surface)] border-[var(--brand)]/40 shadow-xs'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs sm:text-sm font-bold text-[var(--ink)] font-serif">
-                      {notif.title}
-                    </h4>
-                    <span className="text-[10px] text-[var(--muted)] shrink-0">
-                      {formatDate(notif.created_at)}
-                    </span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[var(--ink)]">{n.title}</span>
+                    <span className="text-[10px] text-[var(--text-muted)] font-mono">{formatDate(n.created_at)}</span>
                   </div>
-                  {notif.body && (
-                    <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed whitespace-pre-line">
-                      {notif.body}
-                    </p>
-                  )}
-                  {notif.link && (
+                  {n.body && <p className="text-xs text-[var(--muted)] leading-relaxed">{n.body}</p>}
+                  {n.link && (
                     <a
-                      href={`#${notif.link}`}
+                      href={`#${n.link}`}
                       onClick={() => setIsNotifModalOpen(false)}
-                      className="inline-block mt-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
+                      className="text-xs font-semibold text-[var(--brand)] hover:underline mt-1 self-start"
                     >
-                      {lang === 'bn' ? 'বিস্তারিত দেখুন' : 'View details'} &rarr;
+                      {lang === 'bn' ? 'বিস্তারিত দেখুন →' : 'View details →'}
                     </a>
                   )}
                 </div>

@@ -165,6 +165,7 @@ async function insertBook(env, c, s, total) {
     category: s.cname || s.meta.category || null,
     category_id: s.cid || null,
     description: s.meta.description || null,
+    cover_url: s.cover_url || s.meta.cover_url || null,
     size_bytes: total,
     sha256: s.oid,
     file_url: `${c.ep}/datasets/${c.repo}/resolve/main/${s.path}`,
@@ -436,6 +437,7 @@ async function uploadInit(req, env, c) {
       author: clip(b.author, 100),
       category: clip(b.category, 50),
       description: clip(b.description, 1000),
+      cover_url: typeof b.cover_url === "string" && (b.cover_url.startsWith("http://") || b.cover_url.startsWith("https://") || b.cover_url.startsWith("data:image/")) ? b.cover_url : null,
     },
     exp: Math.floor(Date.now() / 1000) + c.sessionSec,
   };

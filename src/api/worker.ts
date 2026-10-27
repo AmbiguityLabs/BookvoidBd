@@ -101,6 +101,7 @@ export interface UploadInitPayload {
   category_id?: number;
   tag_ids?: number[];
   description?: string;
+  cover_url?: string;
 }
 
 /**

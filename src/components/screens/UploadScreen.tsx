@@ -351,9 +351,45 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         </p>
       </div>
 
-      {/* Step 1: Upload Form */}
-      {step === 'form' && (
-        <form onSubmit={handleStartUpload} className="flex flex-col gap-5">
+      {/* Guest Auth Gate: User must have an account to upload books */}
+      {!user ? (
+        <div className="p-8 sm:p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col items-center text-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
+            <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.75"
+                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+              />
+            </svg>
+          </div>
+          <div className="max-w-md">
+            <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] font-serif">
+              {lang === 'bn' ? 'বই আপলোড করতে লগইন বা প্রোফাইল তৈরি করুন' : 'Sign In Required to Contribute'}
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed">
+              {lang === 'bn'
+                ? 'ই-বুকবিডিতে নতুন বই আপলোড করতে এবং আপলোডকৃত বইগুলোর অনুমোদনের অবস্থা নিজের প্রোফাইলে দেখতে লগইন থাকা আবশ্যক।'
+                : 'To upload books to the library and track your submissions through moderation, you must have an active profile.'}
+            </p>
+          </div>
+          <div className="pt-2 w-full max-w-xs">
+            <Button
+              variant="primary"
+              size="md"
+              fullWidth
+              onClick={() => openAuthModal('signin')}
+            >
+              {lang === 'bn' ? 'লগইন / রেজিস্টার করুন' : 'Sign In / Register'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Step 1: Upload Form */}
+          {step === 'form' && (
+            <form onSubmit={handleStartUpload} className="flex flex-col gap-5">
           {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
@@ -713,6 +749,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </Button>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

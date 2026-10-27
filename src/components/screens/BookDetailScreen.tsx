@@ -9,6 +9,7 @@ import {
   isLiked,
   toggleLike,
   submitReport,
+  getPublicProfile,
 } from '../../api/supabase';
 import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
@@ -21,6 +22,7 @@ import { BookCard } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
+import { PublicProfileModal } from '../ui/PublicProfileModal';
 
 interface BookDetailScreenProps {
   book: Book;
@@ -58,6 +60,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
+  // Contributor Public Profile Modal
+  const [isUploaderModalOpen, setIsUploaderModalOpen] = useState(false);
+  const [uploaderProfile, setUploaderProfile] = useState<{
+    display_name: string | null;
+    username?: string | null;
+    avatar_url: string | null;
+  } | null>(null);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -68,7 +78,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     getReviews(book.id).then(setReviews).catch(console.warn);
     getRelatedBooks(book.id).then(setRelated).catch(console.warn);
     setLikeCount(book.like_count);
-  }, [book.id, user?.id]);
+
+    if (book.uploader_id) {
+      getPublicProfile(book.uploader_id)
+        .then(setUploaderProfile)
+        .catch(console.warn);
+    } else {
+      setUploaderProfile(null);
+    }
+  }, [book.id, book.uploader_id, user?.id]);
 
   const handleToggleBookmark = async () => {
     if (!user) {
@@ -256,6 +274,34 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
               <span className="font-semibold text-[var(--ink)]">{book.author}</span>
             </p>
+
+            {/* Contributor / Uploader Link */}
+            {book.uploader_id && (
+              <div className="flex items-center gap-2 mt-2.5">
+                <span className="text-xs text-[var(--muted)]">
+                  {lang === 'bn' ? 'কন্ট্রিবিউটর: ' : 'Contributor: '}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsUploaderModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden group cursor-pointer"
+                >
+                  {uploaderProfile?.avatar_url ? (
+                    <img
+                      src={uploaderProfile.avatar_url}
+                      alt={uploaderProfile.display_name || ''}
+                      className="w-5 h-5 rounded-full object-cover border border-[var(--line)]"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold text-[10px]">
+                      {(uploaderProfile?.display_name || 'U').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span>{uploaderProfile?.display_name || (lang === 'bn' ? 'ব্যবহারকারী' : 'Contributor')}</span>
+                  <span className="text-[10px] text-[var(--muted)] group-hover:translate-x-0.5 transition-transform" aria-hidden="true">↗</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Key Metrics Strip (Clean unboxed typography) */}
@@ -502,6 +548,17 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           </form>
         )}
       </Modal>
+
+      {/* Contributor Public Profile Modal */}
+      {book.uploader_id && (
+        <PublicProfileModal
+          uploaderId={book.uploader_id}
+          uploaderNameFallback={uploaderProfile?.display_name}
+          isOpen={isUploaderModalOpen}
+          onClose={() => setIsUploaderModalOpen(false)}
+          onSelectBook={onSelectRelatedBook}
+        />
+      )}
     </div>
   );
 };

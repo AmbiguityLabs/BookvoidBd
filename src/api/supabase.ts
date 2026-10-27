@@ -1176,3 +1176,76 @@ export async function adminUpdateSiteSetting(key: string, value: any): Promise<v
   if (error) throw error;
 }
 
+/**
+ * Fetch all books uploaded by a specific user (approved, pending, rejected)
+ * RLS allows users to see their own submissions regardless of status
+ */
+export async function getUserUploadedBooks(userId: string): Promise<Book[]> {
+  const { data, error } = await supabase
+    .from('books')
+    .select('*')
+    .eq('uploader_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('Error fetching user uploaded books:', error);
+    throw error;
+  }
+  return (data || []) as Book[];
+}
+
+/**
+ * Fetch public profile information for any uploader
+ */
+export async function getPublicProfile(userId: string): Promise<{
+  id: string;
+  display_name: string | null;
+  username?: string | null;
+  avatar_url: string | null;
+  bio?: string | null;
+  created_at: string;
+} | null> {
+  // First attempt public_profiles view
+  const { data, error } = await supabase
+    .from('public_profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!error && data) {
+    return data;
+  }
+
+  // Fallback to profiles table
+  const { data: pData, error: pError } = await supabase
+    .from('profiles')
+    .select('id, display_name, username, avatar_url, bio, created_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!pError && pData) {
+    return pData;
+  }
+
+  return null;
+}
+
+/**
+ * Fetch approved books contributed by a specific uploader for public profile view
+ */
+export async function getPublicUploaderBooks(userId: string): Promise<Book[]> {
+  const { data, error } = await supabase
+    .from('books')
+    .select('*')
+    .eq('uploader_id', userId)
+    .eq('status', 'approved')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('Error fetching public uploader books:', error);
+    return [];
+  }
+  return (data || []) as Book[];
+}
+
+

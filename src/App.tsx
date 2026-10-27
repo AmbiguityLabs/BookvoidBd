@@ -141,7 +141,9 @@ function MainApp() {
                 onNavigateToBrowse={() => handleTabChange('browse')}
               />
             )}
-            {currentTab === 'profile' && <ProfileScreen />}
+            {currentTab === 'profile' && (
+              <ProfileScreen onSelectBook={handleSelectBook} />
+            )}
             {currentTab === 'admin' && <AdminScreen />}
           </>
         )}

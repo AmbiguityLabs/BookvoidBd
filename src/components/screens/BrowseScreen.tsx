@@ -4,6 +4,7 @@ import { searchBooks, getCategories, getTags } from '../../api/supabase';
 import { BookCard } from '../ui/BookCard';
 import { BookListSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Button } from '../ui/Button';
+import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
 
 interface BrowseScreenProps {
@@ -17,6 +18,17 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
 }) => {
   const { t, formatNumber, lang } = useI18n();
 
+  const getInitialPage = () => {
+    try {
+      const match = window.location.hash.match(/[?&]page=(\d+)/);
+      if (match && match[1]) {
+        const p = parseInt(match[1], 10);
+        return p > 0 ? p : 1;
+      }
+    } catch {}
+    return 1;
+  };
+
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
@@ -29,7 +41,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [offset, setOffset] = useState(0);
+  const [currentPage, setCurrentPage] = useState<number>(getInitialPage);
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 20;
 
@@ -37,7 +49,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
-      setOffset(0);
+      setCurrentPage(1);
       if (query.trim()) {
         setSortBy('relevance');
       }
@@ -54,13 +66,15 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   useEffect(() => {
     if (initialCategory) {
       setSelectedCategory(initialCategory);
-      setOffset(0);
+      setCurrentPage(1);
     }
   }, [initialCategory]);
 
-  // Fetch books
+  // Fetch books for current page
   useEffect(() => {
     let active = true;
+    const offset = (currentPage - 1) * PAGE_SIZE;
+
     const fetchList = async () => {
       setLoading(true);
       setError(null);
@@ -75,11 +89,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         });
 
         if (active) {
-          if (offset === 0) {
-            setBooks(results);
-          } else {
-            setBooks((prev) => [...prev, ...results]);
-          }
+          setBooks(results);
           setHasMore(results.length === PAGE_SIZE);
         }
       } catch (err: any) {
@@ -95,15 +105,22 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, offset, lang]);
+  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, currentPage, lang]);
 
   useEffect(() => {
     const handleBooksChanged = () => {
-      setOffset(0);
+      setCurrentPage(1);
     };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
     return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
   }, []);
+
+  const handlePageChange = (newPage: number) => {
+    setCurrentPage(newPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const currentBase = window.location.hash.split('?')[0] || '#/browse';
+    window.history.replaceState(null, '', `${currentBase}?page=${newPage}`);
+  };
 
   const handleClearFilters = () => {
     setQuery('');
@@ -111,7 +128,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     setSelectedCategory('');
     setSelectedTag('');
     setSortBy('newest');
-    setOffset(0);
+    setCurrentPage(1);
   };
 
   return (
@@ -148,7 +165,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           <button
             onClick={() => {
               setSelectedCategory('');
-              setOffset(0);
+              setCurrentPage(1);
             }}
             className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap touch-press ${
               selectedCategory === ''
@@ -165,7 +182,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 key={cat.slug}
                 onClick={() => {
                   setSelectedCategory(cat.name);
-                  setOffset(0);
+                  setCurrentPage(1);
                 }}
                 className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium transition-all shrink-0 whitespace-nowrap touch-press ${
                   isActive
@@ -189,7 +206,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               <button
                 onClick={() => {
                   setSelectedTag('');
-                  setOffset(0);
+                  setCurrentPage(1);
                 }}
                 className="px-3 py-1 rounded-lg bg-[var(--danger-bg)] text-[var(--danger)] font-semibold shrink-0 flex items-center gap-1.5 min-h-[36px]"
               >
@@ -203,7 +220,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   key={tg.id || tg.slug}
                   onClick={() => {
                     setSelectedTag(isSelected ? '' : tg.slug);
-                    setOffset(0);
+                    setCurrentPage(1);
                   }}
                   className={`min-h-[36px] px-3 py-1 rounded-lg text-xs transition-colors shrink-0 whitespace-nowrap ${
                     isSelected
@@ -221,7 +238,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         {/* Sort & Result Count Bar */}
         <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--line)]">
           <span className="text-xs text-[var(--muted)] font-mono">
-            {loading && offset === 0
+            {loading
               ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
               : t.browse.resultsCount(formatNumber(books.length))}
           </span>
@@ -235,7 +252,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               value={sortBy}
               onChange={(e) => {
                 setSortBy(e.target.value as any);
-                setOffset(0);
+                setCurrentPage(1);
               }}
               className="min-h-[38px] px-3 py-1 text-xs rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)] font-medium"
             >
@@ -250,10 +267,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       </div>
 
       {/* Main Catalog Book Grid */}
-      {loading && offset === 0 ? (
-        <BookListSkeleton count={12} />
+      {loading ? (
+        <BookListSkeleton count={10} />
       ) : error ? (
-        <ErrorState message={error} onRetry={() => setOffset(0)} />
+        <ErrorState message={error} onRetry={() => setCurrentPage(1)} />
       ) : books.length === 0 ? (
         <EmptyState
           title={t.browse.noResults}
@@ -273,21 +290,14 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             ))}
           </div>
 
-          {/* Load More Pagination */}
-          {hasMore && (
-            <div className="flex justify-center pt-4">
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-                disabled={loading}
-              >
-                {loading
-                  ? (lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading more volumes...')
-                  : t.browse.loadMore}
-              </Button>
-            </div>
-          )}
+          {/* Catalog Pagination */}
+          <Pagination
+            currentPage={currentPage}
+            hasNextPage={hasMore}
+            hasPrevPage={currentPage > 1}
+            onPageChange={handlePageChange}
+            itemsPerPage={PAGE_SIZE}
+          />
         </div>
       )}
     </div>

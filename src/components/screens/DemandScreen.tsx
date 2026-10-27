@@ -17,6 +17,7 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { EmptyState, ErrorState } from '../ui/States';
+import { Pagination } from '../ui/Pagination';
 
 interface DemandScreenProps {
   onSelectBook?: (book: Book) => void;
@@ -34,6 +35,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const [requests, setRequests] = useState<BookRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const PAGE_SIZE = 15;
 
   // New Request Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -54,13 +59,22 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
     setLoading(true);
     setError(null);
     try {
+      const offset = (currentPage - 1) * PAGE_SIZE;
       const data = await getTopRequests({
         status: statusFilter,
         sort: sortOrder,
         categoryId: selectedCategory,
-        limit: 50,
+        limit: PAGE_SIZE + 1,
+        offset,
       });
-      setRequests(data);
+
+      if (data.length > PAGE_SIZE) {
+        setRequests(data.slice(0, PAGE_SIZE));
+        setHasNextPage(true);
+      } else {
+        setRequests(data);
+        setHasNextPage(false);
+      }
     } catch (err: any) {
       setError(err?.message || (lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'));
     } finally {
@@ -74,7 +88,12 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
   useEffect(() => {
     loadRequests();
-  }, [statusFilter, sortOrder, selectedCategory]);
+  }, [statusFilter, sortOrder, selectedCategory, currentPage]);
+
+  const handlePageChange = (newPage: number) => {
+    setCurrentPage(newPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleVoteToggle = async (req: BookRequest) => {
     if (!user) {
@@ -380,6 +399,15 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
               </div>
             );
           })}
+
+          {/* Demands Pagination */}
+          <Pagination
+            currentPage={currentPage}
+            hasNextPage={hasNextPage}
+            hasPrevPage={currentPage > 1}
+            onPageChange={handlePageChange}
+            itemsPerPage={PAGE_SIZE}
+          />
         </div>
       )}
 

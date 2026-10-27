@@ -19,7 +19,7 @@ import { DemandScreen } from './components/screens/DemandScreen';
 import { ProfileScreen } from './components/screens/ProfileScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { AuthModal } from './components/auth/AuthModal';
-import { getActiveAnnouncement } from './api/supabase';
+import { getActiveAnnouncement, getBookById } from './api/supabase';
 import type { Book, Announcement } from './types';
 
 function MainApp() {
@@ -31,22 +31,71 @@ function MainApp() {
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
-  // Monitor hash and network status
+  const getTabTitle = (tab: string): string => {
+    switch (tab) {
+      case 'browse':
+        return 'বই খুঁজুন ও ক্যাটালগ - e-bookBd';
+      case 'demand':
+        return 'বইয়ের চাহিদা ও ভোটিং - e-bookBd';
+      case 'upload':
+        return 'নতুন বই আপলোড - e-bookBd';
+      case 'library':
+        return 'আমার লাইব্রেরি ও বুকমার্ক - e-bookBd';
+      case 'profile':
+        return 'আমার প্রোফাইল - e-bookBd';
+      case 'admin':
+        return 'অ্যাডমিন প্যানেল - e-bookBd';
+      case 'home':
+      default:
+        return 'e-bookBd - বাংলা ই-বুক লাইব্রেরি';
+    }
+  };
+
+  // Monitor hash, browser history and network status
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    const syncHash = () => {
-      const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      if (['home', 'browse', 'demand', 'upload', 'library', 'profile', 'admin'].includes(hash)) {
-        setCurrentTab(hash as any);
+    const syncHash = async () => {
+      const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+      const [path] = rawHash.split('?');
+      const cleanPath = path.toLowerCase();
+
+      // Check if it's a book detail route: book/:id
+      if (cleanPath.startsWith('book/')) {
+        const bookId = rawHash.split('/')[1]?.split('?')[0];
+        if (bookId) {
+          if (selectedBook && selectedBook.id === bookId) {
+            document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | e-bookBd`;
+            return;
+          }
+
+          try {
+            const fetched = await getBookById(bookId);
+            if (fetched) {
+              setSelectedBook(fetched);
+              document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | e-bookBd`;
+              return;
+            }
+          } catch (e) {
+            console.warn('Failed to load book from route:', e);
+          }
+        }
+      }
+
+      // Check for standard tabs
+      if (['home', 'browse', 'demand', 'upload', 'library', 'profile', 'admin'].includes(cleanPath) || cleanPath === '') {
+        const targetTab = (cleanPath === '' ? 'home' : cleanPath) as any;
+        setCurrentTab(targetTab);
         setSelectedBook(null);
+        document.title = getTabTitle(targetTab);
       }
     };
 
     window.addEventListener('hashchange', syncHash);
+    window.addEventListener('popstate', syncHash);
     syncHash();
 
     getActiveAnnouncement().then(setAnnouncement).catch(console.warn);
@@ -55,12 +104,25 @@ function MainApp() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
     };
   }, []);
 
   // Handlers
   const handleSelectBook = (book: Book) => {
     setSelectedBook(book);
+    document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
+    window.location.hash = `#/book/${book.id}`;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackFromBook = () => {
+    setSelectedBook(null);
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.hash = `#/${currentTab === 'home' ? '' : currentTab}`;
+    }
   };
 
   const handleNavigateToCategory = (cat: string) => {
@@ -68,6 +130,7 @@ function MainApp() {
     setSelectedBook(null);
     setCurrentTab('browse');
     window.location.hash = '#/browse';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleTabChange = (tab: string) => {
@@ -79,6 +142,7 @@ function MainApp() {
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     }
     setCurrentTab(tab as any);
+    document.title = getTabTitle(tab);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -106,7 +170,7 @@ function MainApp() {
         {selectedBook ? (
           <BookDetailScreen
             book={selectedBook}
-            onBack={() => setSelectedBook(null)}
+            onBack={handleBackFromBook}
             onSelectRelatedBook={handleSelectBook}
           />
         ) : (

@@ -238,10 +238,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="w-full min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-6 sm:gap-8">
 
         {/* Search Bar */}
-        <section aria-label="Search Catalog" className="pt-1">
+        <section aria-label="Search Catalog" className="w-full">
           <div
             role="button"
             tabIndex={0}
@@ -252,7 +252,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 handleSearchFieldClick();
               }
             }}
-            className="w-full h-12 sm:h-13 px-4 sm:px-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-[var(--muted)] cursor-pointer select-none hover:border-[var(--brand)] transition-colors shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+            className="w-full h-12 sm:h-14 px-4 sm:px-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-[var(--muted)] cursor-pointer select-none hover:border-[var(--brand)] transition-colors shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
           >
             <div className="flex items-center gap-3 min-w-0">
               <svg
@@ -343,7 +343,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
           {/* Main Area: Recently Added Books (8 cols on desktop) */}
-          <div className="lg:col-span-8 flex flex-col gap-8 order-2 lg:order-1">
+          <div className="lg:col-span-8 flex flex-col gap-8 order-1 lg:order-1">
 
             {/* Section: Recently Added */}
             <section aria-labelledby="section-newest" className="flex flex-col gap-4">
@@ -367,7 +367,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               {latestLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
                   {[1, 2, 3, 4, 5, 6].map((i) => (
                     <div
                       key={i}
@@ -400,7 +400,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
                   {latestBooks.map((book) => (
                     <BookCard
                       key={book.id}
@@ -483,7 +483,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {/* Side Column: Community Demands & Requests (4 cols on desktop) */}
-          <aside className="lg:col-span-4 flex flex-col gap-6 order-1 lg:order-2">
+          <aside className="lg:col-span-4 flex flex-col gap-6 order-2 lg:order-2">
             
             {/* Top Demands Card */}
             <div className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-6 shadow-sm flex flex-col gap-4">

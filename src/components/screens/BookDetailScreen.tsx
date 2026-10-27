@@ -231,16 +231,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] via-[#0F1E1C] to-[#0A1413] p-6 flex flex-col justify-between text-white relative select-none">
-                <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:12px_12px] pointer-events-none" />
                 <span className="text-[10px] font-mono tracking-widest uppercase opacity-70 relative z-10">
                   {book.language === 'bn' ? 'বাংলা সংস্করণ' : book.language?.toUpperCase() || 'EDITION'}
                 </span>
                 <div className="text-6xl font-display italic font-bold text-center text-[#8CE0D6] drop-shadow-md relative z-10 my-auto">
                   {book.title.charAt(0)}
                 </div>
-                <div className="border-t border-white/10 pt-3 relative z-10">
-                  <p className="text-sm font-medium line-clamp-2 text-[#D8EDE9]">{book.title}</p>
-                </div>
+                <div className="h-4 relative z-10" />
               </div>
             )}
           </div>
@@ -319,7 +316,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <IconButton
               icon={
                 <svg
-                  className={`w-5 h-5 ${bookmarked ? 'text-[var(--brand)] fill-current' : ''}`}
+                  className={`w-5 h-5 transition-colors ${
+                    bookmarked
+                      ? 'text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
+                      : 'text-[var(--muted)]'
+                  }`}
                   fill={bookmarked ? 'currentColor' : 'none'}
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -328,7 +329,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 </svg>
               }
               aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
-              variant={bookmarked ? 'primary' : 'secondary'}
+              variant="secondary"
+              className={bookmarked ? '!bg-amber-500/15 !border-amber-500/40 text-amber-600 dark:text-amber-400' : ''}
               onClick={handleToggleBookmark}
             />
 
@@ -444,7 +446,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.relatedBooks}
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 items-start">
             {related.map((rb) => (
               <BookCard
                 key={rb.id}

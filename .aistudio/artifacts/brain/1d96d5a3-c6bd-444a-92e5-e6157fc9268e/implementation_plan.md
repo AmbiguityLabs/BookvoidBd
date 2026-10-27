@@ -1,90 +1,76 @@
-# Book Card UI & Mobile Header Alignment
+# Book Card & Bookmark UI Refinements Across All Screens
 
-Implementation plan for refining the book cover presentation, eliminating redundant title and decorative dot patterns, ensuring strict row alignment across cards, and fixing mobile header overflow.
+Implementation plan to fix the bookmark button color contrast issue and ensure cover placeholder consistency and row alignment across all screens.
 
 ## User Review & Critical Decisions
 
-> [!NOTE]
-> All requirements are strictly bound to the requested items (1 through 5). No fonts, theme colors, or extra layouts will be altered.
-
-- **Cover Pattern**: Eliminate radial-gradient dots and spine dash markers. Keep a clean, subtle solid or soft gradient with the centered initial letter and language tag.
-- **Card Content Alignment**: Title strictly clamped to 2 lines with min-height of 2 lines, author strictly 1 line truncated, meta line strictly 1 line truncated, and grid container configured with `items-start`.
-- **Mobile Header**: Constrain container with `flex-nowrap`, `min-w-0`, `px-4`, and hide secondary actions (theme toggle, palette selector, desktop subtitle) on screens < 640px so Logo, Upload CTA, and User Avatar fit neatly on 360px displays without horizontal overflow.
+> [!IMPORTANT]
+> - **Bookmark Active State Contrast**: When the bookmark button was toggled active, the icon was styled with `text-[var(--brand)] fill-current` against a `bg-[var(--brand-600)]` button background, causing the icon to be the exact same color as its background. We will fix this by providing clear contrast: when bookmarked, the button renders with a distinct filled amber bookmark icon (`text-amber-500 fill-amber-500`) with an amber-tinted background (`bg-amber-500/15 border-amber-500/30`), or a crisp white icon on brand background, ensuring the bookmark never blends in.
+> - **Consistent Cover Placeholder Across All Screens**: Update `BookDetailScreen.tsx` (and any other view) to completely remove the radial-gradient dot pattern and the duplicate title/divider on the cover placeholder, matching `BookCard.tsx`.
+> - **Grid Alignment on Library & Related Screens**: Ensure `items-start` is applied to `LibraryScreen.tsx` (bookmarks grid) and `BookDetailScreen.tsx` (related books grid) for uniform card alignment throughout the app.
 
 ---
 
 ### 1. Overview & Core Concept
 
-- **What It Does**: Streamlines the book card visual display into a clean, physical book cover without visual clutter (no dot pattern, no duplicated title on the cover). Ensures cards across any grid row maintain identical heights and typographic baselines. Eliminates horizontal scrolling and overflow on mobile headers.
-- **Target Audience**: Mobile and desktop users browsing the Bengali e-book library.
-- **Key Value**: Crisp, legible catalog presentation and seamless mobile usability down to 360px screen widths.
+- **What It Does**:
+  1. Fixes the bookmark button on `BookDetailScreen` so that upon clicking, the bookmark icon remains clearly visible, distinct, and high-contrast in both light and dark themes.
+  2. Ensures that the book cover placeholder cleanup (no dotted pattern, no duplicate title on cover) is applied comprehensively everywhere books appear, including the Book Detail view.
+  3. Ensures all book grids across Library and Related Books use `items-start` to maintain identical card heights and text baseline alignments.
 
 ---
 
 ### 2. User Experience & Visual Design
 
-- **Book Cover Placeholder**:
-  - Remove radial-gradient dot pattern overlay and decorative pill marker.
-  - Retain the language badge (e.g., "বাংলা" / "PDF") at the top and the large initial letter centered.
-  - Remove the duplicate book title and author text from inside the cover placeholder.
-  - Maintain the fixed 2:3 aspect ratio and tactile book spine shadow.
-- **Book Metadata Below Cover**:
-  - Title: 2 lines reserved (`line-clamp-2` with `min-h-[2.5rem]` / `leading-snug`).
-  - Author: 1 line (`truncate`).
-  - Meta Line: 1 line (`truncate whitespace-nowrap min-w-0`) displaying Category and Downloads/Rating.
-- **Catalog Grid**:
-  - `grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 items-start` ensuring cards do not stretch or stagger unevenly.
-- **Header Mobile Viewport (<640px)**:
-  - Header row uses `px-4`, `flex-nowrap`, `min-w-0`, and `justify-between`.
-  - On mobile screens, secondary actions (palette dropdown, theme toggle button, and small subtitle text) are hidden (`hidden sm:flex`).
-  - Essential actions are preserved: Brand Logo + Book Icon, Upload Button, and User Avatar / Sign In button.
+- **Bookmark Action Button**:
+  - *Inactive State*: Clean outline bookmark icon with `text-[var(--muted)]` on a neutral secondary button.
+  - *Active State (Bookmarked)*: Clear, filled bookmark icon in luminous warm amber (`text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400`) on a subtle warm background (`bg-amber-500/15 border-amber-500/30`), completely eliminating any color collision or disappearance.
+- **Book Detail Cover Canvas**:
+  - Remove radial-gradient dot grid overlay (`bg-[radial-gradient(#fff_1px,transparent_1px)]`).
+  - Remove duplicate bottom title snippet and divider line (`border-t border-white/10`).
+  - Keep edition / language badge and centered prominent literary glyph.
+- **Library & Related Books Grid**:
+  - Add `items-start` to `LibraryScreen` bookmark list and `BookDetailScreen` related books grid.
 
 ---
 
 ### 3. Key Product Decisions & Trade-Offs
 
-- **Decision 1: Elimination of Cover Title**:
-  - *Chosen Approach*: The book title is rendered only once, below the cover graphic. Inside the cover, only the language marker and large literary initial glyph remain centered.
-  - *Why*: Eliminates visual redundancy and prevents text clipping within small mobile cover thumbnails.
-- **Decision 2: Strict Row Height Reservation**:
-  - *Chosen Approach*: Enforce fixed aspect ratio (`aspect-[2/3]`), explicit 2-line title height reservation, single-line author, and single-line meta text.
-  - *Why*: In dynamic catalogs with varying title lengths, single-line titles previously caused adjacent cards to misalign. Reserving exactly two lines ensures consistent baselines across all cards in each row.
-- **Decision 3: Mobile Header Item Prioritization**:
-  - *Chosen Approach*: Keep the logo, the core Upload action, and user profile avatar visible on mobile, while tucking palette customization and theme switching into desktop view (or profile settings).
-  - *Why*: Prevents horizontal layout overflow on narrow 360px phone screens where all 5 header buttons previously caused the profile avatar to clip off the right edge.
+- **Decision 1: Bookmark Color Scheme**:
+  - *Chosen Approach*: Use the design system's warm amber bookmark color (`--vote` / amber) with filled icon and gentle tinted background.
+  - *Why*: The design tokens already assign amber for bookmarks/votes (`--vote`). This creates an immediate visual indicator of a saved item that pops against both the dark (#181B1E) and light (#FFFFFF) surfaces, with zero blending into the teal primary brand color.
+- **Decision 2: Comprehensive Cover Cleanup**:
+  - *Chosen Approach*: Synchronize `BookDetailScreen` cover placeholder with the rules applied to `BookCard`.
+  - *Why*: Solves the "সব জায়গায় হয়নি" issue where navigating into the detail page still showed the old dotted overlay and redundant title text.
 
 ---
 
-### 4. Technical Architecture & Component Structure
+### 4. Technical Architecture & Component Mapping
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ Header (sticky top-0, px-4, flex-nowrap, min-w-0)          │
-│ ┌──────────────────────┐   ┌──────────────────────────────┐ │
-│ │ Logo (e-bookBd)      │   │ [Upload Button] [User Avatar]│ │
-│ └──────────────────────┘   └──────────────────────────────┘ │
+│ BookDetailScreen                                            │
+│ ┌───────────────────────┐   ┌─────────────────────────────┐ │
+│ │ Cover Placeholder     │   │ Action Buttons              │ │
+│ │ - Subtle gradient     │   │ - Download PDF [Primary]    │ │
+│ │ - NO dot pattern      │   │ - Bookmark [Active Amber]   │ │
+│ │ - NO duplicate title  │   │   (High contrast, no blend) │ │
+│ │ - Language & Initial  │   │ - Favorite / Like           │ │
+│ └───────────────────────┘   └─────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────┐
-│ Home / Browse Grid (grid-cols-2 gap-4 items-start)          │
+│ LibraryScreen & Related Books (items-start alignment)       │
 │ ┌───────────────────────────┐ ┌───────────────────────────┐ │
 │ │ BookCard                  │ │ BookCard                  │ │
-│ │ ┌───────────────────────┐ │ │ ┌───────────────────────┐ │ │
-│ │ │ Cover aspect-[2/3]    │ │ │ │ Cover aspect-[2/3]    │ │ │
-│ │ │ - Language Badge      │ │ │ │ - Language Badge      │ │ │
-│ │ │ - Initial Glyph       │ │ │ │ - Initial Glyph       │ │ │
-│ │ └───────────────────────┘ │ │ └───────────────────────┘ │ │
-│ │ Title (line-clamp-2)    │ │ │ Title (line-clamp-2)    │ │ │
-│ │ Author (truncate, 1-ln) │ │ │ Author (truncate, 1-ln) │ │ │
-│ │ Meta (truncate, 1-ln)   │ │ │ Meta (truncate, 1-ln)   │ │ │
 │ └───────────────────────────┘ └───────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### Verification Plan
 
-- Build check using `compile_applet`.
-- Validate that the book cover has no dot-grid pattern and no duplicate title.
-- Verify identical height and baseline alignment on 2-column mobile grids.
-- Verify mobile header elements fit smoothly without overflowing at 360px width.
+- Verify bookmark button toggles between inactive (muted outline) and active (high-contrast filled amber).
+- Verify bookmark icon is clearly visible in both Light and Dark themes with contrast ≥ 4.5:1.
+- Verify `BookDetailScreen` placeholder cover has no dot-grid pattern and no duplicate title text.
+- Verify compilation with `compile_applet` and `lint_applet`.

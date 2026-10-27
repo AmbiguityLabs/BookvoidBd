@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { IconButton } from '../ui/IconButton';
-import { Button } from '../ui/Button';
-import { bn } from '../../i18n/bn';
 import type { PaletteTheme } from '../../types';
 
 interface HeaderProps {
@@ -19,28 +18,29 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { user, isAdminOrMod, openAuthModal } = useAuth();
   const { isDark, toggleTheme, palette, setPalette } = useTheme();
+  const { t, lang, toggleLang } = useI18n();
   const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
 
   const palettes: { id: PaletteTheme; label: string; color: string }[] = [
-    { id: 'indigo', label: 'রয়্যাল ইন্ডিগো', color: '#4f46e5' },
-    { id: 'crimson', label: 'ওয়াইন ক্রিমসন', color: '#e11d48' },
-    { id: 'amber', label: 'অ্যাম্বার গোল্ড', color: '#d97706' },
-    { id: 'teal', label: 'বনানী টিয়াল', color: '#0d9488' },
+    { id: 'teal', label: lang === 'bn' ? 'বনানী টিয়াল' : 'Forest Teal', color: '#0F5E54' },
+    { id: 'indigo', label: lang === 'bn' ? 'রয়্যাল ইন্ডিগো' : 'Royal Indigo', color: '#364FC7' },
+    { id: 'crimson', label: lang === 'bn' ? 'ওয়াইন ক্রিমসন' : 'Wine Crimson', color: '#A61E4D' },
+    { id: 'amber', label: lang === 'bn' ? 'অ্যাম্বার গোল্ড' : 'Warm Amber', color: '#B45309' },
   ];
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+    <header className="sticky top-0 z-30 w-full bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-md border-b border-[var(--line)] transition-colors">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
         
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: Brand Wordmark with Soft Tactile Book Icon */}
         <button
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand-600)] rounded-lg shrink-0 whitespace-nowrap group select-none"
+          className="flex items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl shrink-0 whitespace-nowrap group select-none"
         >
-          <div className="w-8 h-8 rounded-lg bg-[var(--brand-600)] flex items-center justify-center text-white shadow-xs group-hover:opacity-90 transition-opacity">
+          <div className="relative w-8.5 h-8.5 rounded-xl bg-[var(--brand)] flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200">
+            {/* Soft decorative book page curve */}
             <svg
-              className="w-4 h-4"
-              xmlns="http://www.w3.org/2000/svg"
+              className="w-4.5 h-4.5"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -48,85 +48,125 @@ export const Header: React.FC<HeaderProps> = ({
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeWidth="2.2"
+                strokeWidth="2.1"
                 d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
               />
             </svg>
+            <div className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[var(--surface)]" />
           </div>
-          <span className="text-lg sm:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100 whitespace-nowrap">
-            {bn.app.name}
-          </span>
+
+          <div className="flex flex-col">
+            <span className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)] font-display flex items-center gap-1.5 leading-none">
+              {t.app.name}
+            </span>
+            <span className="text-[10px] font-medium text-[var(--muted)] tracking-wider uppercase mt-0.5 hidden xs:inline">
+              {lang === 'bn' ? 'বাংলা ই-বুক লাইব্রেরি' : 'Digital Library'}
+            </span>
+          </div>
         </button>
 
-        {/* Zone 2: Clean single-line text navigation links on desktop */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-600 dark:text-neutral-300">
+        {/* Zone 2: Navigation Links */}
+        <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--muted)]">
           <button
             onClick={() => onNavigate('home')}
-            className={`whitespace-nowrap transition-colors hover:text-neutral-900 dark:hover:text-white py-1 ${
+            className={`whitespace-nowrap transition-colors py-1 relative ${
               currentTab === 'home'
-                ? 'text-[var(--brand-600)] dark:text-[var(--brand-200)] font-semibold border-b-2 border-[var(--brand-600)]'
-                : ''
+                ? 'text-[var(--brand)] font-semibold'
+                : 'hover:text-[var(--ink)]'
             }`}
           >
-            {bn.nav.home}
+            {t.nav.home}
+            {currentTab === 'home' && (
+              <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full" />
+            )}
           </button>
+
           <button
             onClick={() => onNavigate('browse')}
-            className={`whitespace-nowrap transition-colors hover:text-neutral-900 dark:hover:text-white py-1 ${
+            className={`whitespace-nowrap transition-colors py-1 relative ${
               currentTab === 'browse'
-                ? 'text-[var(--brand)] font-semibold border-b-2 border-[var(--brand)]'
-                : ''
+                ? 'text-[var(--brand)] font-semibold'
+                : 'hover:text-[var(--ink)]'
             }`}
           >
-            {bn.nav.browse}
+            {t.nav.browse}
+            {currentTab === 'browse' && (
+              <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full" />
+            )}
           </button>
+
           <button
             onClick={() => onNavigate('demand')}
-            className={`whitespace-nowrap transition-colors hover:text-neutral-900 dark:hover:text-white py-1 ${
+            className={`whitespace-nowrap transition-colors py-1 relative flex items-center gap-1.5 ${
               currentTab === 'demand'
-                ? 'text-[var(--brand)] font-semibold border-b-2 border-[var(--brand)]'
-                : ''
+                ? 'text-[var(--brand)] font-semibold'
+                : 'hover:text-[var(--ink)]'
             }`}
           >
-            চাহিদা
+            <span>{t.nav.demand}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--vote)]" />
+            {currentTab === 'demand' && (
+              <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full" />
+            )}
           </button>
+
           <button
             onClick={() => onNavigate('library')}
-            className={`whitespace-nowrap transition-colors hover:text-neutral-900 dark:hover:text-white py-1 ${
+            className={`whitespace-nowrap transition-colors py-1 relative ${
               currentTab === 'library'
-                ? 'text-[var(--brand)] font-semibold border-b-2 border-[var(--brand)]'
-                : ''
+                ? 'text-[var(--brand)] font-semibold'
+                : 'hover:text-[var(--ink)]'
             }`}
           >
-            {bn.nav.library}
+            {t.nav.library}
+            {currentTab === 'library' && (
+              <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full" />
+            )}
           </button>
+
           {isAdminOrMod && (
             <button
               onClick={() => onNavigate('admin')}
-              className={`whitespace-nowrap transition-colors hover:text-neutral-900 dark:hover:text-white py-1 ${
+              className={`whitespace-nowrap transition-colors py-1 relative ${
                 currentTab === 'admin'
-                  ? 'text-[var(--brand-600)] dark:text-[var(--brand-200)] font-semibold border-b-2 border-[var(--brand-600)]'
-                  : ''
+                  ? 'text-[var(--brand)] font-semibold'
+                  : 'hover:text-[var(--ink)]'
               }`}
             >
-              {bn.nav.admin}
+              {t.nav.admin}
+              {currentTab === 'admin' && (
+                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full" />
+              )}
             </button>
           )}
         </nav>
 
-        {/* Zone 3: Actions zone (Palette selector, Theme toggle, primary CTA) */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Zone 3: Language Toggle, Palette Switcher, Theme Toggle, Upload CTA, User Profile */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          
+          {/* Language Switcher Button (English Default vs Bengali) */}
+          <button
+            onClick={toggleLang}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--ink)] hover:border-[var(--brand)]/40 transition-all touch-press"
+            title={lang === 'en' ? 'Switch to বাংলা (Bengali)' : 'Switch to English'}
+            aria-label="Language selector"
+          >
+            <span className="text-[11px] font-mono tracking-wider">
+              {lang === 'en' ? '🌐 EN' : '🌐 বাং'}
+            </span>
+          </button>
+
           {/* Quick Palette Switcher */}
           <div className="relative">
             <button
               onClick={() => setPaletteMenuOpen(!paletteMenuOpen)}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-lg text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand-600)] touch-press"
-              aria-label="কালার প্যালেট পরিবর্তন করুন"
-              title="থিম কালার পরিবর্তন"
+              className="p-2 rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
+              aria-label="Change color theme"
+              title="Change theme accent"
             >
               <span
-                className="w-4 h-4 rounded-full border border-white dark:border-neutral-900 shadow-2xs"
-                style={{ backgroundColor: 'var(--brand-600)' }}
+                className="w-3.5 h-3.5 rounded-full border border-white dark:border-black shadow-xs"
+                style={{ backgroundColor: 'var(--brand)' }}
               />
             </button>
 
@@ -136,9 +176,9 @@ export const Header: React.FC<HeaderProps> = ({
                   className="fixed inset-0 z-40"
                   onClick={() => setPaletteMenuOpen(false)}
                 />
-                <div className="absolute right-0 top-12 z-50 p-2 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-neutral-200 dark:border-neutral-800 flex flex-col gap-1 min-w-[150px] animate-in fade-in zoom-in-95 duration-100">
-                  <span className="text-[11px] font-semibold text-neutral-400 px-2 py-1">
-                    ডিজাইন কালার
+                <div className="absolute right-0 top-11 z-50 p-2 bg-[var(--surface)] rounded-xl shadow-lg border border-[var(--line)] flex flex-col gap-1 min-w-[155px] animate-in fade-in zoom-in-95 duration-150">
+                  <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider px-2 py-1">
+                    {lang === 'bn' ? 'ডিজাইন কালার' : 'Theme Accent'}
                   </span>
                   {palettes.map((p) => (
                     <button
@@ -147,14 +187,14 @@ export const Header: React.FC<HeaderProps> = ({
                         setPalette(p.id);
                         setPaletteMenuOpen(false);
                       }}
-                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors text-left ${
+                      className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors text-left ${
                         palette === p.id
-                          ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100'
-                          : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-850'
+                          ? 'bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)]'
                       }`}
                     >
                       <span
-                        className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs"
+                        className="w-3 h-3 rounded-full shrink-0 shadow-2xs"
                         style={{ backgroundColor: p.color }}
                       />
                       <span>{p.label}</span>
@@ -170,8 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
             icon={
               isDark ? (
                 <svg
-                  className="w-5 h-5 text-amber-400"
-                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-4.5 h-4.5 text-amber-400"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -185,8 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </svg>
               ) : (
                 <svg
-                  className="w-5 h-5 text-neutral-600"
-                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-4.5 h-4.5 text-[var(--muted)]"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -200,54 +238,50 @@ export const Header: React.FC<HeaderProps> = ({
                 </svg>
               )
             }
-            aria-label={isDark ? 'লাইট মোডে পরিবর্তন করুন' : 'ডার্ক মোডে পরিবর্তন করুন'}
+            aria-label={isDark ? 'Light mode' : 'Dark mode'}
             onClick={toggleTheme}
           />
 
           {/* Upload Button */}
-          <Button
-            size="sm"
-            variant="primary"
+          <button
             onClick={() => onNavigate('upload')}
-            icon={
-              <svg
-                className="w-4 h-4"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-              </svg>
-            }
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs hover:opacity-95 transition-all touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
           >
-            <span className="hidden sm:inline">{bn.nav.upload}</span>
-            <span className="sm:hidden">আপলোড</span>
-          </Button>
+            <svg
+              className="w-3.5 h-3.5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
+            </svg>
+            <span className="hidden sm:inline">{t.nav.upload}</span>
+            <span className="sm:hidden">{lang === 'bn' ? 'আপলোড' : 'Upload'}</span>
+          </button>
 
           {/* User Profile or Login Button */}
           {user ? (
             <button
               onClick={() => onNavigate('profile')}
               title={user.display_name}
-              className="flex items-center gap-2 pl-2 border-l border-neutral-200 dark:border-neutral-800 focus-visible:outline-2 focus-visible:outline-[var(--brand-600)] rounded-lg py-1 touch-press"
+              className="flex items-center gap-2 pl-2 border-l border-[var(--line)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg py-1 touch-press"
             >
-              <div className="w-8 h-8 rounded-full bg-[var(--brand-600)] text-white font-semibold text-xs flex items-center justify-center shadow-2xs">
-                {user.display_name?.charAt(0) || user.username?.charAt(0) || 'প'}
+              <div className="w-8 h-8 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] font-semibold text-xs flex items-center justify-center shadow-xs">
+                {user.display_name?.charAt(0) || user.username?.charAt(0) || 'U'}
               </div>
-              <span className="hidden lg:inline text-xs font-medium text-neutral-800 dark:text-neutral-200 max-w-[100px] truncate">
+              <span className="hidden lg:inline text-xs font-medium text-[var(--ink)] max-w-[100px] truncate">
                 {user.display_name}
               </span>
             </button>
           ) : (
             <button
               onClick={() => openAuthModal('signin')}
-              className="min-h-[36px] px-3 rounded-lg text-xs font-semibold bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-700 flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand-600)] touch-press"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line)] text-[var(--ink)] border border-[var(--line)] flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-3.5 h-3.5 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
               </svg>
-              <span>লগইন</span>
+              <span>{lang === 'bn' ? 'লগইন' : 'Sign In'}</span>
             </button>
           )}
         </div>

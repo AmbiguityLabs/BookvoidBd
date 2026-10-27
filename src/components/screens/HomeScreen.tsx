@@ -1,18 +1,15 @@
 /**
  * Home Screen for e-bookBd
- * Mobile-first (390px), container up to 1200px on desktop.
- * Strictly uses global CSS variables (zero hard-coded colors) for full light/dark theme support.
- * RPC-driven data fetches, independent section loading, and event-based refetching.
+ * Redesigned with softer literary aesthetics, animated assets, and English default.
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Book, Category, BookRequest } from '../../types';
 import { supabase } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
-import { bn, formatNumber, formatDate } from '../../i18n/bn';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -32,39 +29,38 @@ interface NotificationItem {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectBook,
-  onNavigateToCategory,
   onNavigateToBrowse,
 }) => {
   const { user } = useAuth();
-  const { bengaliDigits } = useTheme();
+  const { t, formatNumber, formatDate, lang } = useI18n();
 
-  // Top Bar Notification State
+  // Notifications State
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifsLoading, setNotifsLoading] = useState<boolean>(false);
 
-  // Section 3: Category Chips
+  // Category Chips
   const [chips, setChips] = useState<Category[]>([]);
   const [chipsLoading, setChipsLoading] = useState<boolean>(true);
   const [chipsError, setChipsError] = useState<string | null>(null);
 
-  // Section 4: Top Demands (সবচেয়ে বেশি চাওয়া বই)
+  // Top Demands / Book Requests
   const [requests, setRequests] = useState<BookRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState<boolean>(true);
   const [requestsError, setRequestsError] = useState<string | null>(null);
 
-  // Section 5: Recently Added Books (নতুন যোগ হয়েছে)
+  // Recently Added Books
   const [latestBooks, setLatestBooks] = useState<Book[]>([]);
   const [latestLoading, setLatestLoading] = useState<boolean>(true);
   const [latestError, setLatestError] = useState<string | null>(null);
 
-  // Section 6: Class-wise Categories (শ্রেণি অনুযায়ী)
+  // Class-wise / Academic Categories
   const [classBooks, setClassBooks] = useState<Category[]>([]);
   const [classLoading, setClassLoading] = useState<boolean>(true);
   const [classError, setClassError] = useState<string | null>(null);
 
-  // 1. Fetch unread notifications count
+  // Unread notifications
   const fetchUnreadCount = useCallback(async () => {
     if (!user) {
       setUnreadCount(0);
@@ -77,17 +73,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         .eq('user_id', user.id)
         .eq('is_read', false);
 
-      if (error) {
-        console.error('Fetch unread notifications count error:', error);
-        return;
+      if (!error && count !== null) {
+        setUnreadCount(count);
       }
-      setUnreadCount(count ?? 0);
     } catch (err) {
-      console.error('Unread notifications fetch exception:', err);
+      console.warn('Unread notifications fetch exception:', err);
     }
   }, [user]);
 
-  // Load notifications for modal
   const loadNotifications = async () => {
     if (!user) return;
     setNotifsLoading(true);
@@ -128,7 +121,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
-  // 3 & 6. Fetch Categories (Top-level chips & Class-books children)
+  // Categories
   const loadCategories = useCallback(async () => {
     setChipsLoading(true);
     setClassLoading(true);
@@ -141,20 +134,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         .select('*')
         .order('sort_order', { ascending: true });
 
-      if (error) {
-        console.error('Fetch category_tree error:', error);
-        throw error;
-      }
-
+      if (error) throw error;
       const allCategories = (data || []) as Category[];
 
-      // Top-level categories: parent_id is null
       const topLevel = allCategories.filter(
         (c) => c.parent_id === null || c.parent_id === undefined
       );
       setChips(topLevel);
 
-      // Section 6: Children of category with slug 'class-books'
       const classParent = allCategories.find((c) => c.slug === 'class-books');
       if (classParent && classParent.id) {
         const children = allCategories.filter((c) => c.parent_id === classParent.id);
@@ -163,36 +150,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         setClassBooks([]);
       }
     } catch (err) {
-      console.error('Categories load error:', err);
-      setChipsError('ক্যাটাগরি তালিকা লোড করা যায়নি।');
-      setClassError('শ্রেণিভিত্তিক তালিকা লোড করা যায়নি।');
+      console.warn('Categories load error:', err);
+      setChipsError(lang === 'bn' ? 'ক্যাটাগরি তালিকা লোড করা যায়নি।' : 'Could not load categories.');
+      setClassError(lang === 'bn' ? 'শ্রেণিভিত্তিক তালিকা লোড করা যায়নি।' : 'Could not load academic levels.');
     } finally {
       setChipsLoading(false);
       setClassLoading(false);
     }
-  }, []);
+  }, [lang]);
 
-  // 4. Fetch Top Demands via RPC top_requests
+  // Top Demands
   const loadTopRequests = useCallback(async () => {
     setRequestsLoading(true);
     setRequestsError(null);
 
     try {
-      const { data, error } = await supabase.rpc('top_requests', { p_limit: 2 });
-      if (error) {
-        console.error('RPC top_requests error:', error);
-        throw error;
-      }
+      const { data, error } = await supabase.rpc('top_requests', { p_limit: 3 });
+      if (error) throw error;
       setRequests((data || []) as BookRequest[]);
     } catch (err) {
-      console.error('Top requests fetch error:', err);
-      setRequestsError('চাহিদার তালিকা লোড করতে সমস্যা হয়েছে।');
+      console.warn('Top requests fetch error:', err);
+      setRequestsError(lang === 'bn' ? 'চাহিদার তালিকা লোড করতে সমস্যা হয়েছে।' : 'Could not load requests.');
     } finally {
       setRequestsLoading(false);
     }
-  }, []);
+  }, [lang]);
 
-  // 5. Fetch Newest Books via RPC search_books (Strictly no direct books table query)
+  // Newest Books
   const loadNewestBooks = useCallback(async () => {
     setLatestLoading(true);
     setLatestError(null);
@@ -203,20 +187,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         p_limit: 6,
       });
 
-      if (error) {
-        console.error('RPC search_books newest error:', error);
-        throw error;
-      }
+      if (error) throw error;
       setLatestBooks((data || []) as Book[]);
     } catch (err) {
-      console.error('Newest books fetch error:', err);
-      setLatestError('নতুন সংযোজিত বই লোড করা যায়নি।');
+      console.warn('Newest books fetch error:', err);
+      setLatestError(lang === 'bn' ? 'নতুন সংযোজিত বই লোড করা যায়নি।' : 'Could not load recent books.');
     } finally {
       setLatestLoading(false);
     }
-  }, []);
+  }, [lang]);
 
-  // Combined fetch for initial load & refetching
   const fetchAllData = useCallback(() => {
     fetchUnreadCount();
     loadCategories();
@@ -227,29 +207,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     fetchAllData();
 
-    // Event listeners to refetch when returning to the page or upon book updates
     const handleRefetch = () => {
       fetchAllData();
     };
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        handleRefetch();
-      }
-    };
-
     window.addEventListener('ebookbd:books_changed', handleRefetch);
     window.addEventListener('focus', handleRefetch);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       window.removeEventListener('ebookbd:books_changed', handleRefetch);
       window.removeEventListener('focus', handleRefetch);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [fetchAllData]);
 
-  // Navigate to Browse screen with optional category
   const handleCategoryClick = (catId?: number) => {
     if (catId) {
       window.location.hash = `#/browse?cat=${catId}`;
@@ -268,119 +238,180 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="w-full min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 pb-24 sm:pb-16 flex flex-col gap-6">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
 
-        {/* 1. Top Bar: Wordmark & Notification Bell Button */}
-        <header className="flex items-center justify-between min-h-[44px]">
-          {/* "e-bookBd" Wordmark */}
-          <div className="flex items-center gap-2.5 select-none">
-            <div className="w-9 h-9 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] font-bold text-lg flex items-center justify-center shadow-xs">
-              ই
+        {/* 1. Hero Literary Banner with Soft Floating Asset & Search */}
+        <section className="relative overflow-hidden rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-sm p-6 sm:p-10 transition-colors">
+          {/* Subtle warm decorative ambient light gradient */}
+          <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-[var(--brand)]/10 blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 left-1/3 -mb-20 w-60 h-60 rounded-full bg-amber-500/10 blur-2xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-8">
+            <div className="flex-1 max-w-2xl">
+              {/* Quiet unboxed metadata kicker */}
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide uppercase text-[var(--brand)] mb-3">
+                <span className="w-2 h-2 rounded-full bg-[var(--brand)] animate-pulse" />
+                <span>{t.home.badgeOpenAccess}</span>
+                <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                <span className="text-[var(--muted)] font-normal capitalize">
+                  {lang === 'bn' ? 'উন্মুক্ত সংগ্রহশালা' : 'Public Domain & Creative Commons'}
+                </span>
+              </div>
+
+              {/* Literary Headline */}
+              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-display font-bold text-[var(--ink)] leading-[1.2] tracking-tight mb-4 text-balance">
+                {t.home.heroTitle}
+              </h1>
+
+              {/* Refined Subtitle */}
+              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed mb-6 max-w-xl">
+                {t.home.heroDesc}
+              </p>
+
+              {/* Search Bar - High intent, accessible, keyboard responsive */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={handleSearchFieldClick}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSearchFieldClick();
+                  }
+                }}
+                className="w-full max-w-xl h-13 px-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] flex items-center justify-between gap-3 text-[var(--muted)] cursor-pointer select-none hover:border-[var(--brand)]/70 hover:bg-[var(--surface)] transition-all duration-200 shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg
+                    className="w-5 h-5 text-[var(--muted)] group-hover:text-[var(--brand)] transition-colors shrink-0"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2.2"
+                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                    />
+                  </svg>
+                  <span className="text-sm font-normal truncate">
+                    {t.home.heroSearchPlaceholder}
+                  </span>
+                </div>
+
+                <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--surface)] border border-[var(--line)] text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                  <span>⌘K</span>
+                </div>
+              </div>
             </div>
-            <span className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink)]">
-              e-bookBd
-            </span>
+
+            {/* Softer Animated Literary Asset (Open Book & Feather Quill) */}
+            <div className="hidden md:flex items-center justify-center shrink-0 pr-4">
+              <div className="relative w-48 h-48 animate-float-gentle">
+                {/* Book graphic with gentle lighting */}
+                <svg
+                  className="w-full h-full text-[var(--brand)] drop-shadow-md"
+                  viewBox="0 0 200 200"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  {/* Left Page Soft Shadow */}
+                  <path
+                    d="M100 150C70 142 40 144 24 152V62C40 54 70 52 100 60V150Z"
+                    className="fill-[var(--surface-subtle)] stroke-[var(--line)]"
+                    strokeWidth="2"
+                  />
+                  {/* Right Page Soft Shadow */}
+                  <path
+                    d="M100 150C130 142 160 144 176 152V62C160 54 130 52 100 60V150Z"
+                    className="fill-[var(--surface)] stroke-[var(--line)]"
+                    strokeWidth="2"
+                  />
+                  {/* Book Spine Center */}
+                  <path
+                    d="M100 60V152"
+                    stroke="var(--brand)"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                  />
+                  {/* Page Lines (Subtle text impression) */}
+                  <line x1="38" y1="78" x2="86" y2="78" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+                  <line x1="38" y1="94" x2="86" y2="94" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+                  <line x1="38" y1="110" x2="72" y2="110" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+                  <line x1="114" y1="78" x2="162" y2="78" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+                  <line x1="114" y1="94" x2="162" y2="94" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+                  <line x1="114" y1="110" x2="148" y2="110" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+
+                  {/* Bookmark Ribbon */}
+                  <path
+                    d="M100 60V120L108 114L116 120V60"
+                    fill="var(--vote)"
+                    className="opacity-90"
+                  />
+
+                  {/* Floating Soft Dust Motes */}
+                  <circle cx="160" cy="40" r="3" fill="var(--vote)" className="animate-pulse" />
+                  <circle cx="35" cy="42" r="2.5" fill="var(--brand)" className="animate-pulse" />
+                  <circle cx="178" cy="115" r="2" fill="var(--brand)" />
+                </svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Category Shelves (Top-Level Categories) */}
+        <section aria-label="Category Navigation" className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+              {t.home.categories}
+            </h2>
+            <button
+              onClick={() => handleCategoryClick()}
+              className="text-xs font-semibold text-[var(--brand)] hover:underline"
+            >
+              {t.home.viewAll} →
+            </button>
           </div>
 
-          {/* Notification Bell Button */}
-          <button
-            type="button"
-            aria-label="নোটিফিকেশন"
-            onClick={handleOpenNotifications}
-            className="relative min-w-[44px] min-h-[44px] p-2.5 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface)] transition-colors flex items-center justify-center focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
-          >
-            <svg
-              className="w-6 h-6"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-              />
-            </svg>
-            {user && unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center leading-none">
-                {formatNumber(unreadCount, bengaliDigits)}
-              </span>
-            )}
-          </button>
-        </header>
-
-        {/* 2. Search Field (Readonly look, 48px high) */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={handleSearchFieldClick}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleSearchFieldClick();
-            }
-          }}
-          className="w-full h-12 px-4 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] flex items-center gap-3 text-[var(--muted)] cursor-pointer select-none shadow-2xs hover:border-[var(--brand)]/60 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
-        >
-          <svg
-            className="w-5 h-5 text-[var(--muted)] shrink-0"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-          <span className="text-sm sm:text-base font-normal truncate">
-            বইয়ের নাম, লেখক বা বিষয় লিখে খুঁজুন...
-          </span>
-        </div>
-
-        {/* 3. Category Chips ("সব" + top-level categories, horizontal scroll, min 44px height) */}
-        <section aria-label="ক্যাটাগরি তালিকা">
           {chipsLoading ? (
             <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
-              {[1, 2, 3, 4, 5].map((n) => (
+              {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="h-11 w-24 rounded-[var(--radius-sm)] bg-[var(--surface)] border border-[var(--line)] animate-pulse shrink-0"
+                  className="h-10 w-28 rounded-xl bg-[var(--surface)] border border-[var(--line)] animate-pulse shrink-0"
                 />
               ))}
             </div>
           ) : chipsError ? (
-            <div className="p-3 rounded-[var(--radius-sm)] bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
               <span className="text-[var(--danger)]">{chipsError}</span>
               <button
                 type="button"
                 onClick={loadCategories}
-                className="text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                className="text-xs font-semibold text-[var(--brand)] hover:underline"
               >
-                আবার চেষ্টা করুন
+                {t.states.retry}
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar scroll-smooth">
-              {/* "সব" Chip */}
+              {/* "All" Shelf */}
               <button
                 type="button"
                 onClick={() => handleCategoryClick()}
-                className="min-h-[44px] px-4 py-2 rounded-[var(--radius-sm)] text-sm font-semibold whitespace-nowrap bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs hover:opacity-95 transition-all shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs hover:opacity-95 transition-all shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
               >
-                সব
+                {lang === 'bn' ? 'সকল বই' : 'All Volumes'}
               </button>
 
-              {/* Dynamic Top-Level Categories */}
+              {/* Dynamic Categories */}
               {chips.map((cat) => (
                 <button
                   key={cat.id || cat.slug}
                   type="button"
                   onClick={() => handleCategoryClick(cat.id)}
-                  className="min-h-[44px] px-4 py-2 rounded-[var(--radius-sm)] text-sm font-medium whitespace-nowrap bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)]/60 hover:text-[var(--brand)] transition-all shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                  className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)]/60 hover:text-[var(--brand)] transition-all shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
                 >
                   {cat.name}
                 </button>
@@ -389,61 +420,68 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
         </section>
 
-        {/* Desktop 2-Column Responsive Container (Main Column + Side Column) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* 3. Main Catalog Grid (Recently Added Books) & Community Demands Sidebar */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
-          {/* Main Area: Newest Books & Class Books (8 cols on desktop) */}
-          <div className="lg:col-span-8 flex flex-col gap-6 order-2 lg:order-1">
+          {/* Main Area: Recently Added Books (8 cols on desktop) */}
+          <div className="lg:col-span-8 flex flex-col gap-8 order-2 lg:order-1">
 
-            {/* 5. Section "নতুন যোগ হয়েছে" */}
-            <section aria-labelledby="section-newest" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2
-                  id="section-newest"
-                  className="text-base sm:text-lg font-bold text-[var(--ink)]"
-                >
-                  নতুন যোগ হয়েছে
-                </h2>
+            {/* Section: Recently Added */}
+            <section aria-labelledby="section-newest" className="flex flex-col gap-4">
+              <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[var(--brand)]" />
+                  <h2
+                    id="section-newest"
+                    className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+                  >
+                    {t.home.latest}
+                  </h2>
+                </div>
                 <a
                   href="#/browse?sort=newest"
-                  className="text-xs sm:text-sm font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                  className="text-xs sm:text-sm font-semibold text-[var(--brand)] hover:underline flex items-center gap-1"
                 >
-                  সব দেখুন
+                  <span>{t.home.viewAll}</span>
+                  <span>→</span>
                 </a>
               </div>
 
               {latestLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
                   {[1, 2, 3, 4, 5, 6].map((i) => (
                     <div
                       key={i}
-                      className="flex flex-col gap-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-2 animate-pulse"
+                      className="flex flex-col gap-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-2.5 animate-pulse"
                     >
-                      <div className="w-full aspect-[2/3] bg-[var(--line)]/50 rounded-lg" />
+                      <div className="w-full aspect-[2/3] bg-[var(--line)]/50 rounded-xl" />
                       <div className="h-4 bg-[var(--line)]/50 rounded w-4/5" />
-                      <div className="h-3 bg-[var(--line)]/40 rounded w-3/5" />
+                      <div className="h-3 bg-[var(--line)]/30 rounded w-3/5" />
                     </div>
                   ))}
                 </div>
               ) : latestError ? (
-                <div className="p-5 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-2">
+                <div className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-2">
                   <p className="text-sm text-[var(--danger)]">{latestError}</p>
                   <button
                     type="button"
                     onClick={loadNewestBooks}
-                    className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity"
                   >
-                    আবার চেষ্টা করুন
+                    {t.states.retry}
                   </button>
                 </div>
               ) : latestBooks.length === 0 ? (
-                <div className="p-8 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-2">
+                <div className="p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-3">
+                  <div className="w-12 h-12 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--muted)]">
+                    📖
+                  </div>
                   <p className="text-sm font-medium text-[var(--muted)]">
-                    এখনো কোনো বই যোগ হয়নি।
+                    {lang === 'bn' ? 'এখনো কোনো বই যোগ হয়নি।' : 'No books have been published yet.'}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
                   {latestBooks.map((book) => (
                     <BookCard
                       key={book.id}
@@ -455,271 +493,254 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
             </section>
 
-            {/* 6. Section "শ্রেণি অনুযায়ী" (Children of 'class-books' category) */}
+            {/* Section: Academic Levels / Class-Wise */}
             {(!classLoading && classBooks.length > 0) || classLoading || classError ? (
-              <section aria-labelledby="section-classes" className="flex flex-col gap-3">
-                <h2
-                  id="section-classes"
-                  className="text-base sm:text-lg font-bold text-[var(--ink)]"
-                >
-                  শ্রেণি অনুযায়ী
-                </h2>
+              <section aria-labelledby="section-classes" className="flex flex-col gap-4">
+                <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                    <h2
+                      id="section-classes"
+                      className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+                    >
+                      {lang === 'bn' ? 'শ্রেণি ও পরীক্ষার প্রস্তুতি' : 'Academic & Exam Curriculums'}
+                    </h2>
+                  </div>
+                </div>
 
                 {classLoading ? (
                   <div className="grid grid-cols-2 gap-3">
                     {[1, 2, 3, 4].map((i) => (
                       <div
                         key={i}
-                        className="h-16 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] p-3 animate-pulse"
+                        className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-3 animate-pulse"
                       />
                     ))}
                   </div>
                 ) : classError ? (
-                  <div className="p-4 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
                     <span className="text-[var(--danger)]">{classError}</span>
                     <button
                       type="button"
                       onClick={loadCategories}
-                      className="text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                      className="text-xs font-semibold text-[var(--brand)] hover:underline"
                     >
-                      আবার চেষ্টা করুন
+                      {t.states.retry}
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {classBooks.map((cat) => (
                       <button
                         key={cat.id || cat.slug}
                         type="button"
                         onClick={() => handleCategoryClick(cat.id)}
-                        className="min-h-[52px] p-3 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)]/60 text-left transition-colors flex items-center justify-between gap-2 shadow-2xs focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                        className="min-h-[56px] p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)]/60 text-left transition-all duration-200 flex items-center justify-between gap-3 shadow-2xs hover:shadow-sm focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press group"
                       >
                         <div className="flex flex-col min-w-0">
-                          <span className="text-sm font-bold text-[var(--ink)] truncate">
+                          <span className="text-sm font-semibold text-[var(--ink)] truncate group-hover:text-[var(--brand)] transition-colors">
                             {cat.name}
                           </span>
                           <span className="text-xs text-[var(--muted)]">
-                            {formatNumber(cat.book_count || 0, bengaliDigits)} টি বই
+                            {formatNumber(cat.book_count || 0)} {t.home.bookCountSuffix}
                           </span>
                         </div>
-                        <svg
-                          className="w-4 h-4 text-[var(--muted)] shrink-0"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth="2"
-                            d="M9 5l7 7-7 7"
-                          />
-                        </svg>
+                        <div className="w-7 h-7 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--muted)] group-hover:text-[var(--brand)] group-hover:bg-[var(--brand)]/10 transition-colors shrink-0">
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
+                          </svg>
+                        </div>
                       </button>
                     ))}
                   </div>
                 )}
               </section>
             ) : null}
-
           </div>
 
-          {/* Side Area: Top Demands (সবচেয়ে বেশি চাওয়া বই) (4 cols on desktop) */}
-          <div className="lg:col-span-4 flex flex-col gap-3 order-1 lg:order-2">
-
-            {/* 4. Section "সবচেয়ে বেশি চাওয়া বই" */}
-            <section aria-labelledby="section-top-demands" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2
-                  id="section-top-demands"
-                  className="text-base sm:text-lg font-bold text-[var(--ink)]"
-                >
-                  সবচেয়ে বেশি চাওয়া বই
-                </h2>
+          {/* Side Column: Community Demands & Requests (4 cols on desktop) */}
+          <aside className="lg:col-span-4 flex flex-col gap-6 order-1 lg:order-2">
+            
+            {/* Top Demands Card */}
+            <div className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--vote)]" />
+                  <h3 className="text-base font-display font-bold text-[var(--ink)] tracking-tight">
+                    {t.demand.title}
+                  </h3>
+                </div>
                 <a
                   href="#/demand"
-                  className="text-xs sm:text-sm font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                  className="text-xs font-semibold text-[var(--vote)] hover:underline"
                 >
-                  সব দেখুন
+                  {t.home.viewAll} →
                 </a>
               </div>
 
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                {t.demand.subtitle}
+              </p>
+
               {requestsLoading ? (
-                <div className="flex flex-col gap-2.5">
-                  {[1, 2].map((i) => (
+                <div className="flex flex-col gap-3">
+                  {[1, 2, 3].map((i) => (
                     <div
                       key={i}
-                      className="h-18 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] p-3 animate-pulse"
+                      className="h-20 rounded-xl bg-[var(--surface-subtle)] animate-pulse"
                     />
                   ))}
                 </div>
               ) : requestsError ? (
-                <div className="p-4 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-2">
-                  <p className="text-sm text-[var(--danger)]">{requestsError}</p>
-                  <button
-                    type="button"
-                    onClick={loadTopRequests}
-                    className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
-                  >
-                    আবার চেষ্টা করুন
-                  </button>
+                <div className="p-3 rounded-xl bg-[var(--surface-subtle)] text-xs text-[var(--danger)]">
+                  {requestsError}
                 </div>
               ) : requests.length === 0 ? (
-                <div className="p-5 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-3">
-                  <p className="text-sm text-[var(--muted)] leading-relaxed">
-                    এখনো কোনো চাহিদা নেই। প্রথম চাহিদাটি আপনি দিন।
-                  </p>
-                  <a
-                    href="#/demand"
-                    className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] inline-flex items-center justify-center hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
-                  >
-                    নতুন বই চান
-                  </a>
+                <div className="p-4 rounded-xl bg-[var(--surface-subtle)] text-center text-xs text-[var(--muted)]">
+                  {t.demand.emptyTitle}
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
-                  {requests.map((req, index) => (
-                    <a
+                <div className="flex flex-col gap-3">
+                  {requests.map((req, idx) => (
+                    <div
                       key={req.id}
-                      href="#/demand"
-                      className="min-h-[56px] p-3.5 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)]/60 transition-colors flex items-center justify-between gap-3 shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+                      className="p-3 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] flex items-start justify-between gap-3 transition-colors hover:border-[var(--vote)]/40"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {/* Rank (Bengali Numeral) */}
-                        <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] font-bold text-sm flex items-center justify-center shrink-0">
-                          {formatNumber(index + 1, true)}
-                        </div>
-
-                        <div className="flex flex-col min-w-0">
-                          <h3 className="text-sm font-bold text-[var(--ink)] truncate group-hover:text-[var(--brand)] transition-colors">
-                            {req.title}
-                          </h3>
-                          {req.author && (
-                            <p className="text-xs text-[var(--muted)] truncate">
-                              {req.author}
-                            </p>
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className="text-[10px] font-mono font-bold text-[var(--vote)]">
+                            #{idx + 1}
+                          </span>
+                          {idx === 0 && (
+                            <span className="text-[9px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 px-1.5 py-0.2 rounded">
+                              {t.demand.topBadge}
+                            </span>
                           )}
                         </div>
+                        <h4 className="text-xs font-semibold text-[var(--ink)] line-clamp-1">
+                          {req.title}
+                        </h4>
+                        {req.author && (
+                          <p className="text-[11px] text-[var(--muted)] truncate">
+                            {req.author}
+                          </p>
+                        )}
                       </div>
 
-                      {/* Vote Count with Intl bn-BD */}
-                      <div className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)]/20 text-xs font-bold">
-                        <svg
-                          className="w-3.5 h-3.5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth="2.5"
-                            d="M5 15l7-7 7 7"
-                          />
+                      {/* Vote Count indicator */}
+                      <div className="flex flex-col items-center justify-center px-2 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] shrink-0 min-w-[44px]">
+                        <svg className="w-3.5 h-3.5 text-[var(--vote)]" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
                         </svg>
-                        <span>{formatNumber(req.vote_count || 0, true)}</span>
+                        <span className="text-xs font-mono font-bold text-[var(--ink)]">
+                          {formatNumber(req.vote_count)}
+                        </span>
                       </div>
-                    </a>
+                    </div>
                   ))}
                 </div>
               )}
-            </section>
 
-          </div>
+              <a
+                href="#/demand"
+                className="w-full py-2.5 rounded-xl text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)]/20 text-center hover:bg-[var(--vote)] hover:text-white transition-colors duration-200 touch-press"
+              >
+                + {t.demand.newRequestBtn}
+              </a>
+            </div>
 
+            {/* Quick Reader Notice / Open Knowledge Note */}
+            <div className="rounded-3xl bg-gradient-to-br from-[var(--brand)]/10 via-[var(--surface)] to-[var(--surface)] border border-[var(--brand)]/20 p-5 sm:p-6 shadow-sm flex flex-col gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🌿</span>
+                <h4 className="text-sm font-display font-bold text-[var(--ink)]">
+                  {lang === 'bn' ? 'মুক্ত জ্ঞান ও গবেষণা' : 'Open Knowledge for Everyone'}
+                </h4>
+              </div>
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                {lang === 'bn'
+                  ? 'ই-বুকবিডি বাংলা ভাষাভাষী গবেষক, শিক্ষার্থী ও পাঠকদের জন্য একটি উন্মুক্ত ভাণ্ডার। আপনার কোনো বিরল প্রকাশনা থাকলে আপলোড করে সাহায্য করুন।'
+                  : 'e-bookBd is a dedicated digital sanctuary for researchers, students, and readers worldwide. Have rare or open-access volumes? Share them with the community.'}
+              </p>
+            </div>
+          </aside>
         </div>
 
       </div>
 
       {/* Notifications Modal */}
-      <Modal
-        isOpen={isNotifOpen}
-        onClose={() => setIsNotifOpen(false)}
-        title="বিজ্ঞপ্তি ও নোটিফিকেশন"
-        maxWidth="md"
-      >
-        <div className="flex flex-col gap-3">
-          {notifications.some((n) => !n.is_read) && (
-            <div className="flex justify-end pb-1 border-b border-[var(--line)]">
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
-              >
-                সব পঠিত চিহ্নিত করুন
-              </button>
+      {isNotifOpen && (
+        <Modal
+          isOpen={isNotifOpen}
+          onClose={() => setIsNotifOpen(false)}
+          title={t.nav.notifications}
+        >
+          <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
+              <span className="text-xs text-[var(--muted)]">
+                {unreadCount > 0
+                  ? `${formatNumber(unreadCount)} ${lang === 'bn' ? 'টি অপঠিত' : 'unread'}`
+                  : lang === 'bn' ? 'সব পড়া হয়েছে' : 'All caught up'}
+              </span>
+              {unreadCount > 0 && (
+                <button
+                  onClick={handleMarkAllRead}
+                  className="text-xs font-semibold text-[var(--brand)] hover:underline"
+                >
+                  {lang === 'bn' ? 'সব পড়া হিসেবে চিহ্নিত করুন' : 'Mark all as read'}
+                </button>
+              )}
             </div>
-          )}
 
-          {notifsLoading ? (
-            <div className="flex flex-col gap-2.5 py-4">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-14 rounded-xl bg-[var(--surface)] border border-[var(--line)] animate-pulse"
-                />
-              ))}
-            </div>
-          ) : notifications.length === 0 ? (
-            <div className="py-8 text-center flex flex-col items-center gap-2">
-              <div className="w-12 h-12 rounded-full bg-[var(--line)]/30 text-[var(--muted)] flex items-center justify-center">
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                  />
-                </svg>
+            {notifsLoading ? (
+              <div className="flex flex-col gap-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-16 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
+                ))}
               </div>
-              <p className="text-sm font-medium text-[var(--muted)]">
-                আপনার কোনো নতুন নোটিফিকেশন নেই।
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">
-              {notifications.map((notif) => (
-                <div
-                  key={notif.id}
-                  className={`p-3 rounded-xl border text-left transition-colors ${
-                    notif.is_read
-                      ? 'bg-[var(--surface)] border-[var(--line)]'
-                      : 'bg-[var(--brand)]/5 border-[var(--brand)]/30'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs sm:text-sm font-bold text-[var(--ink)]">
-                      {notif.title}
-                    </h4>
-                    <span className="text-[10px] text-[var(--muted)] shrink-0">
-                      {formatDate(notif.created_at, bengaliDigits)}
-                    </span>
+            ) : notifications.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[var(--muted)]">
+                {lang === 'bn' ? 'কোনো নোটিফিকেশন নেই' : 'No notifications yet'}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-3 rounded-xl border transition-colors ${
+                      n.is_read
+                        ? 'bg-[var(--surface)] border-[var(--line)] text-[var(--muted)]'
+                        : 'bg-[var(--brand)]/5 border-[var(--brand)]/30 text-[var(--ink)] font-medium'
+                    }`}
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <h4 className="text-xs font-semibold">{n.title}</h4>
+                      <span className="text-[10px] text-[var(--text-muted)] shrink-0 font-mono">
+                        {formatDate(n.created_at)}
+                      </span>
+                    </div>
+                    {n.body && <p className="text-xs mt-1 leading-relaxed opacity-85">{n.body}</p>}
+                    {n.link && (
+                      <a
+                        href={`#${n.link}`}
+                        onClick={() => setIsNotifOpen(false)}
+                        className="inline-block mt-2 text-xs font-semibold text-[var(--brand)] hover:underline"
+                      >
+                        {lang === 'bn' ? 'দেখুন →' : 'View volume →'}
+                      </a>
+                    )}
                   </div>
-                  {notif.body && (
-                    <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed whitespace-pre-line">
-                      {notif.body}
-                    </p>
-                  )}
-                  {notif.link && (
-                    <a
-                      href={`#${notif.link}`}
-                      onClick={() => setIsNotifOpen(false)}
-                      className="inline-block mt-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
-                    >
-                      বিস্তারিত দেখুন &rarr;
-                    </a>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </Modal>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

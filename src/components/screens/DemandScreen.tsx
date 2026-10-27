@@ -9,7 +9,7 @@ import {
   getBookById,
 } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { VoteButton } from '../ui/VoteButton';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -17,7 +17,6 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { EmptyState, ErrorState } from '../ui/States';
-import { formatNumber } from '../../i18n/bn';
 
 interface DemandScreenProps {
   onSelectBook?: (book: Book) => void;
@@ -25,7 +24,7 @@ interface DemandScreenProps {
 
 export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const { user, openAuthModal } = useAuth();
-  const { bengaliDigits } = useTheme();
+  const { t, formatNumber, lang } = useI18n();
 
   const [statusFilter, setStatusFilter] = useState<'open' | 'fulfilled'>('open');
   const [sortOrder, setSortOrder] = useState<'votes' | 'new'>('votes');
@@ -63,7 +62,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       });
       setRequests(data);
     } catch (err: any) {
-      setError(err?.message || 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।');
+      setError(err?.message || (lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'));
     } finally {
       setLoading(false);
     }
@@ -83,44 +82,46 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       return;
     }
 
-    const previousVoted = req.i_voted;
-    const previousCount = req.vote_count;
+    const prevVoted = !!req.i_voted;
+    const prevCount = req.vote_count;
 
     // Optimistic UI update
     setRequests((prev) =>
-      prev.map((item) => {
-        if (item.id === req.id) {
+      prev.map((r) => {
+        if (r.id === req.id) {
           return {
-            ...item,
-            i_voted: !previousVoted,
-            vote_count: previousVoted ? Math.max(0, previousCount - 1) : previousCount + 1,
+            ...r,
+            i_voted: !prevVoted,
+            vote_count: prevVoted ? Math.max(0, prevCount - 1) : prevCount + 1,
           };
         }
-        return item;
+        return r;
       })
     );
 
     try {
-      if (previousVoted) {
+      if (prevVoted) {
         await unvoteRequest(req.id, user.id);
+        showToast(lang === 'bn' ? 'ভোট প্রত্যাহার করা হয়েছে।' : 'Vote removed.');
       } else {
         await voteRequest(req.id, user.id);
+        showToast(lang === 'bn' ? 'আপনার ভোট গৃহীত হয়েছে।' : 'Vote registered successfully.');
       }
     } catch (err: any) {
       // Rollback on failure
       setRequests((prev) =>
-        prev.map((item) => {
-          if (item.id === req.id) {
+        prev.map((r) => {
+          if (r.id === req.id) {
             return {
-              ...item,
-              i_voted: previousVoted,
-              vote_count: previousCount,
+              ...r,
+              i_voted: prevVoted,
+              vote_count: prevCount,
             };
           }
-          return item;
+          return r;
         })
       );
-      showToast(err?.message || 'ভোট সম্পন্ন করা যায়নি।');
+      showToast(err?.message || (lang === 'bn' ? 'ভোট সংরক্ষণে সমস্যা হয়েছে।' : 'Failed to update vote.'));
     }
   };
 
@@ -131,8 +132,8 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       return;
     }
 
-    if (!newTitle.trim() || !newAuthor.trim()) {
-      setFormError('বইয়ের নাম এবং লেখকের নাম আবশ্যক।');
+    if (!newTitle.trim()) {
+      setFormError(lang === 'bn' ? 'বইয়ের নাম লিখুন' : 'Please provide the title of the book.');
       return;
     }
 
@@ -140,31 +141,29 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
     setFormError(null);
 
     try {
-      const created = await createBookRequest({
-        title: newTitle.trim(),
-        author: newAuthor.trim(),
-        categoryId: newCatId ? parseInt(newCatId, 10) : undefined,
-        note: newNote.trim() || undefined,
+      const parsedCatId = newCatId ? parseInt(newCatId, 10) : null;
+      await createBookRequest({
+        title: newTitle,
+        author: newAuthor,
+        categoryId: parsedCatId,
+        note: newNote,
       });
 
-      // Close modal and reset form
       setModalOpen(false);
       setNewTitle('');
       setNewAuthor('');
       setNewCatId('');
       setNewNote('');
-      showToast('বইয়ের চাহিদা সফলভাবে জমা হয়েছে।');
-
-      // Refresh list
+      showToast(t.demand.requestSuccess);
       loadRequests();
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.includes('23505') || msg.toLowerCase().includes('duplicate')) {
-        setFormError('এই বইটি ইতোমধ্যে তালিকায় অনুরোধ করা হয়েছে। অনুগ্রহ করে ভোট দিন।');
-      } else if (msg.toLowerCase().includes('limit') || msg.includes('429')) {
-        setFormError('দৈনিক সর্বোচ্চ ৩টি বা সক্রিয় ১০টি অনুরোধের সীমা পূর্ণ হয়েছে।');
+      if (msg.includes('23505') || msg.includes('আগে থেকেই আছে')) {
+        setFormError(t.demand.duplicateError);
+      } else if (msg.includes('P0001') || msg.includes('সীমা')) {
+        setFormError(t.demand.limitExceeded);
       } else {
-        setFormError(msg || 'অনুরোধ জমা দিতে সমস্যা হয়েছে।');
+        setFormError(msg || (lang === 'bn' ? 'অনুরোধ জমা দিতে সমস্যা হয়েছে।' : 'Could not submit request.'));
       }
     } finally {
       setSubmitting(false);
@@ -174,81 +173,77 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const handleOpenFulfilledBook = async (bookId: string) => {
     if (!onSelectBook) return;
     try {
-      const book = await getBookById(bookId);
-      if (book) {
-        onSelectBook(book);
-      }
+      const bk = await getBookById(bookId);
+      if (bk) onSelectBook(bk);
     } catch (err) {
-      console.warn(err);
+      console.warn('Could not load fulfilled book details:', err);
     }
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col gap-6">
-      {/* Toast Alert */}
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
+      {/* Toast Notification Banner */}
       {toastMsg && (
-        <div
-          role="status"
-          className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--ink)] text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in"
-        >
-          {toastMsg}
+        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
+          <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
+          <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
       )}
 
-      {/* Header Zone: Clean, serious, concise */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-            বইয়ের চাহিদা
-          </h1>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-            যে বই দরকার তার জন্য ভোট দিন। বেশি ভোট পাওয়া বই আগে যোগ করা হয়।
+      {/* Screen Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line)] pb-5">
+        <div className="flex flex-col gap-1 max-w-xl">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--vote)]" />
+            <h1 className="text-xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+              {t.demand.title}
+            </h1>
+          </div>
+          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed mt-1">
+            {t.demand.subtitle}
           </p>
         </div>
 
         <Button
-          size="md"
           variant="primary"
+          size="md"
           onClick={() => {
-            if (!user) {
-              openAuthModal('signin');
-            } else {
-              setModalOpen(true);
-            }
+            if (!user) openAuthModal('signin');
+            else setModalOpen(true);
           }}
           icon={
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
             </svg>
           }
         >
-          নতুন বই চান
+          {t.demand.newRequestBtn}
         </Button>
       </div>
 
-      {/* Filter and Control Strip */}
+      {/* Filtering & Sorting Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Status Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-neutral-200/60 dark:bg-neutral-800/80 rounded-xl select-none">
+        {/* Status Filter Segmented Control */}
+        <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-xl">
           <button
             onClick={() => setStatusFilter('open')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all ${
               statusFilter === 'open'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            চলমান চাহিদা
+            {t.demand.activeDemands}
           </button>
           <button
             onClick={() => setStatusFilter('fulfilled')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all ${
               statusFilter === 'fulfilled'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            বই যোগ হয়েছে
+            {t.demand.fulfilledDemands}
           </button>
         </div>
 
@@ -258,10 +253,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             <select
               value={selectedCategory || ''}
               onChange={(e) => setSelectedCategory(e.target.value ? parseInt(e.target.value, 10) : undefined)}
-              aria-label="বিভাগ নির্বাচন"
-              className="min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+              aria-label="Category filter"
+              className="min-h-[38px] px-3 py-1 text-xs rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
             >
-              <option value="">সকল বিভাগ</option>
+              <option value="">{t.demand.allCategories}</option>
               {categories.map((c) => (
                 <option key={c.id || c.slug} value={c.id}>
                   {c.name}
@@ -273,28 +268,28 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
           <select
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value as any)}
-            aria-label="সাজানোর ক্রম"
-            className="min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+            aria-label="Sort order"
+            className="min-h-[38px] px-3 py-1 text-xs rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
           >
-            <option value="votes">সর্বাধিক ভোট</option>
-            <option value="new">নতুনতম</option>
+            <option value="votes">{t.demand.sortByVotes}</option>
+            <option value="new">{t.demand.sortByNew}</option>
           </select>
         </div>
       </div>
 
-      {/* Main List */}
+      {/* Main Demands List */}
       {loading ? (
         <div className="flex flex-col gap-3 py-4">
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 flex items-center justify-between gap-4 animate-pulse"
+              className="p-5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-4 animate-pulse"
             >
               <div className="flex flex-col gap-2 flex-1">
-                <div className="h-5 bg-neutral-200 dark:bg-neutral-800 rounded w-2/3" />
-                <div className="h-4 bg-neutral-200 dark:bg-neutral-800 rounded w-1/3" />
+                <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
+                <div className="h-4 bg-[var(--surface-subtle)] rounded w-1/3" />
               </div>
-              <div className="w-[52px] h-[64px] bg-neutral-200 dark:bg-neutral-800 rounded-xl" />
+              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl" />
             </div>
           ))}
         </div>
@@ -302,69 +297,70 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         <ErrorState message={error} onRetry={loadRequests} />
       ) : requests.length === 0 ? (
         <EmptyState
-          title={statusFilter === 'open' ? 'কোনো চলমান চাহিদা নেই' : 'কোনো বই এখনো যোগ হয়নি'}
-          description="নতুন বইয়ের জন্য অনুরোধ করতে উপরের বাটনে চাপুন।"
-          actionText="নতুন বই চান"
+          title={statusFilter === 'open' ? t.demand.emptyTitle : (lang === 'bn' ? 'কোনো বই এখনো যোগ হয়নি' : 'No fulfilled requests yet')}
+          description={t.demand.emptyDesc}
+          actionLabel={t.demand.newRequestBtn}
           onAction={() => {
             if (!user) openAuthModal('signin');
             else setModalOpen(true);
           }}
         />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3.5">
           {requests.map((req, idx) => {
             const isTop = idx === 0 && statusFilter === 'open' && req.vote_count > 0;
             return (
               <div
                 key={req.id}
-                className={`p-4 sm:p-5 rounded-xl bg-white dark:bg-neutral-900 border transition-all flex items-center justify-between gap-4 ${
+                className={`p-4 sm:p-5 rounded-2xl bg-[var(--surface)] border transition-all duration-200 flex items-center justify-between gap-4 shadow-2xs hover:shadow-xs ${
                   isTop
-                    ? 'border-[var(--brand)] shadow-xs'
-                    : 'border-neutral-200 dark:border-neutral-800'
+                    ? 'border-[var(--brand)]/80 ring-1 ring-[var(--brand)]/20'
+                    : 'border-[var(--line)]'
                 }`}
               >
                 {/* Left: Metadata */}
                 <div className="flex flex-col min-w-0 flex-1 pr-2">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1.5 text-xs">
                     {isTop && (
-                      <span className="text-[11px] font-bold text-[var(--brand)] bg-[var(--brand-50)] dark:bg-[var(--brand-950)] px-2 py-0.5 rounded">
-                        সবার উপরে
+                      <span className="text-[10px] font-bold text-[var(--brand)] bg-[var(--brand-50)] dark:bg-[var(--brand-950)] px-2 py-0.5 rounded-md font-mono">
+                        ★ {t.demand.topBadge}
                       </span>
                     )}
                     {req.status === 'fulfilled' && (
-                      <span className="text-[11px] font-bold text-[var(--ok)] bg-[var(--ok-bg)] px-2 py-0.5 rounded">
-                        বই যোগ হয়েছে
+                      <span className="text-[10px] font-bold text-[var(--ok)] bg-[var(--ok-bg)] px-2 py-0.5 rounded-md">
+                        ✓ {t.demand.fulfilledBadge}
                       </span>
                     )}
                     {req.category_name && (
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                      <span className="text-xs text-[var(--muted)]">
                         {req.category_name}
                       </span>
                     )}
                   </div>
 
-                  <h3 className="text-base sm:text-lg font-bold text-neutral-900 dark:text-neutral-100 leading-snug">
+                  <h3 className="text-base sm:text-lg font-display font-bold text-[var(--ink)] leading-snug">
                     {req.title}
                   </h3>
                   
-                  <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
-                    লেখক: <span className="font-medium text-neutral-800 dark:text-neutral-200">{req.author}</span>
+                  <p className="text-xs text-[var(--muted)] mt-1">
+                    <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
+                    <span className="font-medium text-[var(--ink)]">{req.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}</span>
                     {req.note && (
                       <>
-                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span className="mx-1.5 text-[var(--text-muted)]" aria-hidden="true">·</span>
                         <span className="italic">{req.note}</span>
                       </>
                     )}
                   </p>
 
-                  {/* If fulfilled, direct action to read */}
+                  {/* If fulfilled, direct action to open book */}
                   {req.status === 'fulfilled' && req.fulfilled_book_id && onSelectBook && (
-                    <div className="mt-2.5">
+                    <div className="mt-3">
                       <button
                         onClick={() => handleOpenFulfilledBook(req.fulfilled_book_id!)}
-                        className="text-xs font-semibold text-[var(--brand)] hover:underline flex items-center gap-1"
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline flex items-center gap-1.5"
                       >
-                        <span>বইটি লাইব্রেরিতে দেখুন</span>
+                        <span>{lang === 'bn' ? 'বইটি লাইব্রেরিতে দেখুন' : 'Open book in catalog'}</span>
                         <span>→</span>
                       </button>
                     </div>
@@ -387,74 +383,73 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         </div>
       )}
 
-      {/* New Request Modal */}
+      {/* New Book Request Sheet / Modal */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="নতুন বই চান"
+        title={t.demand.newRequestBtn}
       >
         <form onSubmit={handleCreateRequest} className="flex flex-col gap-4">
           {formError && (
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+            <div className="p-3 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium leading-relaxed">
               {formError}
             </div>
           )}
 
           <Input
-            label="বইয়ের নাম"
-            required
+            label={t.demand.bookTitle}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="যেমন: পদ্মা নদীর মাঝি"
+            placeholder={lang === 'bn' ? 'যেমন: পথের পাঁচালী, চাঁদের পাহাড়' : 'e.g. Gitanjali, The Discovery of India'}
+            required
             autoFocus
           />
 
           <Input
-            label="লেখক"
-            required
+            label={t.demand.author}
             value={newAuthor}
             onChange={(e) => setNewAuthor(e.target.value)}
-            placeholder="যেমন: মানিক বন্দ্যোপাধ্যায়"
+            placeholder={lang === 'bn' ? 'যেমন: বিভূতিভূষণ বন্দ্যোপাধ্যায়' : 'e.g. Rabindranath Tagore'}
           />
 
-          {categories.length > 0 && (
-            <Select
-              label="বিভাগ (ঐচ্ছিক)"
-              value={newCatId}
-              onChange={(e) => setNewCatId(e.target.value)}
-              options={[
-                { value: '', label: 'বিভাগ বাছাই করুন' },
-                ...categories.map((c) => ({
-                  value: String(c.id || ''),
-                  label: c.name,
-                })),
-              ]}
-            />
-          )}
+          <Select
+            label={t.demand.categoryOptional}
+            value={newCatId}
+            onChange={(e) => setNewCatId(e.target.value)}
+            options={[
+              { value: '', label: lang === 'bn' ? 'কোনো বিভাগ নির্দিষ্ট নয়' : 'No specific category' },
+              ...categories.map((c) => ({
+                value: String(c.id),
+                label: c.name,
+              })),
+            ]}
+          />
 
           <Textarea
-            label="অতিরিক্ত তথ্য বা সংস্করণ (ঐচ্ছিক)"
+            label={t.demand.extraNoteOptional}
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
-            placeholder="নির্দিষ্ট কোনো সংস্করণ বা প্রকাশনীর বই চাইলে উল্লেখ করুন..."
-            rows={2}
+            placeholder={lang === 'bn' ? 'প্রকাশনী, নির্দিষ্ট অনুবাদ বা সংস্করণ থাকলে লিখুন...' : 'Edition, translator, or specific publisher details...'}
+            rows={3}
           />
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
               onClick={() => setModalOpen(false)}
               disabled={submitting}
             >
-              বাতিল
+              {t.states.cancel}
             </Button>
             <Button
               type="submit"
               variant="primary"
-              loading={submitting}
+              disabled={submitting || !newTitle.trim()}
             >
-              অনুরোধ জমা দিন
+              {submitting
+                ? (lang === 'bn' ? 'জমা হচ্ছে...' : 'Submitting...')
+                : t.demand.submitRequest}
             </Button>
           </div>
         </form>

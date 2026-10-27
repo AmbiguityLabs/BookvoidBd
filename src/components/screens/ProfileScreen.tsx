@@ -1,19 +1,18 @@
 /**
  * Profile Screen for e-bookBd
  * Mobile-first (390px) profile management, genuine Supabase stats,
- * avatar upload to storage, theme toggle (system/light/dark), and staff admin gateway.
- * Zero telemetry, zero mock data, zero internal debug strings.
+ * avatar upload to storage, theme toggle (system/light/dark), language selector, and staff admin gateway.
+ * Zero telemetry, zero mock data, bilingual support (English & Bengali).
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { supabase } from '../../api/supabase';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
-import { formatNumber, formatDate } from '../../i18n/bn';
 
 interface NotificationItem {
   id: number;
@@ -36,7 +35,7 @@ export const ProfileScreen: React.FC = () => {
     refreshProfile,
   } = useAuth();
 
-  const { bengaliDigits } = useTheme();
+  const { t, lang, setLang, formatNumber, formatDate } = useI18n();
 
   // User Stats State
   const [statsLoading, setStatsLoading] = useState(true);
@@ -125,11 +124,11 @@ export const ProfileScreen: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Error fetching profile data:', err);
-      setStatsError('পরিসংখ্যান লোড করতে সমস্যা হয়েছে।');
+      setStatsError(lang === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load reader statistics.');
     } finally {
       setStatsLoading(false);
     }
-  }, [user]);
+  }, [user, lang]);
 
   useEffect(() => {
     fetchProfileData();
@@ -194,7 +193,6 @@ export const ProfileScreen: React.FC = () => {
     } else if (mode === 'light') {
       document.documentElement.classList.remove('dark');
     } else {
-      // System mode
       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
         document.documentElement.classList.add('dark');
       } else {
@@ -222,23 +220,24 @@ export const ProfileScreen: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setEditError('শুধুমাত্র JPG, PNG বা WEBP ফরম্যাটের ছবি গ্রহণযোগ্য।');
-      return;
-    }
-
     if (file.size > 2 * 1024 * 1024) {
-      setEditError('ছবির আকার সর্বোচ্চ ২ মেগাবাইট হতে পারবে।');
+      setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ২ MB হতে পারবে।' : 'Avatar image size must be under 2 MB.');
       return;
     }
 
-    setEditError(null);
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setEditError(lang === 'bn' ? 'শুধুমাত্র JPG, PNG অথবা WebP ফরম্যাটের ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+      return;
+    }
+
     setAvatarFile(file);
-    const localUrl = URL.createObjectURL(file);
-    setAvatarPreviewUrl(localUrl);
+    setEditError(null);
+    const objectUrl = URL.createObjectURL(file);
+    setAvatarPreviewUrl(objectUrl);
   };
 
-  // Save profile edits
+  // Save profile updates
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -248,22 +247,12 @@ export const ProfileScreen: React.FC = () => {
     const trimmedBio = editBio.trim();
 
     if (!trimmedName) {
-      setEditError('অনুগ্রহ করে আপনার নাম লিখুন।');
-      return;
-    }
-    if (trimmedName.length > 60) {
-      setEditError('প্রদর্শন নাম সর্বোচ্চ ৬০ অক্ষরের হতে পারবে।');
+      setEditError(lang === 'bn' ? 'প্রদর্শন নাম খালি রাখা যাবে না।' : 'Full Name cannot be empty.');
       return;
     }
 
-    const usernameRegex = /^[a-z0-9_]{3,30}$/;
-    if (!usernameRegex.test(cleanUsername)) {
-      setEditError('ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে (শুধুমাত্র ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।');
-      return;
-    }
-
-    if (trimmedBio.length > 500) {
-      setEditError('বায়ো সর্বোচ্চ ৫০০ অক্ষরের হতে পারবে।');
+    if (!/^[a-z0-9_]{3,30}$/.test(cleanUsername)) {
+      setEditError(lang === 'bn' ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে (ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।' : 'Username must be 3-30 lowercase characters (a-z, 0-9, _).');
       return;
     }
 
@@ -273,22 +262,17 @@ export const ProfileScreen: React.FC = () => {
     try {
       let finalAvatarUrl = user.avatar_url;
 
-      // Upload avatar to bucket avatars/<uid>/ if a new file was chosen
       if (avatarFile) {
-        const fileExt = avatarFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-        const fileName = `avatar_${Date.now()}.${fileExt}`;
+        const fileExt = avatarFile.name.split('.').pop() || 'jpg';
+        const fileName = `${Date.now()}.${fileExt}`;
         const filePath = `${user.id}/${fileName}`;
 
         const { error: uploadErr } = await supabase.storage
           .from('avatars')
-          .upload(filePath, avatarFile, {
-            upsert: true,
-            contentType: avatarFile.type,
-          });
+          .upload(filePath, avatarFile, { upsert: true });
 
         if (uploadErr) {
-          console.error('Avatar upload failed:', uploadErr);
-          throw new Error('ছবি আপলোড করা যায়নি: ' + uploadErr.message);
+          throw new Error(lang === 'bn' ? `ছবি আপলোড ব্যর্থ: ${uploadErr.message}` : `Photo upload failed: ${uploadErr.message}`);
         }
 
         const { data: urlData } = supabase.storage
@@ -310,36 +294,29 @@ export const ProfileScreen: React.FC = () => {
         .eq('id', user.id);
 
       if (updateErr) {
-        // Map database errors to friendly Bengali messages
         if (
           updateErr.code === '23505' ||
           updateErr.message.includes('profiles_username_uq') ||
           updateErr.message.includes('unique')
         ) {
-          throw new Error('এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।');
+          throw new Error(lang === 'bn' ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।' : 'This username is already taken. Please choose another.');
         }
         if (updateErr.message.includes('profiles_username_check')) {
-          throw new Error('ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে (শুধুমাত্র ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।');
-        }
-        if (updateErr.message.includes('profiles_display_name_check')) {
-          throw new Error('প্রদর্শন নাম সর্বোচ্চ ৬০ অক্ষরের হতে পারবে।');
-        }
-        if (updateErr.message.includes('profiles_bio_check')) {
-          throw new Error('বায়ো সর্বোচ্চ ৫০০ অক্ষরের হতে পারবে।');
+          throw new Error(lang === 'bn' ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে।' : 'Username must be 3-30 characters long.');
         }
         if (updateErr.code === '42501') {
-          throw new Error('এই তথ্য পরিবর্তনের অনুমতি নেই।');
+          throw new Error(lang === 'bn' ? 'এই তথ্য পরিবর্তনের অনুমতি নেই।' : 'You do not have permission to modify this.');
         }
-        throw new Error(updateErr.message || 'প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে।');
+        throw new Error(updateErr.message || (lang === 'bn' ? 'প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save profile.'));
       }
 
       await refreshProfile();
       setIsEditSheetOpen(false);
-      setEditSuccessMsg('প্রোফাইল সফলভাবে আপডেট করা হয়েছে।');
+      setEditSuccessMsg(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
       setTimeout(() => setEditSuccessMsg(null), 3000);
     } catch (err: any) {
       console.error('Error saving profile:', err);
-      setEditError(err.message || 'সংরক্ষণ ব্যর্থ হয়েছে, পুনরায় চেষ্টা করুন।');
+      setEditError(err.message || (lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে, পুনরায় চেষ্টা করুন।' : 'Save failed. Please try again.'));
     } finally {
       setEditLoading(false);
     }
@@ -348,15 +325,15 @@ export const ProfileScreen: React.FC = () => {
   const initialLetter =
     user?.display_name?.trim()?.charAt(0) ||
     user?.username?.trim()?.charAt(0) ||
-    'প';
+    'R';
 
   return (
-    <div className="w-full max-w-[480px] sm:max-w-xl mx-auto px-4 py-5 pb-24 sm:pb-12 flex flex-col gap-5">
+    <div className="w-full max-w-[520px] sm:max-w-xl mx-auto px-4 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Success Notification Alert */}
       {editSuccessMsg && (
         <div
           role="status"
-          className="p-3.5 rounded-xl bg-[var(--ok-bg,#DCFCE7)] text-[var(--ok,#166534)] text-sm font-medium border border-emerald-300 dark:border-emerald-800/60 shadow-xs animate-in fade-in"
+          className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-sm font-medium border border-emerald-300 dark:border-emerald-800/60 shadow-xs animate-in fade-in"
         >
           {editSuccessMsg}
         </div>
@@ -364,101 +341,94 @@ export const ProfileScreen: React.FC = () => {
 
       {/* Guest / Not Logged In State */}
       {!user ? (
-        <div className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col items-center text-center gap-4">
-          <div className="w-20 h-20 rounded-full bg-[var(--brand-bg,#FFF1E0)] dark:bg-[var(--brand-950,#06201F)] text-[var(--brand,#0B6E6E)] dark:text-[var(--brand,#3FB6B0)] flex items-center justify-center">
-            <svg className="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-sm flex flex-col items-center text-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
+            <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
           </div>
           <div>
-            <h1 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
-              e-bookBd অ্যাকাউন্টে স্বাগতম
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
+              {lang === 'bn' ? 'e-bookBd অ্যাকাউন্টে স্বাগতম' : 'Welcome to Your Library Profile'}
             </h1>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mt-1 leading-relaxed">
-              বই বুকমার্ক করা, চাহিদা জানানো এবং নিজস্ব আপলোড ট্র্যাক করতে লগইন করুন।
+            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm mt-1 leading-relaxed">
+              {lang === 'bn'
+                ? 'বই বুকমার্ক করা, চাহিদা জানানো এবং নিজস্ব আপলোড ট্র্যাক করতে লগইন করুন।'
+                : 'Sign in to save books, track reading progress, vote on catalog requests, and contribute PDF volumes.'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 w-full">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 w-full max-w-xs">
             <Button
               variant="primary"
               size="md"
-              className="flex-1 min-w-[140px]"
+              fullWidth
               onClick={() => openAuthModal('signin')}
             >
-              লগইন করুন
-            </Button>
-            <Button
-              variant="secondary"
-              size="md"
-              className="flex-1 min-w-[140px]"
-              onClick={() => openAuthModal('signup')}
-            >
-              নতুন নিবন্ধন
+              {t.profile?.login || 'Sign In / Register'}
             </Button>
           </div>
         </div>
       ) : (
         <>
-          {/* 1. Header: 80px avatar (initial fallback), display_name, @username, role badge */}
+          {/* Header Card: Avatar, Name, @username, Role */}
           <section
-            aria-label="ব্যবহারকারীর তথ্য"
-            className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex items-center gap-4"
+            aria-label="User Profile"
+            className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-sm flex items-center gap-5"
           >
-            {/* 80px Avatar */}
+            {/* Avatar */}
             <div className="relative shrink-0">
               {user.avatar_url && !imgLoadFailed ? (
                 <img
                   src={user.avatar_url}
                   alt={user.display_name || user.username}
                   onError={() => setImgLoadFailed(true)}
-                  className="w-20 h-20 rounded-full object-cover border-2 border-neutral-200 dark:border-neutral-700 shadow-xs"
+                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[var(--line)] shadow-xs"
                 />
               ) : (
                 <div
                   aria-hidden="true"
-                  className="w-20 h-20 rounded-full bg-[var(--brand,#0B6E6E)] text-[var(--brand-ink,#FFFFFF)] font-bold text-3xl flex items-center justify-center shrink-0 shadow-xs select-none border-2 border-white/20 dark:border-neutral-800"
+                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-[var(--brand)] text-[var(--brand-ink)] font-bold text-3xl font-serif flex items-center justify-center shrink-0 shadow-xs select-none"
                 >
                   {initialLetter}
                 </div>
               )}
             </div>
 
-            {/* User identity & Role Badge */}
+            {/* Identity & Role */}
             <div className="flex flex-col min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                <h1 className="text-lg sm:text-xl font-bold text-[var(--ink)] truncate font-serif">
                   {user.display_name}
                 </h1>
-                {/* Role badge only when role is admin or moderator */}
                 {role === 'admin' && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--brand,#0B6E6E)]/10 text-[var(--brand,#0B6E6E)] dark:text-[var(--brand,#3FB6B0)] border border-[var(--brand,#0B6E6E)]/25 shrink-0">
-                    প্রশাসক
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 shrink-0">
+                    {t.profile?.adminBadge || 'Admin'}
                   </span>
                 )}
                 {role === 'moderator' && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 shrink-0">
-                    মডারেটর
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-500/30 shrink-0">
+                    {t.profile?.moderatorBadge || 'Curator'}
                   </span>
                 )}
               </div>
 
-              <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 font-mono mt-0.5 truncate">
+              <p className="text-xs text-[var(--muted)] font-mono mt-0.5 truncate">
                 @{user.username}
               </p>
 
               {user.bio && (
-                <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-2 line-clamp-2 leading-relaxed">
+                <p className="text-xs text-[var(--muted)] mt-2 line-clamp-2 leading-relaxed">
                   {user.bio}
                 </p>
               )}
             </div>
           </section>
 
-          {/* 4. Staff Only: অ্যাডমিন প্যানেল Card linking to #/admin */}
+          {/* Staff Gateway: Admin Panel link */}
           {isAdminOrMod && (
             <a
               href="#/admin"
-              className="group p-4 rounded-2xl bg-neutral-900 text-neutral-100 dark:bg-neutral-850 dark:border dark:border-neutral-700/80 shadow-xs flex items-center justify-between gap-3 min-h-[56px] transition-transform active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--brand,#0B6E6E)]"
+              className="group p-4 rounded-2xl bg-neutral-900 text-white dark:bg-neutral-800 dark:border dark:border-neutral-700 shadow-sm flex items-center justify-between gap-3 min-h-[56px] transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
@@ -467,18 +437,18 @@ export const ProfileScreen: React.FC = () => {
                   </svg>
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors">
-                    অ্যাডমিন প্যানেল
+                  <span className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors font-serif">
+                    {t.admin?.title || 'Editorial & Moderation'}
                   </span>
                   <span className="text-xs text-neutral-400 truncate">
-                    বই অনুমোদন, ক্যাটাগরি ও সিস্টেম নিয়ন্ত্রণ
+                    {lang === 'bn' ? 'বই অনুমোদন, ক্যাটাগরি ও সিস্টেম নিয়ন্ত্রণ' : 'Catalog queue, approvals & settings'}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {formatNumber(pendingBooksCount, bengaliDigits)} অপেক্ষমাণ
+                  {formatNumber(pendingBooksCount)} {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
                 </span>
                 <svg className="w-4 h-4 text-neutral-400 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
@@ -487,200 +457,246 @@ export const ProfileScreen: React.FC = () => {
             </a>
           )}
 
-          {/* 2. Three Stat Cards: আমার আপলোড, বুকমার্ক, আমার চাহিদা (Show skeletons while loading) */}
-          <section aria-label="ব্যবহারকারীর পরিসংখ্যান" className="flex flex-col gap-2">
+          {/* Stat Cards: Zero-pill typography with subtle borders */}
+          <section aria-label="Reader Statistics" className="flex flex-col gap-2">
             {statsLoading ? (
-              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 {[1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col items-center justify-center gap-1.5 h-20 animate-pulse"
+                    className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col items-center justify-center gap-1.5 h-20 animate-pulse"
                   >
-                    <div className="w-8 h-5 bg-neutral-200 dark:bg-neutral-800 rounded-md" />
-                    <div className="w-14 h-3 bg-neutral-200 dark:bg-neutral-800 rounded-md" />
+                    <div className="w-8 h-5 bg-[var(--line)] rounded-md" />
+                    <div className="w-14 h-3 bg-[var(--line)] rounded-md" />
                   </div>
                 ))}
               </div>
             ) : statsError ? (
-              <div className="p-3.5 rounded-xl bg-[var(--danger-bg,#FEE4E2)] text-[var(--danger,#B42318)] text-xs flex items-center justify-between border border-red-200 dark:border-red-900/50">
+              <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs flex items-center justify-between border border-red-200 dark:border-red-900/50">
                 <span>{statsError}</span>
                 <button
                   onClick={fetchProfileData}
                   className="font-semibold underline ml-2 hover:opacity-80 focus-visible:outline-hidden"
                 >
-                  পুনরায় চেষ্টা
+                  {t.states?.retry || 'Retry'}
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                {/* 1. আমার আপলোড */}
+              <div className="grid grid-cols-3 gap-3">
+                {/* 1. Uploads */}
                 <a
                   href="#/library"
-                  className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col items-center justify-center text-center hover:border-[var(--brand,#0B6E6E)]/50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--brand,#0B6E6E)]"
+                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors"
                 >
-                  <span className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100 font-mono">
-                    {formatNumber(uploadCount ?? 0, bengaliDigits)}
+                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
+                    {formatNumber(uploadCount ?? 0)}
                   </span>
-                  <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400 mt-0.5">
-                    আমার আপলোড
+                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
+                    {t.profile?.contributions || 'Submissions'}
                   </span>
                 </a>
 
-                {/* 2. বুকমার্ক */}
+                {/* 2. Bookmarks */}
                 <a
                   href="#/library"
-                  className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col items-center justify-center text-center hover:border-[var(--brand,#0B6E6E)]/50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--brand,#0B6E6E)]"
+                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors"
                 >
-                  <span className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100 font-mono">
-                    {formatNumber(bookmarkCount ?? 0, bengaliDigits)}
+                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
+                    {formatNumber(bookmarkCount ?? 0)}
                   </span>
-                  <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400 mt-0.5">
-                    বুকমার্ক
+                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
+                    {t.profile?.totalBookmarks || 'Saved'}
                   </span>
                 </a>
 
-                {/* 3. আমার চাহিদা */}
+                {/* 3. Requests */}
                 <a
                   href="#/demand"
-                  className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col items-center justify-center text-center hover:border-[var(--brand,#0B6E6E)]/50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--brand,#0B6E6E)]"
+                  className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] shadow-xs flex flex-col items-center justify-center text-center transition-colors"
                 >
-                  <span className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100 font-mono">
-                    {formatNumber(requestCount ?? 0, bengaliDigits)}
+                  <span className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-mono">
+                    {formatNumber(requestCount ?? 0)}
                   </span>
-                  <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400 mt-0.5">
-                    আমার চাহিদা
+                  <span className="text-xs font-medium text-[var(--muted)] mt-0.5">
+                    {lang === 'bn' ? 'আমার চাহিদা' : 'Requests'}
                   </span>
                 </a>
               </div>
             )}
           </section>
 
-          {/* 3. List Rows (min 44px height): প্রোফাইল সম্পাদনা, থিম, নোটিফিকেশন, লগআউট */}
-          <div className="rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs overflow-hidden divide-y divide-neutral-100 dark:divide-neutral-800">
-            {/* Row 1: প্রোফাইল সম্পাদনা */}
+          {/* List Rows: Edit profile, Language, Theme, Notifications, Sign Out */}
+          <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs overflow-hidden divide-y divide-[var(--line)]">
+            {/* Row 1: Edit Profile */}
             <button
               onClick={handleOpenEditSheet}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-neutral-50 dark:hover:bg-neutral-850/60 transition-colors focus-visible:outline-hidden focus-visible:bg-neutral-100 dark:focus-visible:bg-neutral-800"
+              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg)] transition-colors"
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[var(--brand,#0B6E6E)]/10 text-[var(--brand,#0B6E6E)] dark:text-[var(--brand,#3FB6B0)] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                   </svg>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                  প্রোফাইল সম্পাদনা
+                <span className="text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}
                 </span>
               </div>
-              <svg className="w-4 h-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
               </svg>
             </button>
 
-            {/* Row 2: থিম (Segmented Control: স্বয়ংক্রিয় / হালকা / গাঢ়) */}
+            {/* Row 2: Language Selector (English / বাংলা) */}
+            <div className="min-h-[48px] px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
+                  </svg>
+                </div>
+                <span className="text-sm font-semibold text-[var(--ink)]">
+                  {t.profile?.language || 'Language'}
+                </span>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Select Language"
+                className="inline-flex items-center p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-medium"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={lang === 'en'}
+                  onClick={() => setLang('en')}
+                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
+                    lang === 'en'
+                      ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={lang === 'bn'}
+                  onClick={() => setLang('bn')}
+                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
+                    lang === 'bn'
+                      ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  বাংলা
+                </button>
+              </div>
+            </div>
+
+            {/* Row 3: Color Theme */}
             <div className="min-h-[48px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[var(--bg)] text-[var(--muted)] flex items-center justify-center shrink-0">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
                   </svg>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                  থিম
+                <span className="text-sm font-semibold text-[var(--ink)]">
+                  {t.profile?.themeMode || 'Color Theme'}
                 </span>
               </div>
 
-              {/* Segmented control: স্বয়ংক্রিয় / হালকা / গাঢ় */}
               <div
                 role="radiogroup"
-                aria-label="থিম নির্বাচন করুন"
-                className="inline-flex items-center p-1 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-xs font-medium self-end sm:self-auto"
+                aria-label="Select Theme"
+                className="inline-flex items-center p-1 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-medium self-end sm:self-auto"
               >
                 <button
                   type="button"
                   role="radio"
                   aria-checked={selectedTheme === 'system'}
                   onClick={() => handleSelectTheme('system')}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg transition-all focus-visible:outline-hidden ${
+                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
                     selectedTheme === 'system'
-                      ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 font-bold shadow-xs'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  স্বয়ংক্রিয়
+                  {t.profile?.systemTheme || 'System'}
                 </button>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={selectedTheme === 'light'}
                   onClick={() => handleSelectTheme('light')}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg transition-all focus-visible:outline-hidden ${
+                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
                     selectedTheme === 'light'
-                      ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 font-bold shadow-xs'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  হালকা
+                  {t.profile?.lightTheme || 'Light'}
                 </button>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={selectedTheme === 'dark'}
                   onClick={() => handleSelectTheme('dark')}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg transition-all focus-visible:outline-hidden ${
+                  className={`min-h-[32px] px-3 py-1 rounded-lg transition-all ${
                     selectedTheme === 'dark'
-                      ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 font-bold shadow-xs'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  গাঢ়
+                  {t.profile?.darkTheme || 'Dark'}
                 </button>
               </div>
             </div>
 
-            {/* Row 3: নোটিফিকেশন */}
+            {/* Row 4: Notifications */}
             <button
               onClick={handleOpenNotifications}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-neutral-50 dark:hover:bg-neutral-850/60 transition-colors focus-visible:outline-hidden focus-visible:bg-neutral-100 dark:focus-visible:bg-neutral-800"
+              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg)] transition-colors"
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                   </svg>
                 </div>
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                  নোটিফিকেশন
+                <span className="text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 {unreadCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[var(--brand,#0B6E6E)] text-white">
-                    {formatNumber(unreadCount, bengaliDigits)}
+                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)]">
+                    {formatNumber(unreadCount)}
                   </span>
                 )}
-                <svg className="w-4 h-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                 </svg>
               </div>
             </button>
 
-            {/* Row 4: লগআউট */}
+            {/* Row 5: Sign Out */}
             <button
               onClick={signOut}
-              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors focus-visible:outline-hidden focus-visible:bg-rose-100/40"
+              className="w-full min-h-[48px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors"
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-[var(--danger,#B42318)] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 flex items-center justify-center shrink-0">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
                   </svg>
                 </div>
-                <span className="text-sm font-semibold text-[var(--danger,#B42318)]">
-                  লগআউট
+                <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                  {t.profile?.logout || 'Sign Out'}
                 </span>
               </div>
-              <svg className="w-4 h-4 text-neutral-300 dark:text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
               </svg>
             </button>
@@ -688,31 +704,31 @@ export const ProfileScreen: React.FC = () => {
         </>
       )}
 
-      {/* Profile Edit Sheet / Modal */}
+      {/* Profile Edit Modal */}
       <Modal
         isOpen={isEditSheetOpen}
         onClose={() => !editLoading && setIsEditSheetOpen(false)}
-        title="প্রোফাইল সম্পাদনা"
+        title={lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}
         maxWidth="md"
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
           {/* Avatar Upload Preview */}
-          <div className="flex items-center gap-4 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700/60">
+          <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
             {avatarPreviewUrl ? (
               <img
                 src={avatarPreviewUrl}
-                alt="অ্যাভাটার প্রিভিউ"
-                className="w-16 h-16 rounded-full object-cover border border-neutral-300 dark:border-neutral-600 shrink-0"
+                alt="Avatar preview"
+                className="w-16 h-16 rounded-xl object-cover border border-[var(--line)] shrink-0"
               />
             ) : (
-              <div className="w-16 h-16 rounded-full bg-[var(--brand,#0B6E6E)] text-white text-2xl font-bold flex items-center justify-center shrink-0">
+              <div className="w-16 h-16 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-2xl font-bold font-serif flex items-center justify-center shrink-0">
                 {initialLetter}
               </div>
             )}
 
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                প্রোফাইল ছবি (সর্বোচ্চ ২ MB)
+              <span className="text-xs font-semibold text-[var(--ink)]">
+                {lang === 'bn' ? 'প্রোফাইল ছবি (সর্বোচ্চ ২ MB)' : 'Profile Photo (max 2 MB)'}
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -733,11 +749,11 @@ export const ProfileScreen: React.FC = () => {
                     </svg>
                   }
                 >
-                  ছবি পরিবর্তন
+                  {lang === 'bn' ? 'ছবি পরিবর্তন' : 'Change Photo'}
                 </Button>
                 {avatarFile && (
-                  <span className="text-xs text-[var(--ok,#166534)] font-medium truncate">
-                    ছবি নির্বাচিত হয়েছে
+                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium truncate">
+                    {lang === 'bn' ? 'ছবি নির্বাচিত' : 'Selected'}
                   </span>
                 )}
               </div>
@@ -746,48 +762,48 @@ export const ProfileScreen: React.FC = () => {
 
           {/* Display Name Input */}
           <Input
-            label="প্রদর্শন নাম"
+            label={lang === 'bn' ? 'প্রদর্শন নাম' : 'Display Name'}
             value={editDisplayName}
             onChange={(e) => setEditDisplayName(e.target.value)}
-            placeholder="আপনার নাম"
+            placeholder={lang === 'bn' ? 'আপনার নাম' : 'e.g. Mahbub Rahman'}
             maxLength={60}
             required
           />
 
           {/* Username Input */}
           <Input
-            label="ইউজারনেম (@username)"
+            label={lang === 'bn' ? 'ইউজারনেম (@username)' : 'Username (@username)'}
             value={editUsername}
             onChange={(e) => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-            placeholder="উদাহরণ: reader_1"
-            hint="৩ থেকে ৩০ অক্ষর, শুধুমাত্র ছোট ইংরেজি অক্ষর, সংখ্যা ও _"
+            placeholder={lang === 'bn' ? 'উদাহরণ: reader_01' : 'e.g. reader_01'}
+            hint={lang === 'bn' ? '৩ থেকে ৩০ অক্ষর (a-z, 0-9, _)' : '3-30 lowercase characters, numbers & underscores'}
             maxLength={30}
             required
           />
 
           {/* Bio Textarea */}
           <Textarea
-            label="পরিচিতি / বায়ো (ঐচ্ছিক)"
+            label={lang === 'bn' ? 'পরিচিতি / বায়ো (ঐচ্ছিক)' : 'Bio (Optional)'}
             value={editBio}
             onChange={(e) => setEditBio(e.target.value)}
-            placeholder="নিজের সম্পর্কে সংক্ষেপে কিছু লিখুন..."
+            placeholder={lang === 'bn' ? 'নিজের সম্পর্কে সংক্ষেপে কিছু লিখুন...' : 'A brief note about your literary tastes...'}
             rows={3}
             maxLength={500}
-            hint={`${editBio.length}/৫০০`}
+            hint={`${editBio.length}/500`}
           />
 
           {/* Error Message */}
           {editError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-[var(--danger-bg,#FEE4E2)] text-[var(--danger,#B42318)] text-xs font-medium border border-red-200 dark:border-red-900/40"
+              className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-medium border border-red-200 dark:border-red-900/40"
             >
               {editError}
             </div>
           )}
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
@@ -795,7 +811,7 @@ export const ProfileScreen: React.FC = () => {
               disabled={editLoading}
               onClick={() => setIsEditSheetOpen(false)}
             >
-              বাতিল
+              {t.states?.cancel || 'Cancel'}
             </Button>
             <Button
               type="submit"
@@ -803,7 +819,7 @@ export const ProfileScreen: React.FC = () => {
               size="sm"
               loading={editLoading}
             >
-              সংরক্ষণ করুন
+              {t.states?.save || 'Save Changes'}
             </Button>
           </div>
         </form>
@@ -813,18 +829,18 @@ export const ProfileScreen: React.FC = () => {
       <Modal
         isOpen={isNotifModalOpen}
         onClose={() => setIsNotifModalOpen(false)}
-        title="বিজ্ঞপ্তি ও নোটিফিকেশন"
+        title={lang === 'bn' ? 'বিজ্ঞপ্তি ও নোটিফিকেশন' : 'Notifications'}
         maxWidth="md"
       >
         <div className="flex flex-col gap-3">
           {notifications.some((n) => !n.is_read) && (
-            <div className="flex justify-end pb-1 border-b border-neutral-100 dark:border-neutral-800">
+            <div className="flex justify-end pb-1 border-b border-[var(--line)]">
               <button
                 type="button"
                 onClick={handleMarkAllNotificationsRead}
-                className="text-xs font-semibold text-[var(--brand,#0B6E6E)] dark:text-[var(--brand,#3FB6B0)] hover:underline focus-visible:outline-hidden"
+                className="text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden"
               >
-                সব পঠিত চিহ্নিত করুন
+                {lang === 'bn' ? 'সব পঠিত চিহ্নিত করুন' : 'Mark all as read'}
               </button>
             </div>
           )}
@@ -832,18 +848,18 @@ export const ProfileScreen: React.FC = () => {
           {notifsLoading ? (
             <div className="flex flex-col gap-2.5 py-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-14 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+                <div key={i} className="h-14 rounded-xl bg-[var(--bg)] animate-pulse" />
               ))}
             </div>
           ) : notifications.length === 0 ? (
             <div className="py-8 text-center flex flex-col items-center gap-2">
-              <div className="w-12 h-12 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-400 flex items-center justify-center">
+              <div className="w-12 h-12 rounded-full bg-[var(--bg)] text-[var(--muted)] flex items-center justify-center">
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
               </div>
-              <p className="text-sm font-medium text-neutral-600 dark:text-neutral-400">
-                আপনার কোনো নতুন নোটিফিকেশন নেই।
+              <p className="text-sm font-medium text-[var(--muted)]">
+                {lang === 'bn' ? 'আপনার কোনো নতুন নোটিফিকেশন নেই।' : 'No new notifications.'}
               </p>
             </div>
           ) : (
@@ -851,22 +867,22 @@ export const ProfileScreen: React.FC = () => {
               {notifications.map((notif) => (
                 <div
                   key={notif.id}
-                  className={`p-3 rounded-xl border text-left transition-colors ${
+                  className={`p-3.5 rounded-xl border text-left transition-colors ${
                     notif.is_read
-                      ? 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-800'
-                      : 'bg-[var(--brand,#0B6E6E)]/5 dark:bg-[var(--brand,#0B6E6E)]/15 border-[var(--brand,#0B6E6E)]/30'
+                      ? 'bg-[var(--surface)] border-[var(--line)]'
+                      : 'bg-[var(--brand)]/5 border-[var(--brand)]/30'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                    <h4 className="text-xs sm:text-sm font-bold text-[var(--ink)] font-serif">
                       {notif.title}
                     </h4>
-                    <span className="text-[10px] text-neutral-400 shrink-0">
-                      {formatDate(notif.created_at, bengaliDigits)}
+                    <span className="text-[10px] text-[var(--muted)] shrink-0">
+                      {formatDate(notif.created_at)}
                     </span>
                   </div>
                   {notif.body && (
-                    <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1 leading-relaxed whitespace-pre-line">
+                    <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed whitespace-pre-line">
                       {notif.body}
                     </p>
                   )}
@@ -874,9 +890,9 @@ export const ProfileScreen: React.FC = () => {
                     <a
                       href={`#${notif.link}`}
                       onClick={() => setIsNotifModalOpen(false)}
-                      className="inline-block mt-1.5 text-xs font-semibold text-[var(--brand,#0B6E6E)] dark:text-[var(--brand,#3FB6B0)] hover:underline"
+                      className="inline-block mt-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
                     >
-                      বিস্তারিত দেখুন &rarr;
+                      {lang === 'bn' ? 'বিস্তারিত দেখুন' : 'View details'} &rarr;
                     </a>
                   )}
                 </div>

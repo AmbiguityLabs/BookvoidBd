@@ -4,12 +4,11 @@ import { getBookmarks, getMyUploads, getUserHistory, clearUserHistory } from '..
 import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
 import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
-import { bn, formatNumber, formatFileSize, formatDate } from '../../i18n/bn';
 
 interface LibraryScreenProps {
   onSelectBook: (book: Book) => void;
@@ -23,7 +22,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onNavigateToBrowse,
 }) => {
   const { user, token, openAuthModal } = useAuth();
-  const { bengaliDigits } = useTheme();
+  const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -55,7 +54,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       setMyUploads(uploads);
       setHistoryItems(history);
     } catch (err) {
-      console.error('Error loading library data:', err);
+      console.warn('Error loading library data:', err);
     } finally {
       setLoading(false);
     }
@@ -78,183 +77,173 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   }, [loadLibraryData]);
 
   const handleClearHistory = async () => {
-    if (user) {
+    if (!user) return;
+    try {
       await clearUserHistory(user.id);
       setHistoryItems([]);
+      setIsClearModalOpen(false);
+      setDownloadToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.');
+      setTimeout(() => setDownloadToast(null), 3000);
+    } catch (err: any) {
+      alert(err?.message || (lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'));
     }
-    setIsClearModalOpen(false);
   };
 
-  const handleDownloadBook = async (book: Book) => {
-    if (downloadingBookId) return;
+  const handleDirectDownload = async (book: Book, e: React.MouseEvent) => {
+    e.stopPropagation();
     if (!user || !token) {
       openAuthModal('signin');
       return;
     }
-
-    setDownloadingBookId(book.id);
-    setDownloadToast('Processing...');
+    if (downloadingBookId) return;
 
     try {
-      const turnstileToken = await getTurnstileToken('download');
-      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      setDownloadingBookId(book.id);
+      setDownloadToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক তৈরি হচ্ছে...' : 'Generating secure download link...');
 
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = `${book.title}.pdf`;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      const turnstileToken = await getTurnstileToken();
+      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
 
-      setDownloadToast('ডাউনলোড শুরু হয়েছে...');
-      setTimeout(() => setDownloadToast(null), 2500);
-    } catch (err: any) {
-      console.warn('Download ticket notice:', err?.detail || err?.message || err);
-      let msg = err.detail || err.message || 'ডাউনলোড করতে সমস্যা দেখা দিয়েছে।';
-      if (err instanceof WorkerApiError) {
-        if (err.status === 401) {
-          msg = 'ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
-          openAuthModal('signin');
-        } else if (
-          err.status === 403 ||
-          err.status === 400 ||
-          (err.detail && err.detail.includes('বট')) ||
-          (err.message && err.message.includes('বট'))
-        ) {
-          msg = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
-        } else if (err.status === 429) {
-          msg = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
-        }
-      }
-      setDownloadToast(msg);
+      setDownloadToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...');
+
+      const a = document.createElement('a');
+      a.href = ticketUrl;
+      a.setAttribute('download', `${book.title || 'book'}.pdf`);
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
       setTimeout(() => setDownloadToast(null), 4000);
+    } catch (err: any) {
+      console.error('Download ticket failure:', err);
+      let errMsg = err?.message || (lang === 'bn' ? 'ডাউনলোড লিংক তৈরি করা যায়নি।' : 'Could not download volume.');
+      if (err instanceof WorkerApiError && err.detail) {
+        errMsg = err.detail;
+      }
+      setDownloadToast(errMsg);
+      setTimeout(() => setDownloadToast(null), 5000);
     } finally {
       setDownloadingBookId(null);
     }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-12 flex flex-col gap-6 relative">
-      {/* Toast Notice */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
+      {/* Toast Alert */}
       {downloadToast && (
-        <div
-          role="status"
-          className="fixed top-20 right-4 sm:right-8 z-50 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in slide-in-from-top-2"
-        >
-          {downloadToast}
+        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
+          <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
+          <span className="text-xs sm:text-sm font-medium">{downloadToast}</span>
         </div>
       )}
 
-      {/* Header & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight">
-            {bn.library.title}
-          </h1>
-        </div>
-
-        {/* Segmented Control Tabs */}
-        {user && (
-          <div className="flex items-center gap-1 p-1 bg-neutral-200/70 dark:bg-neutral-800/80 rounded-xl select-none overflow-x-auto">
-            <button
-              onClick={() => setActiveTab('bookmarks')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                activeTab === 'bookmarks'
-                  ? 'bg-white text-[var(--ink)] dark:bg-neutral-900 shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {bn.library.bookmarks} ({formatNumber(bookmarks.length, bengaliDigits)})
-            </button>
-            <button
-              onClick={() => setActiveTab('uploads')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                activeTab === 'uploads'
-                  ? 'bg-white text-[var(--ink)] dark:bg-neutral-900 shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              আমার আপলোড ({formatNumber(myUploads.length, bengaliDigits)})
-            </button>
-            <button
-              onClick={() => setActiveTab('history')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                activeTab === 'history'
-                  ? 'bg-white text-[var(--ink)] dark:bg-neutral-900 shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              ইতিহাস ({formatNumber(historyItems.length, bengaliDigits)})
-            </button>
-          </div>
-        )}
+      {/* Screen Title */}
+      <div className="flex flex-col gap-1 border-b border-[var(--line)] pb-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+          {t.library.title}
+        </h1>
+        <p className="text-xs sm:text-sm text-[var(--muted)]">
+          {lang === 'bn'
+            ? 'আপনার সংরক্ষিত বুকমার্ক, আপলোড করা বই এবং পঠন ইতিহাস'
+            : 'Your saved bookmarks, contributed books, and reading activity'}
+        </p>
       </div>
 
       {!user ? (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col items-center text-center gap-4 my-4">
-          <div className="w-14 h-14 rounded-full bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 text-[var(--brand)] flex items-center justify-center">
-            <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-            </svg>
+        <div className="p-10 rounded-3xl bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center text-2xl">
+            🔖
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[var(--ink)]">
-              ব্যক্তিগত লাইব্রেরি ব্যবহারের জন্য লগইন করুন
-            </h2>
-            <p className="text-xs text-[var(--muted)] max-w-md mt-1 leading-relaxed">
-              আপনার সংরক্ষিত বুকমার্ক, ডাউনলোড ইতিহাস এবং আপলোডকৃত বইগুলোর অবস্থা সরাসরি দেখতে আপনার অ্যাকাউন্টে সাইন ইন করুন।
+            <h3 className="text-lg font-display font-bold text-[var(--ink)]">
+              {lang === 'bn' ? 'লাইব্রেরি দেখতে লগইন করুন' : 'Sign in to access your library'}
+            </h3>
+            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
+              {lang === 'bn'
+                ? 'বই বুকমার্ক করতে, পড়ার অগ্রগতি সংরক্ষণ করতে এবং আপলোড ট্র্যাক করতে লগইন প্রয়োজন।'
+                : 'Save bookmarks, track downloaded volumes, and manage your contributions across all your devices.'}
             </p>
           </div>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => openAuthModal('signin')}
-          >
-            লগইন / নিবন্ধন করুন
+          <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
+            {t.profile.login}
           </Button>
         </div>
       ) : (
-        <>
-          {/* Bookmarks Tab Content */}
+        <div className="flex flex-col gap-6">
+          {/* Segmented Shelves / Tabs */}
+          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-xl w-fit">
+            <button
+              onClick={() => setActiveTab('bookmarks')}
+              className={`min-h-[40px] px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'bookmarks'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.library.bookmarks} ({formatNumber(bookmarks.length)})
+            </button>
+            <button
+              onClick={() => setActiveTab('uploads')}
+              className={`min-h-[40px] px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'uploads'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(myUploads.length)})
+            </button>
+            <button
+              onClick={() => setActiveTab('history')}
+              className={`min-h-[40px] px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'history'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.library.history} ({formatNumber(historyItems.length)})
+            </button>
+          </div>
+
+          {/* Bookmarks Shelf Content */}
           {activeTab === 'bookmarks' && (
             <div>
               {loading ? (
                 <BookListSkeleton count={4} />
               ) : bookmarks.length === 0 ? (
                 <EmptyState
-                  title={bn.library.noBookmarks}
-                  description={bn.library.noBookmarksDesc}
-                  actionText={bn.library.exploreBooks}
+                  title={t.library.noBookmarks}
+                  description={t.library.noBookmarksDesc}
+                  actionLabel={t.library.exploreBooks}
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-                  {bookmarks.map((bm) =>
-                    bm.book ? (
-                      <BookCard key={bm.book_id} book={bm.book} onClick={onSelectBook} />
-                    ) : null
-                  )}
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+                  {bookmarks.filter((b) => Boolean(b.book)).map((b) => (
+                    <BookCard
+                      key={b.book_id}
+                      book={b.book!}
+                      onClick={onSelectBook}
+                    />
+                  ))}
                 </div>
               )}
             </div>
           )}
 
-          {/* History Tab Content (Downloads & Views) */}
+          {/* History Tab Content */}
           {activeTab === 'history' && (
             <div className="flex flex-col gap-4">
               {historyItems.length > 0 && (
                 <div className="flex justify-between items-center">
                   <p className="text-xs text-[var(--muted)]">
-                    আপনার সাম্প্রতিক বই দর্শন ও ডাউনলোডের বিবরণ:
+                    {lang === 'bn' ? 'আপনার সাম্প্রতিক পাঠ্য ও ডাউনলোডের বিবরণ:' : 'Your recent downloads and reads:'}
                   </p>
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setIsClearModalOpen(true)}
                   >
-                    {bn.library.clearHistory}
+                    {t.library.clearHistory}
                   </Button>
                 </div>
               )}
@@ -263,28 +252,27 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <BookListSkeleton count={3} />
               ) : historyItems.length === 0 ? (
                 <EmptyState
-                  title="কোনো ইতিহাস নেই"
-                  description="আপনি এখনো কোনো বই ডাউনলোড বা দর্শন করেননি।"
-                  actionText={bn.library.exploreBooks}
+                  title={t.library.noHistory}
+                  description={t.library.noHistoryDesc}
+                  actionLabel={t.library.exploreBooks}
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {historyItems.map((item) => {
                     const bk = item.book;
                     if (!bk) return null;
-                    const actionLabel = item.action === 'download' ? 'ডাউনলোড করা হয়েছে' : 'দেখা হয়েছে';
-                    const actionColor = item.action === 'download'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                      : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300';
+                    const actionLabel = item.action === 'download'
+                      ? (lang === 'bn' ? 'ডাউনলোড করা হয়েছে' : 'Downloaded')
+                      : (lang === 'bn' ? 'পড়া হয়েছে' : 'Read');
 
                     return (
                       <div
                         key={item.id}
                         onClick={() => onSelectBook(bk)}
-                        className="flex items-center gap-3 p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-xs hover:border-[var(--brand)] transition-colors cursor-pointer"
+                        className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs hover:border-[var(--brand)] transition-colors cursor-pointer touch-press"
                       >
-                        <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold font-serif text-xl shrink-0 overflow-hidden">
+                        <div className="w-14 h-20 rounded-xl bg-[var(--surface-subtle)] text-[var(--brand)] border border-[var(--line)] flex items-center justify-center font-bold font-serif text-xl shrink-0 overflow-hidden shadow-2xs">
                           {bk.cover_url ? (
                             <img src={bk.cover_url} alt={bk.title} className="w-full h-full object-cover" />
                           ) : (
@@ -292,11 +280,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           )}
                         </div>
                         <div className="flex flex-col flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="text-[11px] text-[var(--brand)] font-medium truncate">
-                              {bk.category || 'সাধারণ'}
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <span className="text-[10px] font-mono font-medium text-[var(--muted)] uppercase truncate">
+                              {bk.category || 'General'}
                             </span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${actionColor} shrink-0`}>
+                            <span className="text-[10px] px-2 py-0.5 rounded-md font-semibold bg-[var(--surface-subtle)] text-[var(--ink)] shrink-0 font-mono">
                               {actionLabel}
                             </span>
                           </div>
@@ -304,14 +292,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                             {bk.title}
                           </h4>
                           <p className="text-xs text-[var(--muted)] truncate">
-                            {bk.author || 'অজ্ঞাত'}
+                            {bk.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
                           </p>
                           <div className="flex items-center justify-between text-xs mt-2 pt-1.5 border-t border-[var(--line)]">
-                            <span className="text-[11px] text-[var(--muted)] tabular-nums">
+                            <span className="text-[11px] text-[var(--text-muted)] font-mono">
                               {formatDate(item.created_at)}
                             </span>
-                            <span className="text-xs font-medium text-[var(--brand)]">
-                              বিস্তারিত →
+                            <span className="text-xs font-semibold text-[var(--brand)]">
+                              {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
                             </span>
                           </div>
                         </div>
@@ -323,19 +311,21 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             </div>
           )}
 
-          {/* My Uploads Tab Content */}
+          {/* My Contributions Tab Content */}
           {activeTab === 'uploads' && (
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <p className="text-xs sm:text-sm text-[var(--muted)]">
-                  আপনার আপলোডকৃত সকল বই এবং সেগুলোর বর্তমান অনুমোদনের অবস্থা নিচে প্রদর্শিত হচ্ছে:
+                  {lang === 'bn'
+                    ? 'আপনার আপলোডকৃত সকল বই এবং সেগুলোর বর্তমান অনুমোদনের অবস্থা:'
+                    : 'All volumes you have submitted and their current moderation status:'}
                 </p>
                 <Button
                   size="sm"
                   variant="primary"
                   onClick={() => { window.location.hash = '#/upload'; }}
                 >
-                  + নতুন বই আপলোড
+                  + {t.upload.title}
                 </Button>
               </div>
 
@@ -343,120 +333,74 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <BookListSkeleton count={4} />
               ) : myUploads.length === 0 ? (
                 <EmptyState
-                  title="কোনো আপলোড পাওয়া যায়নি"
-                  description="আপনি এখনো কোনো বই আপলোড করেননি।"
-                  actionText="বই আপলোড করুন"
+                  title={lang === 'bn' ? 'কোনো আপলোড পাওয়া যায়নি' : 'No uploads found'}
+                  description={lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any volumes to the library yet.'}
+                  actionLabel={t.upload.title}
                   onAction={() => { window.location.hash = '#/upload'; }}
                 />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {myUploads.map((book) => {
+                  {myUploads.map((b) => {
                     const statusConfig = {
                       pending: {
-                        label: 'অপেক্ষমাণ (Pending)',
-                        classes: 'bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-300 border-amber-300 dark:border-amber-800',
-                        dot: 'bg-amber-500 animate-pulse',
+                        label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review',
+                        badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
                       },
                       approved: {
-                        label: 'অনুমোদিত (Approved)',
-                        classes: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
-                        dot: 'bg-emerald-500',
+                        label: lang === 'bn' ? 'অনুমোদিত' : 'Approved',
+                        badge: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
                       },
                       rejected: {
-                        label: 'প্রত্যাখ্যাত (Rejected)',
-                        classes: 'bg-red-100 text-red-900 dark:bg-red-950/80 dark:text-red-300 border-red-300 dark:border-red-800',
-                        dot: 'bg-red-500',
+                        label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected',
+                        badge: 'bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/30',
                       },
                       removed: {
-                        label: 'অপসারিত (Removed)',
-                        classes: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700',
-                        dot: 'bg-neutral-500',
+                        label: lang === 'bn' ? 'অপসারিত' : 'Removed',
+                        badge: 'bg-neutral-500/10 text-neutral-700 dark:text-neutral-400 border-neutral-500/30',
                       },
-                    }[book.status] || {
-                      label: book.status,
-                      classes: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300',
-                      dot: 'bg-neutral-500',
+                    }[b.status] || {
+                      label: b.status,
+                      badge: 'bg-neutral-500/10 text-neutral-700 border-neutral-500/30',
                     };
 
                     return (
                       <div
-                        key={book.id}
-                        className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col justify-between gap-3"
+                        key={b.id}
+                        className="p-4 sm:p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col justify-between gap-3 shadow-2xs"
                       >
-                        <div className="flex items-start gap-3.5">
-                          {/* Cover Thumbnail */}
-                          <div className="w-14 h-20 rounded-xl overflow-hidden bg-gradient-to-br from-teal-950 to-slate-900 text-white flex items-center justify-center font-bold text-xl shrink-0 shadow-2xs">
-                            {book.cover_url ? (
-                              <img
-                                src={book.cover_url}
-                                alt={book.title}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              book.title.charAt(0)
-                            )}
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="text-xs text-[var(--brand)] font-semibold truncate">
-                                {book.category || 'সাধারণ'}
-                              </span>
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusConfig.classes} shrink-0`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full ${statusConfig.dot}`} />
-                                {statusConfig.label}
-                              </span>
-                            </div>
-
-                            <h3 className="text-base font-bold text-[var(--ink)] line-clamp-1">
-                              {book.title}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[10px] font-mono text-[var(--muted)] uppercase">
+                              {b.category || 'General'}
+                            </span>
+                            <h3 className="text-base font-semibold text-[var(--ink)] leading-snug mt-0.5">
+                              {b.title}
                             </h3>
-                            <p className="text-xs text-[var(--muted)] truncate mt-0.5">
-                              লেখক: {book.author || 'অজ্ঞাত'}
-                            </p>
-                            <p className="text-[11px] text-[var(--muted)] mt-1">
-                              আকার: {formatFileSize(book.size_bytes, bengaliDigits)} · {formatDate(book.created_at)}
+                            <p className="text-xs text-[var(--muted)] mt-0.5">
+                              {b.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
                             </p>
                           </div>
+
+                          <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 ${statusConfig.badge}`}>
+                            {statusConfig.label}
+                          </span>
                         </div>
 
-                        {/* Rejection Reason notice if rejected */}
-                        {book.status === 'rejected' && book.reject_reason && (
-                          <div className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 p-2.5 rounded-xl border border-red-200 dark:border-red-900/50">
-                            <span className="font-semibold">প্রত্যাখ্যানের কারণ:</span> {book.reject_reason}
+                        {b.reject_reason && (
+                          <div className="p-2.5 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
+                            <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
                           </div>
                         )}
 
-                        {/* Actions */}
-                        <div className="flex items-center justify-between pt-2 border-t border-[var(--line)] text-xs">
-                          {book.status === 'approved' ? (
-                            <div className="flex items-center gap-2 w-full justify-end">
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => onSelectBook(book)}
-                              >
-                                বিস্তারিত দেখুন
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => handleDownloadBook(book)}
-                                loading={downloadingBookId === book.id}
-                              >
-                                ডাউনলোড
-                              </Button>
-                            </div>
-                          ) : book.status === 'pending' ? (
-                            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                              ⏳ অ্যাডমিন অনুমোদনের পর এটি হোমপেজে ও খোঁজায় যুক্ত হবে।
-                            </span>
-                          ) : (
-                            <span className="text-xs text-red-500 dark:text-red-400 font-medium">
-                              প্রশাসক কর্তৃক প্রত্যাখ্যাত হয়েছে।
-                            </span>
+                        <div className="flex items-center justify-between text-xs text-[var(--muted)] pt-2 border-t border-[var(--line)]">
+                          <span className="font-mono text-[11px]">{formatFileSize(b.size_bytes)}</span>
+                          {b.status === 'approved' && (
+                            <button
+                              onClick={() => onSelectBook(b)}
+                              className="font-semibold text-[var(--brand)] hover:underline"
+                            >
+                              {lang === 'bn' ? 'বইয়ের পাতা দেখুন →' : 'View in catalog →'}
+                            </button>
                           )}
                         </div>
                       </div>
@@ -466,26 +410,27 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               )}
             </div>
           )}
-        </>
+        </div>
       )}
 
-      {/* Clear History Modal */}
+      {/* Clear History Confirmation Modal */}
       <Modal
         isOpen={isClearModalOpen}
         onClose={() => setIsClearModalOpen(false)}
-        title={bn.library.clearHistory}
-        maxWidth="sm"
+        title={t.library.clearHistory}
       >
-        <p className="text-sm text-[var(--muted)]">
-          {bn.library.confirmClearHistory}
-        </p>
-        <div className="flex justify-end gap-2 mt-6">
-          <Button variant="ghost" size="sm" onClick={() => setIsClearModalOpen(false)}>
-            {bn.states.cancel}
-          </Button>
-          <Button variant="danger" size="sm" onClick={handleClearHistory}>
-            {bn.states.confirm}
-          </Button>
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-[var(--ink)]">
+            {t.library.confirmClearHistory}
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="ghost" onClick={() => setIsClearModalOpen(false)}>
+              {t.states.cancel}
+            </Button>
+            <Button variant="danger" onClick={handleClearHistory}>
+              {t.library.clearHistory}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

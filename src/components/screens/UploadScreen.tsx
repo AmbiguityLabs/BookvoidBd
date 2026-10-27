@@ -1,3 +1,9 @@
+/**
+ * e-bookBd - Upload Screen
+ * Direct-to-storage PDF upload with integrity verification
+ * Mobile-first, bilingual support (English & Bengali), paper & forest ink styling
+ */
+
 import React, { useState, useRef, useEffect } from 'react';
 import { computeSHA256, getFileHeadBase64 } from '../../utils/crypto';
 import {
@@ -8,13 +14,12 @@ import {
 } from '../../api/worker';
 import { getCategories, supabase } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
-import { bn, formatFileSize, formatNumber } from '../../i18n/bn';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
@@ -30,7 +35,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   onViewBook,
 }) => {
   const { user, token, isAdminOrMod, openAuthModal } = useAuth();
-  const { bengaliDigits } = useTheme();
+  const { t, lang, formatFileSize, formatNumber } = useI18n();
 
   const [step, setStep] = useState<UploadStep>('form');
   const [phase, setPhase] = useState<UploadPhase>('preparing');
@@ -51,7 +56,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [autoApproveAsAdmin, setAutoApproveAsAdmin] = useState(true);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  // 100% Real Progress tracking
+  // Real Progress tracking
   const [uploadPercent, setUploadPercent] = useState<number>(0);
   const [uploadedBytes, setUploadedBytes] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(0);
@@ -89,12 +94,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     const isPdfMime = selected.type === 'application/pdf' || selected.type.includes('pdf');
 
     if (!isPdfExt && !isPdfMime) {
-      alert(bn.upload.invalidPdf || 'শুধুমাত্র পিডিএফ (.pdf) ফাইল নির্বাচন করুন।');
+      alert(t.upload?.invalidPdf || 'Please select a valid PDF file.');
       return;
     }
 
     if (selected.size > 1024 * 1024 * 1024) {
-      alert(bn.upload.sizeExceeded(1024));
+      alert(t.upload?.sizeExceeded(1024) || 'File exceeds the 1 GB maximum limit.');
       return;
     }
 
@@ -138,11 +143,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     }
 
     const errors: Record<string, string> = {};
-    if (!title.trim()) errors.title = 'বইয়ের নাম লিখুন';
-    if (!author.trim()) errors.author = 'লেখকের নাম লিখুন';
-    if (!category.trim()) errors.category = 'ক্যাটাগরি নির্বাচন করুন';
-    if (!file) errors.file = 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন';
-    if (!rightsConfirmed) errors.rights = 'আইনি অধিকার নিশ্চিত করার টিক চিহ্ন আবশ্যক';
+    if (!title.trim()) errors.title = lang === 'bn' ? 'বইয়ের নাম লিখুন' : 'Title is required';
+    if (!author.trim()) errors.author = lang === 'bn' ? 'লেখকের নাম লিখুন' : 'Author name is required';
+    if (!category.trim()) errors.category = lang === 'bn' ? 'ক্যাটাগরি নির্বাচন করুন' : 'Category is required';
+    if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
+    if (!rightsConfirmed) errors.rights = lang === 'bn' ? 'অধিকার নিশ্চিতকরণ আবশ্যক' : 'Confirmation is required';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -159,7 +164,6 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setDuplicateBook(null);
 
     abortControllerRef.current = new AbortController();
-    const uploadStartTime = performance.now();
 
     const selectedCatObj = categories.find((c) => c.name === category);
     const catId = selectedCatObj?.id;
@@ -199,7 +203,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         if (
           initErr?.status === 409 ||
           initErr?.message?.includes('আগে থেকেই আছে') ||
-          initErr?.message?.includes('বিদ্যমান')
+          initErr?.message?.includes('already exists')
         ) {
           try {
             const { data: existing } = await supabase
@@ -268,26 +272,23 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         }
       }
 
-      const totalElapsed = Math.round(performance.now() - uploadStartTime);
-      console.log(`[Upload Timing] Total Upload Flow Time: ${totalElapsed}ms`);
-
       setUploadPercent(100);
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      if (err?.name === 'AbortError' || err?.message?.includes('বাতিল')) {
+      if (err?.name === 'AbortError' || err?.message?.includes('বাতিল') || err?.message?.includes('abort')) {
         setStep('form');
         return;
       }
       if (
         err?.status === 409 ||
         err?.message?.includes('আগে থেকেই আছে') ||
-        err?.message?.includes('বিদ্যমান')
+        err?.message?.includes('already exists')
       ) {
         setStep('duplicate');
         return;
       }
-      setUploadError(err.message || 'বই আপলোড করতে সমস্যা হয়েছে।');
+      setUploadError(err.message || (lang === 'bn' ? 'বই আপলোড করতে সমস্যা হয়েছে।' : 'Upload encountered an error.'));
       setStep('error');
     }
   };
@@ -313,7 +314,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      setUploadError(err.message || 'পুনরায় সংরক্ষণ ব্যর্থ হয়েছে।');
+      setUploadError(err.message || (lang === 'bn' ? 'পুনরায় সংরক্ষণ ব্যর্থ হয়েছে।' : 'Retry completion failed.'));
       setStep('error');
     }
   };
@@ -339,27 +340,27 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-neutral-950 dark:text-neutral-50 tracking-tight">
-          বই আপলোড
+        <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-serif">
+          {t.upload?.title || 'Contribute a Volume'}
         </h1>
-        <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-          লাইব্রেরিতে নতুন পিডিএফ বই যুক্ত করতে নিচের তথ্যগুলো পূরণ করুন।
+        <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
+          {t.upload?.subtitle || 'Upload a PDF and share knowledge with the community'}
         </p>
       </div>
 
       {/* Step 1: Upload Form */}
       {step === 'form' && (
         <form onSubmit={handleStartUpload} className="flex flex-col gap-5">
-          {/* File Picker Card */}
+          {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+            className={`border-2 border-dashed rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
               file
-                ? 'border-[var(--brand)] bg-[var(--brand)]/5 dark:bg-[var(--brand)]/10'
-                : 'border-neutral-300 dark:border-neutral-700 hover:border-[var(--brand)] bg-neutral-50 dark:bg-neutral-900/40'
+                ? 'border-[var(--brand)] bg-[var(--brand)]/5'
+                : 'border-[var(--line)] hover:border-[var(--brand)] bg-[var(--surface)] hover:bg-[var(--bg)]'
             }`}
           >
             <input
@@ -370,32 +371,37 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               onChange={handleFileSelect}
             />
 
-            <div className="w-12 h-12 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center mb-3">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+                />
               </svg>
             </div>
 
             {file ? (
               <div className="flex flex-col items-center">
-                <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 max-w-sm truncate">
+                <span className="text-sm font-semibold text-[var(--ink)] max-w-sm truncate">
                   {file.name}
                 </span>
-                <span className="text-xs text-neutral-500 mt-1 tabular-nums">
-                  {formatFileSize(file.size, bengaliDigits)}
+                <span className="text-xs text-[var(--muted)] mt-1 tabular-nums">
+                  {formatFileSize(file.size)}
                 </span>
                 {isHashing ? (
-                  <div className="flex flex-col items-center mt-2.5 w-full max-w-xs gap-1.5">
+                  <div className="flex flex-col items-center mt-3 w-full max-w-xs gap-1.5">
                     <div className="flex items-center gap-2">
                       <div className="w-3.5 h-3.5 border-2 border-[var(--brand)]/30 border-t-[var(--brand)] rounded-full animate-spin" />
-                      <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                        Processing...
+                      <span className="text-xs font-medium text-[var(--ink)]">
+                        {t.upload?.computingHash || 'Verifying integrity...'}
                       </span>
                       <span className="text-xs font-semibold text-[var(--brand)] tabular-nums">
                         {hashProgress}%
                       </span>
                     </div>
-                    <div className="w-full bg-neutral-200 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
+                    <div className="w-full bg-[var(--line)] rounded-full h-1.5 overflow-hidden">
                       <div
                         className="bg-[var(--brand)] h-full transition-all duration-150 rounded-full"
                         style={{ width: `${hashProgress}%` }}
@@ -404,17 +410,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   </div>
                 ) : (
                   <span className="text-xs text-[var(--brand)] font-medium mt-2 hover:underline">
-                    অন্য ফাইল নির্বাচন করতে ক্লিক করুন
+                    {lang === 'bn' ? 'অন্য ফাইল নির্বাচন করতে ক্লিক করুন' : 'Click to choose a different PDF'}
                   </span>
                 )}
               </div>
             ) : (
               <div>
-                <p className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
-                  পিডিএফ ফাইল নির্বাচন করতে এখানে ক্লিক করুন
+                <p className="text-sm font-medium text-[var(--ink)]">
+                  {t.upload?.selectFile || 'Select a PDF File'}
                 </p>
-                <p className="text-xs text-neutral-500 mt-1">
-                  সর্বোচ্চ ১ জিবি (.pdf ফাইল)
+                <p className="text-xs text-[var(--muted)] mt-1">
+                  {t.upload?.fileRequirements || 'PDF files only, up to 1 GB in size'}
                 </p>
               </div>
             )}
@@ -426,16 +432,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {/* Metadata Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="বইয়ের নাম *"
-              placeholder="যেমন: গীতাঞ্জলি"
+              label={`${t.upload?.bookTitle || 'Book Title'} *`}
+              placeholder={t.upload?.bookTitlePlaceholder || 'e.g. Chokher Bali, Shesher Kobita'}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               error={formErrors.title}
               required
             />
             <Input
-              label="লেখক *"
-              placeholder="যেমন: রবীন্দ্রনাথ ঠাকুর"
+              label={`${t.upload?.author || 'Author'} *`}
+              placeholder={t.upload?.authorPlaceholder || 'e.g. Rabindranath Tagore'}
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
               error={formErrors.author}
@@ -445,18 +451,18 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
-              label="ক্যাটাগরি *"
+              label={`${t.upload?.category || 'Category'} *`}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               options={
                 categories.length > 0
                   ? categories.map((c) => ({ value: c.name, label: c.name }))
                   : [
-                      { value: 'সাহিত্য', label: 'সাহিত্য' },
-                      { value: 'উপন্যাস', label: 'উপন্যাস' },
-                      { value: 'কবিতা', label: 'কবিতা' },
-                      { value: 'ধর্ম', label: 'ধর্ম' },
-                      { value: 'ইতিহাস', label: 'ইতিহাস' },
+                      { value: 'literature', label: 'Literature' },
+                      { value: 'novel', label: 'Novel' },
+                      { value: 'poetry', label: 'Poetry' },
+                      { value: 'science', label: 'Science' },
+                      { value: 'history', label: 'History' },
                     ]
               }
               error={formErrors.category}
@@ -465,8 +471,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           </div>
 
           <Textarea
-            label="সংক্ষিপ্ত বিবরণ"
-            placeholder="বইটির বিষয়বস্তু বা ভূমিকা..."
+            label={t.upload?.description || 'Overview & Notes (Optional)'}
+            placeholder={t.upload?.descriptionPlaceholder || 'Brief synopsis, edition details, publication year...'}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
@@ -474,9 +480,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           {/* Admin Auto-Approve Checkbox if staff */}
           {isAdminOrMod && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
               <Checkbox
-                label="প্রশাসক হিসেবে আপলোডের সাথে সাথে অনুমোদন করুন"
+                label={lang === 'bn' ? 'প্রশাসক হিসেবে তাৎক্ষণিক অনুমোদন করুন' : 'Auto-approve immediately as staff/curator'}
                 checked={autoApproveAsAdmin}
                 onChange={(e) => setAutoApproveAsAdmin(e.target.checked)}
               />
@@ -484,11 +490,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           )}
 
           {/* Rights Checkbox */}
-          <div className="pt-2 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="pt-2 border-t border-[var(--line)]">
             <Checkbox
               label={
-                <span className="text-xs sm:text-sm text-neutral-900 dark:text-neutral-100 font-medium">
-                  আমি নিশ্চিত করছি যে এই বইটি উন্মুক্ত বা প্রচারযোগ্য এবং কোনো কপিরাইট লঙ্ঘন করে না।
+                <span className="text-xs sm:text-sm text-[var(--ink)] font-medium">
+                  {t.upload?.rightsConfirmation || 'I confirm that this book is open-access or in the public domain.'}
                 </span>
               }
               checked={rightsConfirmed}
@@ -498,30 +504,28 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex justify-end gap-3 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--line)]">
             <Button type="button" variant="ghost" size="md" onClick={handleReset}>
-              রিসেট
+              {lang === 'bn' ? 'রিসেট' : 'Reset'}
             </Button>
             <Button type="submit" variant="primary" size="md" disabled={!user || isHashing}>
               {!user
-                ? 'প্রথমে লগইন করুন'
+                ? (lang === 'bn' ? 'প্রথমে লগইন করুন' : 'Sign In to Upload')
                 : isHashing
-                ? 'Processing...'
-                : 'আপলোড করুন'}
+                ? (t.upload?.computingHash || 'Verifying...')
+                : (t.upload?.uploadBtn || 'Submit for Moderation')}
             </Button>
           </div>
         </form>
       )}
 
-      {/* Step 2: Modern Sleek Processing UI */}
+      {/* Step 2: Upload Progress */}
       {step === 'uploading' && (
-        <div className="p-8 sm:p-12 rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 flex flex-col gap-8 text-center shadow-lg shadow-neutral-100/50 dark:shadow-none transition-all duration-300">
+        <div className="p-8 sm:p-12 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-8 text-center shadow-sm">
           <div className="flex flex-col items-center gap-3">
-            {/* Elegant pulse & spin indicator */}
             <div className="relative flex items-center justify-center w-16 h-16">
-              <div className="absolute inset-0 rounded-full border-4 border-[var(--brand)]/20 animate-ping opacity-30" />
               <div className="w-16 h-16 rounded-full border-3 border-[var(--brand)]/20 border-t-[var(--brand)] border-r-[var(--brand)] animate-spin" />
-              <div className="absolute w-7 h-7 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
+              <div className="absolute w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
                 <svg className="w-4 h-4 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
                 </svg>
@@ -529,33 +533,37 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </div>
 
             <div className="flex flex-col items-center mt-1">
-              <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 dark:text-neutral-50">
-                Processing...
+              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-serif">
+                {phase === 'preparing'
+                  ? (t.upload?.computingHash || 'Preparing document...')
+                  : phase === 'transferring'
+                  ? (t.upload?.uploading || 'Transferring to cloud storage...')
+                  : (lang === 'bn' ? 'নিবন্ধভুক্ত করা হচ্ছে...' : 'Cataloging volume...')}
               </h3>
               {file && (
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 max-w-sm truncate font-medium">
+                <p className="text-xs text-[var(--muted)] mt-1 max-w-sm truncate font-medium">
                   {file.name}
                 </p>
               )}
             </div>
           </div>
 
-          {/* Real Percentage Progress Bar with sleek new UI */}
+          {/* Real Percentage Progress Bar */}
           <div className="flex flex-col gap-2.5 max-w-md mx-auto w-full">
-            <div className="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-3.5 p-0.5 overflow-hidden border border-neutral-200/60 dark:border-neutral-700/60">
+            <div className="w-full bg-[var(--bg)] rounded-full h-3 p-0.5 overflow-hidden border border-[var(--line)]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[var(--brand)] to-teal-500 transition-all duration-200 ease-out shadow-xs"
+                className="h-full rounded-full bg-[var(--brand)] transition-all duration-200 ease-out shadow-xs"
                 style={{ width: `${Math.max(2, uploadPercent)}%` }}
               />
             </div>
 
-            <div className="flex justify-between items-center text-xs text-neutral-600 dark:text-neutral-400 tabular-nums px-1">
-              <span className="font-bold text-neutral-900 dark:text-neutral-100 text-sm">
+            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums px-1">
+              <span className="font-bold text-[var(--ink)] text-sm">
                 {uploadPercent}%
               </span>
               {totalBytes > 0 && uploadedBytes > 0 && (
-                <span className="font-medium text-neutral-500 dark:text-neutral-400">
-                  {formatFileSize(uploadedBytes, false)} / {formatFileSize(totalBytes, false)}
+                <span className="font-medium text-[var(--muted)]">
+                  {formatFileSize(uploadedBytes)} / {formatFileSize(totalBytes)}
                 </span>
               )}
             </div>
@@ -563,7 +571,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           <div className="pt-1">
             <Button variant="ghost" size="sm" onClick={handleCancelUpload}>
-              বাতিল করুন
+              {t.upload?.cancel || 'Cancel'}
             </Button>
           </div>
         </div>
@@ -571,38 +579,40 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 3: Success Screen */}
       {step === 'completed' && completedResult && (
-        <div className="p-8 rounded-2xl bg-white dark:bg-neutral-900 border border-emerald-500/30 flex flex-col items-center text-center gap-5 shadow-xs">
+        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-emerald-500/30 flex flex-col items-center text-center gap-5 shadow-sm">
           <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center text-2xl shadow-sm">
             ✓
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-              বইটি জমা হয়েছে। অনুমোদনের পর সাইটে দেখা যাবে।
+            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
+              {t.upload?.successTitle || 'Book Submitted Successfully'}
             </h2>
-            <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md mt-1.5">
-              <strong>"{completedResult.meta?.title || completedResult.name}"</strong> সফলভাবে সংরক্ষণ করা হয়েছে।
+            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1.5">
+              {isAutoApproved
+                ? (lang === 'bn' ? 'বইটি অনুমোদিত হয়ে ক্যাটালগে যুক্ত হয়েছে।' : 'Volume has been approved and published to the catalog.')
+                : (t.upload?.successPendingDesc || 'Your book has been received and queued for review.')}
             </p>
           </div>
 
-          <div className="w-full max-w-md p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/60 flex items-center gap-4 text-left">
-            <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0">
+          <div className="w-full max-w-md p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-4 text-left">
+            <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0 font-serif shadow-xs">
               {(completedResult.meta?.title || completedResult.name).charAt(0)}
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-[var(--brand)] font-semibold">
-                {completedResult.meta?.category || 'সাধারণ'}
+                {completedResult.meta?.category || 'General'}
               </span>
-              <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 truncate">
+              <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
                 {completedResult.meta?.title || completedResult.name}
               </h3>
-              <span className="text-xs text-neutral-500">
-                {completedResult.meta?.author || 'অজ্ঞাত'} · {formatFileSize(completedResult.size, bengaliDigits)}
+              <span className="text-xs text-[var(--muted)]">
+                {completedResult.meta?.author || 'Unknown'} · {formatFileSize(completedResult.size)}
               </span>
               <span className="text-[11px] mt-1 font-semibold text-emerald-600 dark:text-emerald-400">
                 {isAutoApproved || completedResult.status === 'approved'
-                  ? '✓ লাইব্রেরিতে উন্মুক্ত'
-                  : '⏳ পর্যালোচনার জন্য অপেক্ষমাণ'}
+                  ? (lang === 'bn' ? '✓ ক্যাটালগে উন্মুক্ত' : '✓ Live in Catalog')
+                  : (lang === 'bn' ? '⏳ পর্যালোচনার জন্য অপেক্ষমাণ' : '⏳ Awaiting Editorial Review')}
               </span>
             </div>
           </div>
@@ -613,10 +623,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               size="md"
               onClick={() => onUploadSuccess(completedResult.book_id)}
             >
-              লাইব্রেরিতে যান
+              {t.upload?.viewInLibrary || 'Go to My Library'}
             </Button>
             <Button variant="ghost" size="md" onClick={handleReset}>
-              আরেকটি বই আপলোড করুন
+              {t.upload?.uploadAnother || 'Upload Another Book'}
             </Button>
           </div>
         </div>
@@ -624,34 +634,36 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 4: Duplicate Book Found */}
       {step === 'duplicate' && (
-        <div className="p-8 rounded-2xl bg-white dark:bg-neutral-900 border border-amber-300 dark:border-amber-700/60 flex flex-col items-center text-center gap-5 shadow-xs">
+        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-amber-300 dark:border-amber-700/60 flex flex-col items-center text-center gap-5 shadow-sm">
           <div className="w-14 h-14 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center text-2xl">
             📖
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-              এই বইটি আগে থেকেই লাইব্রেরিতে বিদ্যমান
+            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
+              {t.upload?.duplicateError || 'This exact book is already in the library catalog.'}
             </h2>
-            <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-md mt-1">
-              একই পিডিএফ ফাইল ইতোমধ্যে সংরক্ষিত রয়েছে। নতুন করে আপলোড করার প্রয়োজন নেই।
+            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1">
+              {lang === 'bn'
+                ? 'একই পিডিএফ ফাইল ইতোমধ্যে সংরক্ষিত রয়েছে। নতুন করে আপলোড করার প্রয়োজন নেই।'
+                : 'A file with this identical checksum is already preserved in our archives.'}
             </p>
           </div>
 
           {duplicateBook && (
-            <div className="w-full max-w-md p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/60 flex items-center gap-4 text-left">
-              <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0">
+            <div className="w-full max-w-md p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-4 text-left">
+              <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0 font-serif">
                 {duplicateBook.title.charAt(0)}
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-xs text-[var(--brand)] font-semibold">
                   {duplicateBook.category}
                 </span>
-                <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
                   {duplicateBook.title}
                 </h3>
-                <span className="text-xs text-neutral-500">
-                  লেখক: {duplicateBook.author} · {formatFileSize(duplicateBook.size_bytes, bengaliDigits)}
+                <span className="text-xs text-[var(--muted)]">
+                  {duplicateBook.author} · {formatFileSize(duplicateBook.size_bytes || 0)}
                 </span>
               </div>
             </div>
@@ -664,11 +676,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 size="md"
                 onClick={() => onViewBook(duplicateBook)}
               >
-                বইটির পাতা দেখুন
+                {t.upload?.viewExisting || 'View Existing Catalog Entry'}
               </Button>
             )}
             <Button variant="ghost" size="md" onClick={handleReset}>
-              অন্য বই নির্বাচন করুন
+              {lang === 'bn' ? 'অন্য বই নির্বাচন করুন' : 'Select Another File'}
             </Button>
           </div>
         </div>
@@ -681,21 +693,23 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             !
           </div>
           <div>
-            <h3 className="text-base font-bold text-red-900 dark:text-red-100">
-              {uploadError || 'বই আপলোড করতে সমস্যা হয়েছে'}
+            <h3 className="text-base font-bold text-red-900 dark:text-red-100 font-serif">
+              {uploadError || (lang === 'bn' ? 'বই আপলোড করতে সমস্যা হয়েছে' : 'Upload Failed')}
             </h3>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1 max-w-md mx-auto">
-              অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।
+              {lang === 'bn'
+                ? 'অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।'
+                : 'Please check your connection and try again.'}
             </p>
           </div>
           <div className="flex justify-center gap-3 pt-2">
             {pendingSessionToken && (
               <Button variant="primary" size="sm" onClick={handleRetryComplete}>
-                পুনরায় চেষ্টা করুন
+                {t.upload?.retry || 'Retry Upload'}
               </Button>
             )}
             <Button variant="secondary" size="sm" onClick={() => setStep('form')}>
-              ফর্মে ফিরে যান
+              {lang === 'bn' ? 'ফর্মে ফিরে যান' : 'Back to Form'}
             </Button>
           </div>
         </div>

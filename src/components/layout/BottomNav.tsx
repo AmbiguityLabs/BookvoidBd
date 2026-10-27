@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { bn } from '../../i18n/bn';
+import { useI18n } from '../../context/I18nContext';
 
 interface BottomNavProps {
   currentTab: string;
@@ -9,14 +9,15 @@ interface BottomNavProps {
 
 export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) => {
   const { isAdminOrMod } = useAuth();
+  const { t } = useI18n();
 
   const navItems = [
     {
       id: 'home',
-      label: 'হোম',
+      label: t.nav.home,
       icon: (active: boolean) => (
         <svg
-          className={`w-5 h-5 ${active ? 'text-[var(--brand)]' : 'text-neutral-500'}`}
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
           fill={active ? 'currentColor' : 'none'}
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -32,10 +33,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     },
     {
       id: 'browse',
-      label: 'খোঁজ',
+      label: t.nav.browse,
       icon: (active: boolean) => (
         <svg
-          className={`w-5 h-5 ${active ? 'text-[var(--brand)]' : 'text-neutral-500'}`}
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -43,7 +44,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
-            strokeWidth={active ? '2.5' : '1.8'}
+            strokeWidth={active ? '2.4' : '1.8'}
             d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
           />
         </svg>
@@ -51,10 +52,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     },
     {
       id: 'demand',
-      label: 'চাহিদা',
+      label: t.nav.demand,
       icon: (active: boolean) => (
         <svg
-          className={`w-5 h-5 ${active ? 'text-[var(--brand)]' : 'text-neutral-500'}`}
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
           fill={active ? 'currentColor' : 'none'}
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -62,7 +63,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
-            strokeWidth={active ? '2.2' : '1.8'}
+            strokeWidth={active ? '2.4' : '1.8'}
             d="M5 15l7-7 7 7"
           />
         </svg>
@@ -70,10 +71,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     },
     {
       id: 'library',
-      label: 'লাইব্রেরি',
+      label: t.nav.library,
       icon: (active: boolean) => (
         <svg
-          className={`w-5 h-5 ${active ? 'text-[var(--brand)]' : 'text-neutral-500'}`}
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
           fill={active ? 'currentColor' : 'none'}
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -89,10 +90,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     },
     {
       id: 'profile',
-      label: 'প্রোফাইল',
+      label: t.nav.profile,
       icon: (active: boolean) => (
         <svg
-          className={`w-5 h-5 ${active ? 'text-[var(--brand)]' : 'text-neutral-500'}`}
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
           fill={active ? 'currentColor' : 'none'}
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -108,31 +109,50 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     },
   ];
 
+  if (isAdminOrMod) {
+    navItems.push({
+      id: 'admin',
+      label: t.nav.admin,
+      icon: (active: boolean) => (
+        <svg
+          className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110 text-[var(--brand)]' : 'text-[var(--muted)]'}`}
+          fill={active ? 'currentColor' : 'none'}
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={active ? '2' : '1.8'}
+            d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+          />
+        </svg>
+      ),
+    });
+  }
+
   return (
-    <nav
-      aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 transition-colors"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-    >
-      <div className="grid grid-cols-5 items-center h-15 px-1">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-lg border-t border-[var(--line)] shadow-lg px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 transition-colors">
+      <div className="flex items-center justify-around max-w-lg mx-auto">
         {navItems.map((item) => {
           const isActive = currentTab === item.id;
           return (
             <button
               key={item.id}
               onClick={() => onNavigate(item.id)}
-              className="flex flex-col items-center justify-center min-h-[48px] py-1 select-none touch-press focus-visible:outline-none"
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 px-1 relative rounded-xl transition-all touch-press ${
+                isActive
+                  ? 'text-[var(--brand)] font-semibold'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
             >
               {item.icon(isActive)}
-              <span
-                className={`text-[11px] mt-1 transition-colors leading-tight ${
-                  isActive
-                    ? 'font-bold text-[var(--brand)]'
-                    : 'text-neutral-500 dark:text-neutral-400'
-                }`}
-              >
+              <span className="text-[10px] mt-1 tracking-tight truncate max-w-[64px]">
                 {item.label}
               </span>
+              {isActive && (
+                <span className="w-1 h-1 rounded-full bg-[var(--brand)] mt-0.5" />
+              )}
             </button>
           );
         })}

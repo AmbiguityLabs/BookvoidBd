@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { I18nProvider } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
@@ -161,9 +162,11 @@ function MainApp() {
 export default function App() {
   return (
     <AuthProvider>
-      <ThemeProvider>
-        <MainApp />
-      </ThemeProvider>
+      <I18nProvider>
+        <ThemeProvider>
+          <MainApp />
+        </ThemeProvider>
+      </I18nProvider>
     </AuthProvider>
   );
 }

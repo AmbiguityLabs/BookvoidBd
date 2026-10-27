@@ -4,67 +4,87 @@
 
 @layer base {
   :root {
-    --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Literata', Georgia, Cambria, serif;
+    --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     
-    /* Design Tokens from §3 e-bookBd master specification (Light Mode) */
-    --bg: #F6F7F9;
+    /* Tactile Paper & Deep Forest Ink Design Tokens (Light Mode) */
+    --bg: #FBF9F5;
     --surface: #FFFFFF;
-    --ink: #14202B;
-    --muted: #52606D;
-    --line: #D9DEE4;
-    --brand: #0B6E6E;
-    --brand-ink: #FFFFFF;
-    --brand-50: #f0fdfa;
-    --brand-100: #ccfbf1;
-    --brand-200: #99f6e4;
-    --brand-500: #0d9488;
-    --brand-600: #0B6E6E;
-    --brand-700: #095959;
-    --brand-800: #084848;
-    --brand-900: #042f2e;
-    --brand-950: #021a19;
+    --surface-elevated: #FFFFFF;
+    --surface-subtle: #F4F1EA;
+    --ink: #18191B;
+    --muted: #565E67;
+    --text-muted: #7E8792;
+    --line: #E8E5DD;
+    --line-subtle: #F0EDE5;
 
-    --vote: #B45309;
-    --vote-bg: #FFF1E0;
-    --ok: #166534;
-    --ok-bg: #DCFCE7;
+    /* Evergreen Library Brand */
+    --brand: #0F5E54;
+    --brand-ink: #FFFFFF;
+    --brand-50: #F0F7F6;
+    --brand-100: #D8EDE9;
+    --brand-200: #B2DDD6;
+    --brand-500: #197C6F;
+    --brand-600: #0F5E54;
+    --brand-700: #0B473F;
+    --brand-800: #08342F;
+    --brand-900: #052320;
+    --brand-950: #021412;
+
+    /* Warm Terracotta & Amber for Demands & Bookmarks */
+    --vote: #BA5427;
+    --vote-bg: #FDF3EC;
+    --ok: #196D3D;
+    --ok-bg: #EAF7EF;
     --danger: #B42318;
     --danger-bg: #FEE4E2;
 
-    --radius: 12px;
+    --radius: 14px;
     --radius-sm: 8px;
     --space: 4px;
 
     /* Semantic mappings */
     --bg-canvas: var(--bg);
     --bg-surface: var(--surface);
-    --bg-surface-subtle: #EDF1F5;
     --text-primary: var(--ink);
     --text-secondary: var(--muted);
-    --text-muted: #738496;
     --border-subtle: var(--line);
-    --border-strong: #BDC6D0;
+    --border-strong: #CDC9BF;
+
+    /* Soft realistic shadows */
+    --shadow-soft: 0 4px 20px -2px rgba(28, 25, 23, 0.05);
+    --shadow-card: 0 2px 8px -2px rgba(28, 25, 23, 0.04), 0 10px 24px -4px rgba(28, 25, 23, 0.06);
+    --shadow-book: 2px 6px 16px -2px rgba(28, 25, 23, 0.15), 0 2px 4px -1px rgba(28, 25, 23, 0.08);
+    --shadow-elevated: 0 12px 32px -8px rgba(28, 25, 23, 0.12), 0 4px 12px -2px rgba(28, 25, 23, 0.06);
   }
 
   :root.dark,
   .dark {
-    /* Design Tokens from §3 e-bookBd master specification (Dark Mode) */
-    --bg: #0F1720;
-    --surface: #17212B;
-    --ink: #E8EDF2;
-    --muted: #A5B1BD;
-    --line: #2B3946;
-    --brand: #3FB6B0;
-    --brand-ink: #06201F;
-    --brand-50: #042423;
-    --brand-100: #073534;
-    --brand-200: #0d514f;
-    --brand-500: #25a09a;
-    --brand-600: #3FB6B0;
-    --brand-700: #62c7c2;
-    --brand-800: #90dcd8;
-    --brand-900: #c5f1ef;
-    --brand-950: #e7faf9;
+    /* Obsidian & Deep Velvet Night Design Tokens (Dark Mode) */
+    --bg: #101214;
+    --surface: #181B1E;
+    --surface-elevated: #202428;
+    --surface-subtle: #14171A;
+    --ink: #EDEFEF;
+    --muted: #9BA4AD;
+    --text-muted: #727B85;
+    --line: #262A2F;
+    --line-subtle: #1E2126;
+
+    /* Luminous Sage / Emerald */
+    --brand: #38A99B;
+    --brand-ink: #072521;
+    --brand-50: #052522;
+    --brand-100: #0B3A35;
+    --brand-200: #145952;
+    --brand-500: #2C9386;
+    --brand-600: #38A99B;
+    --brand-700: #5DC0B4;
+    --brand-800: #8CE0D6;
+    --brand-900: #C2F3ED;
+    --brand-950: #E6FBF8;
 
     --vote: #F59E0B;
     --vote-bg: #291C0E;
@@ -75,103 +95,177 @@
 
     --bg-canvas: var(--bg);
     --bg-surface: var(--surface);
-    --bg-surface-subtle: #1E2B38;
     --text-primary: var(--ink);
     --text-secondary: var(--muted);
-    --text-muted: #7A8998;
     --border-subtle: var(--line);
-    --border-strong: #3F5263;
+    --border-strong: #3A4048;
+
+    --shadow-soft: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
+    --shadow-card: 0 4px 16px -2px rgba(0, 0, 0, 0.35);
+    --shadow-book: 4px 8px 24px -2px rgba(0, 0, 0, 0.6), 0 2px 6px 0 rgba(0, 0, 0, 0.4);
+    --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
   }
 
-  /* Optional Palette Theme Variations - Light Mode */
+  /* Optional Palette Variations */
   [data-palette="indigo"]:not(.dark) {
-    --brand: #4338ca;
-    --brand-600: #4338ca;
-    --brand-700: #3730a3;
+    --brand: #364FC7;
+    --brand-600: #364FC7;
+    --brand-700: #2B3FA0;
     --brand-ink: #FFFFFF;
   }
-
   [data-palette="crimson"]:not(.dark) {
-    --brand: #be123c;
-    --brand-600: #be123c;
-    --brand-700: #9f1239;
+    --brand: #A61E4D;
+    --brand-600: #A61E4D;
+    --brand-700: #86163D;
     --brand-ink: #FFFFFF;
   }
-
   [data-palette="amber"]:not(.dark) {
-    --brand: #b45309;
-    --brand-600: #b45309;
-    --brand-700: #92400e;
+    --brand: #B45309;
+    --brand-600: #B45309;
+    --brand-700: #92400E;
     --brand-ink: #FFFFFF;
   }
 
-  [data-palette="teal"]:not(.dark) {
-    --brand: #0B6E6E;
-    --brand-600: #0B6E6E;
-    --brand-700: #095959;
-    --brand-ink: #FFFFFF;
-  }
-
-  /* Optional Palette Theme Variations - Dark Mode (high contrast, accessible on dark surfaces) */
   .dark[data-palette="indigo"],
   :root.dark[data-palette="indigo"] {
-    --brand: #818cf8;
-    --brand-600: #818cf8;
-    --brand-700: #a5b4fc;
-    --brand-ink: #0f172a;
+    --brand: #748FFC;
+    --brand-600: #748FFC;
+    --brand-700: #91A7FF;
+    --brand-ink: #0B132B;
   }
-
   .dark[data-palette="crimson"],
   :root.dark[data-palette="crimson"] {
-    --brand: #fb7185;
-    --brand-600: #fb7185;
-    --brand-700: #fda4af;
-    --brand-ink: #4c0519;
+    --brand: #F06595;
+    --brand-600: #F06595;
+    --brand-700: #FAA2C1;
+    --brand-ink: #2B0715;
   }
-
   .dark[data-palette="amber"],
   :root.dark[data-palette="amber"] {
-    --brand: #fbbf24;
-    --brand-600: #fbbf24;
-    --brand-700: #fde68a;
-    --brand-ink: #451a03;
-  }
-
-  .dark[data-palette="teal"],
-  :root.dark[data-palette="teal"] {
-    --brand: #3FB6B0;
-    --brand-600: #3FB6B0;
-    --brand-700: #62c7c2;
-    --brand-ink: #06201F;
+    --brand: #F59F00;
+    --brand-600: #F59F00;
+    --brand-700: #FFD43B;
+    --brand-ink: #261601;
   }
 
   html {
-    font-family: var(--font-bengali);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
+  html[lang="bn"] {
+    font-family: var(--font-bengali);
+  }
+
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    line-height: 1.7;
+    line-height: 1.65;
     min-height: 100vh;
   }
 
-  /* Bengali typography protections: strictly no mid-conjunct letter-spacing */
-  p, span, h1, h2, h3, h4, h5, h6, a, button, input, textarea, select {
-    letter-spacing: normal !important;
-  }
-
-  /* Focus ring rule */
   :focus-visible {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
 }
 
-/* GPU-optimized smooth interaction feedback */
+/* Typography Utility Classes */
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+  font-style: normal;
+}
+
+/* 3D Realistic Book Spine & Paper Edge Styling */
+.book-cover-depth {
+  box-shadow: var(--shadow-book);
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-style: preserve-3d;
+}
+
+.book-cover-depth:hover {
+  transform: translateY(-4px) scale(1.015);
+  box-shadow: 0 16px 32px -4px rgba(28, 25, 23, 0.22), 0 4px 10px -2px rgba(28, 25, 23, 0.12);
+}
+
+.dark .book-cover-depth:hover {
+  box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.75), 0 4px 12px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* Spine shadow on left side of book */
+.book-spine-effect::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 14px;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.32) 0%,
+    rgba(0, 0, 0, 0.16) 25%,
+    rgba(255, 255, 255, 0.15) 45%,
+    rgba(0, 0, 0, 0.18) 75%,
+    transparent 100%
+  );
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* Subtle gloss finish across book front */
+.book-spine-effect::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.04) 30%,
+    transparent 60%
+  );
+  z-index: 11;
+  pointer-events: none;
+}
+
+/* Soft Animations */
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(0.8deg);
+  }
+}
+
+.animate-float-gentle {
+  animation: float-gentle 6s ease-in-out infinite;
+}
+
+@keyframes pulse-subtle {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.02);
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Tactile Click Feedback */
 .touch-press {
   transform: translateZ(0);
   will-change: transform;
@@ -179,5 +273,24 @@
 
 .touch-press:active {
   transform: scale(0.975);
-  transition: transform 100ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Custom Minimalist Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
 }

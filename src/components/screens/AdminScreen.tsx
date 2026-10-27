@@ -1,3 +1,9 @@
+/**
+ * e-bookBd - Admin & Editorial Screen
+ * Catalog review queue, book request fulfillment, category taxonomy, user roles & settings
+ * Mobile-first, bilingual support (English & Bengali), paper & forest ink aesthetics
+ */
+
 import React, { useState, useEffect } from 'react';
 import type { Book, Report, AdminStats, BookRequest, Category, Profile, SiteSettings } from '../../types';
 import {
@@ -13,7 +19,6 @@ import {
   adminGetAllUsers,
   adminBanUser,
   adminUnbanUser,
-  adminSetUserRole,
   getSiteSettings,
   adminUpdateSiteSetting,
   searchBooks,
@@ -21,20 +26,19 @@ import {
 import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, ErrorState } from '../ui/States';
-import { bn, formatNumber, formatFileSize } from '../../i18n/bn';
+import { EmptyState } from '../ui/States';
 
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
 
 export const AdminScreen: React.FC = () => {
   const { user, token, isAdminOrMod } = useAuth();
-  const { bengaliDigits } = useTheme();
+  const { t, lang, formatNumber, formatFileSize } = useI18n();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('approvals');
   const [loading, setLoading] = useState(false);
@@ -83,7 +87,7 @@ export const AdminScreen: React.FC = () => {
   const handleDownloadPendingFile = async (book: Book) => {
     if (!token) return;
     try {
-      showToast('Processing...');
+      showToast(lang === 'bn' ? 'ফাইল তৈরি হচ্ছে...' : 'Preparing document ticket...');
       const turnstileToken = await getTurnstileToken('download');
       const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       const link = document.createElement('a');
@@ -95,68 +99,61 @@ export const AdminScreen: React.FC = () => {
       link.click();
       document.body.removeChild(link);
     } catch (err: any) {
-      showError(err.detail || err.message || 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।');
+      showError(err.detail || err.message || (lang === 'bn' ? 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।' : 'Could not download file.'));
     }
   };
 
-  const loadTabData = async () => {
+  const loadData = async (tab: AdminTab) => {
     setLoading(true);
     try {
-      if (activeTab === 'approvals') {
-        const p = await getPendingBooks();
-        setPendingBooks(p);
-      } else if (activeTab === 'requests') {
-        const reqs = await getTopRequests({ status: 'open', limit: 50 });
+      if (tab === 'approvals') {
+        const books = await getPendingBooks();
+        setPendingBooks(books);
+      } else if (tab === 'requests') {
+        const reqs = await getTopRequests({ status: 'open', sort: 'votes' });
         setBookRequests(reqs);
-      } else if (activeTab === 'categories') {
+      } else if (tab === 'categories') {
         const cats = await adminGetAllCategories();
         setCategories(cats);
-      } else if (activeTab === 'users') {
-        const u = await adminGetAllUsers();
-        setUsersList(u);
-      } else if (activeTab === 'settings') {
-        const [st, sett] = await Promise.all([getAdminStats(), getSiteSettings()]);
-        setStats(st);
-        setSettings(sett);
-      } else if (activeTab === 'reports') {
+      } else if (tab === 'users') {
+        const users = await adminGetAllUsers();
+        setUsersList(users);
+      } else if (tab === 'settings') {
+        const [settingsData, statsData] = await Promise.all([
+          getSiteSettings(),
+          getAdminStats(),
+        ]);
+        setSettings(settingsData);
+        setStats(statsData);
+      } else if (tab === 'reports') {
         const reps = await getReports();
         setReports(reps);
       }
-    } catch (e: any) {
-      showError(e?.message || 'ডাটা লোড করতে সমস্যা হয়েছে।');
+    } catch (err: any) {
+      console.error('Admin data fetch error:', err);
+      showError(err.message || (lang === 'bn' ? 'ডাটা লোড করতে সমস্যা হয়েছে।' : 'Failed to load moderation data.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadTabData();
-  }, [activeTab]);
-
-  // Handle Book Search for Request Fulfillment
-  useEffect(() => {
-    if (fulfillingReq && bookSearchQuery.trim()) {
-      const timer = setTimeout(() => {
-        searchBooks({ q: bookSearchQuery.trim(), limit: 10 }).then(setSearchedBooks).catch(console.warn);
-      }, 300);
-      return () => clearTimeout(timer);
+    if (isAdminOrMod) {
+      loadData(activeTab);
     }
-  }, [bookSearchQuery, fulfillingReq]);
+  }, [activeTab, isAdminOrMod]);
 
   // Actions: Approvals
   const handleApprove = async (book: Book) => {
-    if (!token) {
-      showError('সেশন মেয়াদোত্তীর্ণ। পুনরায় লগইন করুন।');
-      return;
-    }
+    if (!token) return;
     setActionInProgress(true);
     try {
       await adminApproveBook(book.id, token);
       setPendingBooks((prev) => prev.filter((b) => b.id !== book.id));
-      showToast(`"${book.title}" অনুমোদন সম্পন্ন হয়েছে।`);
+      showToast(lang === 'bn' ? `"${book.title}" অনুমোদিত হয়েছে।` : `"${book.title}" has been approved.`);
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      showError(err.message || 'বই অনুমোদন ব্যর্থ হয়েছে।');
+      showError(err.detail || err.message || (lang === 'bn' ? 'অনুমোদন ব্যর্থ হয়েছে।' : 'Approval failed.'));
     } finally {
       setActionInProgress(false);
     }
@@ -164,39 +161,48 @@ export const AdminScreen: React.FC = () => {
 
   const handleConfirmReject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rejectingBook || !rejectReason.trim() || !token) return;
+    if (!token || !rejectingBook || !rejectReason.trim()) return;
     setActionInProgress(true);
     try {
       await adminRejectBook(rejectingBook.id, rejectReason.trim(), token);
       setPendingBooks((prev) => prev.filter((b) => b.id !== rejectingBook.id));
-      showToast(`"${rejectingBook.title}" প্রত্যাখ্যান করা হয়েছে।`);
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      showToast(lang === 'bn' ? `"${rejectingBook.title}" প্রত্যাখ্যান করা হয়েছে।` : `"${rejectingBook.title}" was declined.`);
       setRejectingBook(null);
       setRejectReason('');
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      showError(err.message || 'বই প্রত্যাখ্যান ব্যর্থ হয়েছে।');
+      showError(err.detail || err.message || (lang === 'bn' ? 'প্রত্যাখ্যান ব্যর্থ হয়েছে।' : 'Action failed.'));
     } finally {
       setActionInProgress(false);
     }
   };
 
   // Actions: Requests
-  const handleConfirmFulfill = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fulfillingReq || !selectedBookForFulfill) {
-      showError('অনুগ্রহ করে অনুমোদিত বই নির্বাচন করুন।');
+  useEffect(() => {
+    if (!bookSearchQuery.trim()) {
+      setSearchedBooks([]);
       return;
     }
+    const timer = setTimeout(() => {
+      searchBooks({ q: bookSearchQuery, limit: 5 })
+        .then(setSearchedBooks)
+        .catch(console.warn);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [bookSearchQuery]);
+
+  const handleConfirmFulfill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fulfillingReq || !selectedBookForFulfill) return;
     setActionInProgress(true);
     try {
       await fulfillBookRequest(fulfillingReq.id, selectedBookForFulfill);
       setBookRequests((prev) => prev.filter((r) => r.id !== fulfillingReq.id));
-      showToast('বইয়ের চাহিদা সফলভাবে পূরণ হিসেবে চিহ্নিত হয়েছে।');
+      showToast(lang === 'bn' ? 'বইটি সফলভাবে চাহিদার সাথে যুক্ত করা হয়েছে।' : 'Request fulfilled with catalog book.');
       setFulfillingReq(null);
       setSelectedBookForFulfill('');
-      setBookSearchQuery('');
     } catch (err: any) {
-      showError(err.message || 'অনুরোধ পূরণ ব্যর্থ হয়েছে।');
+      showError(err.message || (lang === 'bn' ? 'চাহিদা পূরণ ব্যর্থ হয়েছে।' : 'Fulfillment failed.'));
     } finally {
       setActionInProgress(false);
     }
@@ -209,11 +215,11 @@ export const AdminScreen: React.FC = () => {
     try {
       await rejectBookRequest(rejectingReq.id, reqRejectReason.trim());
       setBookRequests((prev) => prev.filter((r) => r.id !== rejectingReq.id));
-      showToast('অনুরোধটি বাতিল করা হয়েছে।');
+      showToast(lang === 'bn' ? 'অনুরোধটি বাতিল করা হয়েছে।' : 'Request rejected.');
       setRejectingReq(null);
       setReqRejectReason('');
     } catch (err: any) {
-      showError(err.message || 'অনুরোধ বাতিল ব্যর্থ হয়েছে।');
+      showError(err.message || (lang === 'bn' ? 'বাতিল ব্যর্থ হয়েছে।' : 'Rejection failed.'));
     } finally {
       setActionInProgress(false);
     }
@@ -224,20 +230,26 @@ export const AdminScreen: React.FC = () => {
     e.preventDefault();
     if (!newCatName.trim()) return;
     setCreatingCat(true);
+    const generatedSlug =
+      newCatSlug.trim() ||
+      newCatName.toLowerCase().replace(/[^a-z0-9]/g, '-') ||
+      `cat-${Date.now()}`;
+
     try {
-      const slug = newCatSlug.trim() || newCatName.trim().toLowerCase().replace(/\s+/g, '-');
-      const created = await adminCreateCategory({
+      await adminCreateCategory({
         name: newCatName.trim(),
-        slug,
+        slug: generatedSlug,
         kind: newCatKind,
-        parent_id: newCatParent ? parseInt(newCatParent, 10) : null,
+        parent_id: newCatParent ? Number(newCatParent) : undefined,
       });
-      setCategories((prev) => [...prev, created]);
+      showToast(lang === 'bn' ? 'নতুন ক্যাটাগরি তৈরি হয়েছে।' : 'Category created successfully.');
       setNewCatName('');
       setNewCatSlug('');
-      showToast('নতুন ক্যাটাগরি তৈরি হয়েছে।');
+      setNewCatParent('');
+      const updated = await adminGetAllCategories();
+      setCategories(updated);
     } catch (err: any) {
-      showError(err.message || 'ক্যাটাগরি তৈরিতে ব্যর্থতা (সম্ভবত ডুপ্লিকেট স্লাগ)।');
+      showError(err.message || (lang === 'bn' ? 'ক্যাটাগরি তৈরি করা যায়নি।' : 'Could not create category.'));
     } finally {
       setCreatingCat(false);
     }
@@ -250,31 +262,31 @@ export const AdminScreen: React.FC = () => {
       setCategories((prev) =>
         prev.map((c) => (c.id === cat.id ? { ...c, is_active: !cat.is_active } : c))
       );
-      showToast(`"${cat.name}" এর সক্রিয়তা পরিবর্তন হয়েছে।`);
+      showToast(lang === 'bn' ? `"${cat.name}" এর সক্রিয়তা পরিবর্তন হয়েছে।` : `"${cat.name}" status updated.`);
     } catch (err: any) {
-      showError(err.message || 'ক্যাটাগরি আপডেট করা যায়নি।');
+      showError(err.message || (lang === 'bn' ? 'ক্যাটাগরি আপডেট করা যায়নি।' : 'Category update failed.'));
     }
   };
 
   // Actions: Users & Settings
   const handleToggleUserBan = async (targetUser: Profile) => {
     if (targetUser.id === user?.id) {
-      showError('নিজের অ্যাকাউন্ট ব্যান করা সম্ভব নয়।');
+      showError(lang === 'bn' ? 'নিজের অ্যাকাউন্ট ব্যান করা সম্ভব নয়।' : 'You cannot ban your own account.');
       return;
     }
     try {
       if (targetUser.banned) {
         await adminUnbanUser(targetUser.id);
-        showToast(`"${targetUser.display_name}" আনব্যান করা হয়েছে।`);
+        showToast(lang === 'bn' ? `"${targetUser.display_name}" আনব্যান করা হয়েছে।` : `"${targetUser.display_name}" has been unbanned.`);
       } else {
-        await adminBanUser(targetUser.id, 'অ্যাডমিন কর্তৃক ব্যান');
-        showToast(`"${targetUser.display_name}" ব্যান করা হয়েছে।`);
+        await adminBanUser(targetUser.id, 'Staff action');
+        showToast(lang === 'bn' ? `"${targetUser.display_name}" ব্যান করা হয়েছে।` : `"${targetUser.display_name}" has been banned.`);
       }
       setUsersList((prev) =>
         prev.map((u) => (u.id === targetUser.id ? { ...u, banned: !targetUser.banned } : u))
       );
     } catch (err: any) {
-      showError(err.message || 'ইউজার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।');
+      showError(err.message || (lang === 'bn' ? 'ইউজার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।' : 'User status update failed.'));
     }
   };
 
@@ -284,132 +296,132 @@ export const AdminScreen: React.FC = () => {
     try {
       await adminUpdateSiteSetting(key, newVal);
       setSettings((prev) => (prev ? { ...prev, [key]: newVal } : null));
-      showToast(`সেটিংস (${key}) আপডেট হয়েছে।`);
+      showToast(lang === 'bn' ? `সেটিংস (${key}) আপডেট হয়েছে।` : `Setting (${key}) updated.`);
     } catch (err: any) {
-      showError(err.message || 'সেটিংস আপডেট ব্যর্থ।');
+      showError(err.message || (lang === 'bn' ? 'সেটিংস আপডেট ব্যর্থ।' : 'Settings update failed.'));
     }
   };
-
-
 
   if (!isAdminOrMod) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
-        <div className="w-16 h-16 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+        <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
           <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m0 0v2m0-2h2m-2 0H8m13 0a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </div>
-        <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
-          অ্যাডমিন বা মডারেটর প্রবেশাধিকার প্রয়োজন
+        <h2 className="text-xl font-bold text-[var(--ink)] font-serif">
+          {lang === 'bn' ? 'অ্যাডমিন বা মডারেটর প্রবেশাধিকার প্রয়োজন' : 'Staff Access Required'}
         </h2>
-        <p className="text-sm text-neutral-500 leading-relaxed max-w-md">
-          এই বিভাগটি মডারেশন কিউ এবং সিস্টেম ব্যবস্থাপনার জন্য সংরক্ষিত।
+        <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed max-w-md">
+          {lang === 'bn'
+            ? 'এই বিভাগটি মডারেশন কিউ এবং সিস্টেম ব্যবস্থাপনার জন্য সংরক্ষিত।'
+            : 'This section is reserved for community curators and library administrators.'}
         </p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-12 flex flex-col gap-6">
-      {/* Toast and Alert Banners */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
+      {/* Toast Notification */}
       {successMsg && (
-        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--ok)] text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
+        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--brand)] text-[var(--brand-ink)] px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
           {successMsg}
         </div>
       )}
       {errorMsg && (
-        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--danger)] text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
+        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
           {errorMsg}
         </div>
       )}
 
-      {/* Header & Sub-section Tabs */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
+      {/* Header & Tabs */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-neutral-100 tracking-tight">
-            মডারেশন ও অ্যাডমিন প্যানেল
+          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-serif">
+            {t.admin?.title || 'Editorial & Moderation'}
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
-            বইয়ের অনুমোদন, সরাসরি বই সংযোজন, ক্যাটাগরি এবং সাইট নিয়ন্ত্রণ
+          <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
+            {t.admin?.subtitle || 'Review incoming submissions, address reports, and manage catalog structure'}
           </p>
         </div>
 
         {/* Tab switcher */}
-        <div className="flex items-center gap-1 p-1 bg-neutral-200/60 dark:bg-neutral-800/80 rounded-xl overflow-x-auto max-w-full select-none">
+        <div className="flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl overflow-x-auto max-w-full select-none">
           <button
             onClick={() => setActiveTab('approvals')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'approvals'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            বই অনুমোদন {pendingBooks.length > 0 && `(${pendingBooks.length})`}
+            {t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}
           </button>
           <a
             href="#/upload"
-            className="min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap flex items-center gap-1"
+            className="min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1"
           >
-            ➕ নতুন বই আপলোড
+            + {lang === 'bn' ? 'আপলোড' : 'Upload'}
           </a>
           <button
             onClick={() => setActiveTab('requests')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'requests'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            চাহিদা কিউ
+            {lang === 'bn' ? 'চাহিদা কিউ' : 'Demand Queue'}
           </button>
           <button
             onClick={() => setActiveTab('categories')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'categories'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            ক্যাটাগরি
+            {lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
           </button>
           <button
             onClick={() => setActiveTab('users')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'users'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            ইউজার
+            {lang === 'bn' ? 'ইউজার' : 'Readers'}
           </button>
           <button
             onClick={() => setActiveTab('settings')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'settings'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            সেটিংস ও পরিসংখ্যান
+            {t.admin?.statistics || 'Metrics & Settings'}
           </button>
           <button
             onClick={() => setActiveTab('reports')}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
               activeTab === 'reports'
-                ? 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100 shadow-xs'
-                : 'text-neutral-600 dark:text-neutral-400'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            রিপোর্ট
+            {t.admin?.reportsQueue || 'Reports'}
           </button>
         </div>
       </div>
 
       {/* Main Tab Content */}
       {loading ? (
-        <div className="py-12 flex justify-center text-sm text-neutral-500">
-          ডাটা লোড হচ্ছে...
+        <div className="py-12 flex justify-center text-sm text-[var(--muted)]">
+          {t.states?.loading || 'Loading...'}
         </div>
       ) : (
         <>
@@ -418,45 +430,45 @@ export const AdminScreen: React.FC = () => {
             <div className="flex flex-col gap-4">
               {pendingBooks.length === 0 ? (
                 <EmptyState
-                  title="কোনো অপেক্ষমাণ বই নেই"
-                  description="বর্তমানে পর্যালোচনার জন্য কোনো বই অবশিষ্ট নেই।"
+                  title={t.admin?.noPending || 'Queue is clear!'}
+                  description={lang === 'bn' ? 'বর্তমানে পর্যালোচনার জন্য কোনো বই অবশিষ্ট নেই।' : 'No submissions awaiting moderation.'}
                 />
               ) : (
                 <div className="flex flex-col gap-3">
                   {pendingBooks.map((book) => (
                     <div
                       key={book.id}
-                      className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex items-start gap-4 min-w-0">
-                        <div className="w-14 h-20 rounded-xl bg-gradient-to-br from-teal-950 to-slate-900 text-white flex items-center justify-center font-serif text-2xl font-bold shrink-0">
+                        <div className="w-14 h-20 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-serif text-2xl font-bold shrink-0 shadow-xs">
                           {book.title.charAt(0)}
                         </div>
                         <div className="flex flex-col min-w-0">
-                          <span className="text-xs text-amber-600 font-semibold uppercase">
-                            অপেক্ষমাণ
+                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold uppercase tracking-wider">
+                            {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review'}
                           </span>
-                          <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                          <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
                             {book.title}
                           </h3>
-                          <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">
-                            লেখক: {book.author} · {book.category}
+                          <p className="text-xs text-[var(--muted)] mt-0.5">
+                            {book.author} · {book.category}
                           </p>
-                          <div className="flex items-center gap-2 text-xs text-neutral-500 mt-2">
-                            <span>আকার: {formatFileSize(book.size_bytes, bengaliDigits)}</span>
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-2">
+                            <span>{formatFileSize(book.size_bytes || 0)}</span>
                             <span>·</span>
                             <span className="truncate max-w-[200px]">SHA: {book.sha256?.slice(0, 10)}...</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-neutral-100 dark:border-neutral-800">
+                      <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[var(--line)]">
                         <Button
                           size="sm"
                           variant="secondary"
                           onClick={() => handleDownloadPendingFile(book)}
                         >
-                          ফাইল ডাউনলোড
+                          {lang === 'bn' ? 'ফাইল ডাউনলোড' : 'Download File'}
                         </Button>
                         <Button
                           size="sm"
@@ -464,7 +476,7 @@ export const AdminScreen: React.FC = () => {
                           onClick={() => handleApprove(book)}
                           loading={actionInProgress}
                         >
-                          অনুমোদন
+                          {t.admin?.approve || 'Approve'}
                         </Button>
                         <Button
                           size="sm"
@@ -475,7 +487,7 @@ export const AdminScreen: React.FC = () => {
                           }}
                           disabled={actionInProgress}
                         >
-                          প্রত্যাখ্যান
+                          {t.admin?.reject || 'Decline'}
                         </Button>
                       </div>
                     </div>
@@ -485,35 +497,33 @@ export const AdminScreen: React.FC = () => {
             </div>
           )}
 
-
-
-          {/* TAB 2: Book Requests Fulfillment */}
+          {/* TAB 2: Book Requests */}
           {activeTab === 'requests' && (
             <div className="flex flex-col gap-4">
               {bookRequests.length === 0 ? (
                 <EmptyState
-                  title="কোনো বইয়ের চাহিদা নেই"
-                  description="ব্যবহারকারীদের পক্ষ থেকে এই মুহূর্তে কোনো উন্মুক্ত অনুরোধ নেই।"
+                  title={lang === 'bn' ? 'কোনো বইয়ের চাহিদা নেই' : 'No active requests'}
+                  description={lang === 'bn' ? 'ব্যবহারকারীদের পক্ষ থেকে এই মুহূর্তে কোনো উন্মুক্ত অনুরোধ নেই।' : 'All requested books have been addressed.'}
                 />
               ) : (
                 <div className="flex flex-col gap-3">
                   {bookRequests.map((req) => (
                     <div
                       key={req.id}
-                      className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-2 text-xs text-neutral-500 mb-1">
-                          <span className="font-semibold text-[var(--vote)]">
-                            ভোট: {formatNumber(req.vote_count, bengaliDigits)}
+                        <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
+                          <span className="font-semibold text-amber-700 dark:text-amber-400">
+                            {lang === 'bn' ? 'ভোট:' : 'Votes:'} {formatNumber(req.vote_count)}
                           </span>
                           {req.category_name && <span>· {req.category_name}</span>}
                         </div>
-                        <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+                        <h3 className="text-base font-bold text-[var(--ink)] font-serif">
                           {req.title}
                         </h3>
-                        <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">
-                          লেখক: {req.author} {req.note && `· (${req.note})`}
+                        <p className="text-xs text-[var(--muted)] mt-0.5">
+                          {req.author} {req.note && `· (${req.note})`}
                         </p>
                       </div>
 
@@ -527,7 +537,7 @@ export const AdminScreen: React.FC = () => {
                             setBookSearchQuery(req.title);
                           }}
                         >
-                          বই লিঙ্ক করুন
+                          {lang === 'bn' ? 'বই লিঙ্ক করুন' : 'Link Catalog Book'}
                         </Button>
                         <Button
                           size="sm"
@@ -537,7 +547,7 @@ export const AdminScreen: React.FC = () => {
                             setReqRejectReason('');
                           }}
                         >
-                          বাতিল
+                          {lang === 'bn' ? 'বাতিল' : 'Dismiss'}
                         </Button>
                       </div>
                     </div>
@@ -553,43 +563,43 @@ export const AdminScreen: React.FC = () => {
               {/* Create Category Form */}
               <form
                 onSubmit={handleCreateCategory}
-                className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col gap-4"
+                className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col gap-4"
               >
-                <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-                  নতুন ক্যাটাগরি তৈরি করুন
+                <h3 className="text-base font-bold text-[var(--ink)] font-serif">
+                  {lang === 'bn' ? 'নতুন ক্যাটাগরি তৈরি করুন' : 'Create New Shelf / Category'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <Input
-                    label="নাম"
-                    placeholder="যেমন: উচ্চমাধ্যমিক"
+                    label={lang === 'bn' ? 'নাম' : 'Name'}
+                    placeholder={lang === 'bn' ? 'যেমন: উচ্চমাধ্যমিক' : 'e.g. Higher Secondary'}
                     value={newCatName}
                     onChange={(e) => setNewCatName(e.target.value)}
                     required
                   />
                   <Input
-                    label="স্লাগ (ঐচ্ছিক)"
-                    placeholder="যেমন: hsc"
+                    label={lang === 'bn' ? 'স্লাগ (ঐচ্ছিক)' : 'Slug (Optional)'}
+                    placeholder="e.g. hsc"
                     value={newCatSlug}
                     onChange={(e) => setNewCatSlug(e.target.value)}
                   />
                   <Select
-                    label="প্রকার (Kind)"
+                    label={lang === 'bn' ? 'প্রকার (Kind)' : 'Kind'}
                     value={newCatKind}
                     onChange={(e) => setNewCatKind(e.target.value)}
                     options={[
-                      { value: 'general', label: 'সাধারণ (General)' },
-                      { value: 'level', label: 'শ্রেণি স্তর (Level)' },
-                      { value: 'admission', label: 'ভর্তি প্রস্তুতি (Admission)' },
-                      { value: 'exam', label: 'প্রতিযোগিতা/চাকরি (Exam)' },
-                      { value: 'topic', label: 'টপিক (Topic)' },
+                      { value: 'general', label: 'General' },
+                      { value: 'level', label: 'Academic Level' },
+                      { value: 'admission', label: 'University Admission' },
+                      { value: 'exam', label: 'Competitive Exam' },
+                      { value: 'topic', label: 'Topic / Field' },
                     ]}
                   />
                   <Select
-                    label="মূল ক্যাটাগরি (Parent)"
+                    label={lang === 'bn' ? 'মূল ক্যাটাগরি (Parent)' : 'Parent Shelf'}
                     value={newCatParent}
                     onChange={(e) => setNewCatParent(e.target.value)}
                     options={[
-                      { value: '', label: 'কোনো প্যারেন্ট নেই (শীর্ষ স্তর)' },
+                      { value: '', label: lang === 'bn' ? 'কোনো প্যারেন্ট নেই (শীর্ষ স্তর)' : 'None (Top level)' },
                       ...categories.map((c) => ({
                         value: String(c.id || ''),
                         label: c.name,
@@ -599,53 +609,55 @@ export const AdminScreen: React.FC = () => {
                 </div>
                 <div className="flex justify-end pt-2">
                   <Button type="submit" variant="primary" size="sm" loading={creatingCat}>
-                    ক্যাটাগরি সংরক্ষণ
+                    {lang === 'bn' ? 'ক্যাটাগরি সংরক্ষণ' : 'Save Category'}
                   </Button>
                 </div>
               </form>
 
-              {/* Existing Categories Table */}
-              <div className="rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
-                <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 font-bold text-sm">
-                  বিদ্যমান ক্যাটাগরি তালিকা ({categories.length})
+              {/* Categories Table */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
+                <div className="px-5 py-3.5 border-b border-[var(--line)] font-bold text-sm font-serif">
+                  {lang === 'bn' ? `বিদ্যমান ক্যাটাগরি তালিকা (${categories.length})` : `Category Taxonomy (${categories.length})`}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-neutral-50 dark:bg-neutral-800/50 text-neutral-600 dark:text-neutral-400">
+                    <thead className="bg-[var(--bg)] text-[var(--muted)]">
                       <tr>
-                        <th className="p-3">নাম</th>
-                        <th className="p-3">স্লাগ</th>
-                        <th className="p-3">প্রকার</th>
-                        <th className="p-3">স্ট্যাটাস</th>
-                        <th className="p-3 text-right">পদক্ষেপ</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'নাম' : 'Name'}</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'স্লাগ' : 'Slug'}</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'প্রকার' : 'Kind'}</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'স্ট্যাটাস' : 'Status'}</th>
+                        <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                    <tbody className="divide-y divide-[var(--line)]">
                       {categories.map((cat) => (
-                        <tr key={cat.id || cat.slug} className="hover:bg-neutral-50 dark:hover:bg-neutral-850">
-                          <td className="p-3 font-semibold text-neutral-900 dark:text-neutral-100">
+                        <tr key={cat.id || cat.slug} className="hover:bg-[var(--bg)] transition-colors">
+                          <td className="p-3.5 font-semibold text-[var(--ink)]">
                             {cat.parent_id ? `↳ ${cat.name}` : cat.name}
                           </td>
-                          <td className="p-3 font-mono text-xs text-neutral-500">{cat.slug}</td>
-                          <td className="p-3 text-neutral-600 dark:text-neutral-400">{cat.kind || 'general'}</td>
-                          <td className="p-3">
+                          <td className="p-3.5 font-mono text-xs text-[var(--muted)]">{cat.slug}</td>
+                          <td className="p-3.5 text-[var(--muted)]">{cat.kind || 'general'}</td>
+                          <td className="p-3.5">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
                                 cat.is_active
-                                  ? 'bg-[var(--ok-bg)] text-[var(--ok)]'
-                                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-[var(--bg)] text-[var(--muted)]'
                               }`}
                             >
-                              {cat.is_active ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                              {cat.is_active ? (lang === 'bn' ? 'সক্রিয়' : 'Active') : (lang === 'bn' ? 'নিষ্ক্রিয়' : 'Inactive')}
                             </span>
                           </td>
-                          <td className="p-3 text-right">
+                          <td className="p-3.5 text-right">
                             <Button
                               size="sm"
                               variant="ghost"
                               onClick={() => handleToggleCategoryActive(cat)}
                             >
-                              {cat.is_active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
+                              {cat.is_active
+                                ? (lang === 'bn' ? 'নিষ্ক্রিয় করুন' : 'Deactivate')
+                                : (lang === 'bn' ? 'সক্রিয় করুন' : 'Activate')}
                             </Button>
                           </td>
                         </tr>
@@ -659,55 +671,59 @@ export const AdminScreen: React.FC = () => {
 
           {/* TAB 4: Users Management */}
           {activeTab === 'users' && (
-            <div className="rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs">
-              <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 font-bold text-sm">
-                নিবন্ধিত ব্যবহারকারী ({usersList.length})
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 border-b border-[var(--line)] font-bold text-sm font-serif">
+                {lang === 'bn' ? `নিবন্ধিত পাঠকবৃন্দ (${usersList.length})` : `Registered Readers (${usersList.length})`}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-neutral-50 dark:bg-neutral-800/50 text-neutral-600 dark:text-neutral-400">
+                  <thead className="bg-[var(--bg)] text-[var(--muted)]">
                     <tr>
-                      <th className="p-3">ব্যবহারকারী</th>
-                      <th className="p-3">রোল</th>
-                      <th className="p-3">স্ট্যাটাস</th>
-                      <th className="p-3 text-right">পদক্ষেপ</th>
+                      <th className="p-3.5">{lang === 'bn' ? 'ব্যবহারকারী' : 'Reader'}</th>
+                      <th className="p-3.5">{lang === 'bn' ? 'রোল' : 'Role'}</th>
+                      <th className="p-3.5">{lang === 'bn' ? 'স্ট্যাটাস' : 'Status'}</th>
+                      <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                  <tbody className="divide-y divide-[var(--line)]">
                     {usersList.map((u) => (
-                      <tr key={u.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-850">
-                        <td className="p-3">
-                          <span className="font-semibold block text-neutral-900 dark:text-neutral-100">
+                      <tr key={u.id} className="hover:bg-[var(--bg)] transition-colors">
+                        <td className="p-3.5">
+                          <span className="font-semibold block text-[var(--ink)]">
                             {u.display_name}
                           </span>
-                          <span className="text-xs text-neutral-400 font-mono">
+                          <span className="text-xs text-[var(--muted)] font-mono">
                             @{u.username}
                           </span>
                         </td>
-                        <td className="p-3">
+                        <td className="p-3.5">
                           <span className="font-semibold uppercase text-xs">
-                            {u.role === 'admin' ? 'অ্যাডমিন' : u.role === 'moderator' ? 'মডারেটর' : 'সাধারণ পাঠক'}
+                            {u.role === 'admin'
+                              ? (t.profile?.adminBadge || 'Admin')
+                              : u.role === 'moderator'
+                              ? (t.profile?.moderatorBadge || 'Curator')
+                              : (t.profile?.userBadge || 'Reader')}
                           </span>
                         </td>
-                        <td className="p-3">
+                        <td className="p-3.5">
                           {u.banned ? (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-700">
-                              ব্যানড
+                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                              {lang === 'bn' ? 'ব্যানড' : 'Banned'}
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-green-100 text-green-700">
-                              স্বাভাবিক
+                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                              {lang === 'bn' ? 'স্বাভাবিক' : 'Active'}
                             </span>
                           )}
                         </td>
-                        <td className="p-3 text-right">
+                        <td className="p-3.5 text-right">
                           {u.id !== user?.id && (
                             <Button
                               size="sm"
                               variant={u.banned ? 'secondary' : 'danger'}
                               onClick={() => handleToggleUserBan(u)}
                             >
-                              {u.banned ? 'আনব্যান' : 'ব্যান করুন'}
+                              {u.banned ? (lang === 'bn' ? 'আনব্যান' : 'Unban') : (lang === 'bn' ? 'ব্যান করুন' : 'Ban')}
                             </Button>
                           )}
                         </td>
@@ -722,43 +738,42 @@ export const AdminScreen: React.FC = () => {
           {/* TAB 5: Settings & Stats */}
           {activeTab === 'settings' && (
             <div className="flex flex-col gap-6">
-              {/* Statistics Grid */}
               {stats && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">মোট বই</span>
-                    <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100 tabular-nums">
-                      {formatNumber(stats.total_books, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{t.admin?.totalBooks || 'Total Books'}</span>
+                    <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
+                      {formatNumber(stats.total_books)}
                     </span>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">অনুমোদিত</span>
-                    <span className="text-xl font-bold text-[var(--ok)] tabular-nums">
-                      {formatNumber(stats.approved_books, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{t.admin?.approvedBooks || 'Approved'}</span>
+                    <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                      {formatNumber(stats.approved_books)}
                     </span>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">অপেক্ষমাণ</span>
-                    <span className="text-xl font-bold text-amber-600 tabular-nums">
-                      {formatNumber(stats.pending_books, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{t.admin?.pendingBooks || 'Queued'}</span>
+                    <span className="text-xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
+                      {formatNumber(stats.pending_books)}
                     </span>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">ব্যবহারকারী</span>
-                    <span className="text-xl font-bold tabular-nums">
-                      {formatNumber(stats.total_users, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{t.admin?.totalUsers || 'Registered Readers'}</span>
+                    <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
+                      {formatNumber(stats.total_users)}
                     </span>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">মোট ভিউ</span>
-                    <span className="text-xl font-bold tabular-nums">
-                      {formatNumber(stats.total_views, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{lang === 'bn' ? 'মোট ভিউ' : 'Total Views'}</span>
+                    <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
+                      {formatNumber(stats.total_views)}
                     </span>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    <span className="text-xs text-neutral-500 block">মোট ডাউনলোড</span>
-                    <span className="text-xl font-bold tabular-nums">
-                      {formatNumber(stats.total_downloads, bengaliDigits)}
+                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--muted)] block">{t.admin?.totalDownloads || 'Total Downloads'}</span>
+                    <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
+                      {formatNumber(stats.total_downloads)}
                     </span>
                   </div>
                 </div>
@@ -766,64 +781,80 @@ export const AdminScreen: React.FC = () => {
 
               {/* Site Settings Switches */}
               {settings && (
-                <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xs flex flex-col gap-4">
-                  <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-                    সাইট কনফিগারেশন সেটিংস
+                <div className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col gap-4">
+                  <h3 className="text-base font-bold text-[var(--ink)] font-serif">
+                    {lang === 'bn' ? 'সাইট কনফিগারেশন সেটিংস' : 'System & Feature Gates'}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex items-center justify-between p-3 rounded-xl border border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
                       <div>
-                        <span className="text-sm font-semibold block">নিবন্ধন উন্মুক্ত</span>
-                        <span className="text-xs text-neutral-500">নতুন পাঠক একাউন্ট খুলতে পারবে</span>
+                        <span className="text-sm font-semibold block text-[var(--ink)]">
+                          {lang === 'bn' ? 'নিবন্ধন উন্মুক্ত' : 'Public Registration'}
+                        </span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'নতুন পাঠক একাউন্ট খুলতে পারবে' : 'Allow new reader signups'}
+                        </span>
                       </div>
                       <Button
                         size="sm"
                         variant={settings.registration_open ? 'primary' : 'secondary'}
                         onClick={() => handleToggleSetting('registration_open')}
                       >
-                        {settings.registration_open ? 'চালু' : 'বন্ধ'}
+                        {settings.registration_open ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl border border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
                       <div>
-                        <span className="text-sm font-semibold block">বই আপলোড সক্রিয়</span>
-                        <span className="text-xs text-neutral-500">পাঠকদের বই আপলোড করার অনুমতি</span>
+                        <span className="text-sm font-semibold block text-[var(--ink)]">
+                          {lang === 'bn' ? 'বই আপলোড সক্রিয়' : 'Community Uploads'}
+                        </span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'পাঠকদের বই আপলোড করার অনুমতি' : 'Allow readers to contribute PDFs'}
+                        </span>
                       </div>
                       <Button
                         size="sm"
                         variant={settings.uploads_enabled ? 'primary' : 'secondary'}
                         onClick={() => handleToggleSetting('uploads_enabled')}
                       >
-                        {settings.uploads_enabled ? 'চালু' : 'বন্ধ'}
+                        {settings.uploads_enabled ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl border border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
                       <div>
-                        <span className="text-sm font-semibold block">রিভিউ ও রেটিং সক্রিয়</span>
-                        <span className="text-xs text-neutral-500">পাঠকদের রিভিউ লেখার সুবিধা</span>
+                        <span className="text-sm font-semibold block text-[var(--ink)]">
+                          {lang === 'bn' ? 'রিভিউ ও রেটিং সক্রিয়' : 'Reviews & Ratings'}
+                        </span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'পাঠকদের রিভিউ লেখার সুবিধা' : 'Allow readers to submit ratings'}
+                        </span>
                       </div>
                       <Button
                         size="sm"
                         variant={settings.reviews_enabled ? 'primary' : 'secondary'}
                         onClick={() => handleToggleSetting('reviews_enabled')}
                       >
-                        {settings.reviews_enabled ? 'চালু' : 'বন্ধ'}
+                        {settings.reviews_enabled ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl border border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
                       <div>
-                        <span className="text-sm font-semibold block">মেইনটেন্যান্স মোড</span>
-                        <span className="text-xs text-neutral-500">সাইট সাময়িক রক্ষণাবেক্ষণে নেওয়া</span>
+                        <span className="text-sm font-semibold block text-[var(--ink)]">
+                          {lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode'}
+                        </span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'সাইট সাময়িক রক্ষণাবেক্ষণে নেওয়া' : 'Take catalog offline for maintenance'}
+                        </span>
                       </div>
                       <Button
                         size="sm"
                         variant={settings.maintenance_mode ? 'danger' : 'secondary'}
                         onClick={() => handleToggleSetting('maintenance_mode')}
                       >
-                        {settings.maintenance_mode ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                        {settings.maintenance_mode ? (lang === 'bn' ? 'সক্রিয়' : 'Active') : (lang === 'bn' ? 'নিষ্ক্রিয়' : 'Off')}
                       </Button>
                     </div>
                   </div>
@@ -837,27 +868,27 @@ export const AdminScreen: React.FC = () => {
             <div className="flex flex-col gap-4">
               {reports.length === 0 ? (
                 <EmptyState
-                  title="কোনো অনিষ্পন্ন রিপোর্ট নেই"
-                  description="পাঠকদের পক্ষ থেকে কোনো সক্রিয় অভিযোগ বা সমস্যা নথিভুক্ত হয়নি।"
+                  title={t.admin?.noReports || 'No open reports'}
+                  description={lang === 'bn' ? 'পাঠকদের পক্ষ থেকে কোনো সক্রিয় অভিযোগ বা সমস্যা নথিভুক্ত হয়নি।' : 'All user flags have been resolved.'}
                 />
               ) : (
                 <div className="flex flex-col gap-3">
                   {reports.map((rep) => (
                     <div
                       key={rep.id}
-                      className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
                             {rep.reason}
                           </span>
-                          <span className="text-xs text-neutral-500">
-                            টার্গেট: {rep.target_type} ({rep.target_id})
+                          <span className="text-xs text-[var(--muted)]">
+                            Target: {rep.target_type} ({rep.target_id})
                           </span>
                         </div>
-                        <p className="text-sm text-neutral-800 dark:text-neutral-200 mt-1">
-                          {rep.details || 'কোনো বিবরণ নেই।'}
+                        <p className="text-sm text-[var(--ink)] mt-1">
+                          {rep.details || (lang === 'bn' ? 'কোনো বিবরণ নেই।' : 'No additional details provided.')}
                         </p>
                       </div>
 
@@ -867,10 +898,10 @@ export const AdminScreen: React.FC = () => {
                           variant="secondary"
                           onClick={() => {
                             setReports((prev) => prev.filter((r) => r.id !== rep.id));
-                            showToast('রিপোর্ট নিষ্পন্ন হিসেবে চিহ্নিত হয়েছে।');
+                            showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
                           }}
                         >
-                          মীমাংসা করুন
+                          {t.admin?.resolve || 'Resolve'}
                         </Button>
                       </div>
                     </div>
@@ -886,28 +917,28 @@ export const AdminScreen: React.FC = () => {
       <Modal
         isOpen={Boolean(rejectingBook)}
         onClose={() => setRejectingBook(null)}
-        title="বই প্রত্যাখ্যান করুন"
+        title={t.admin?.reject || 'Decline Submission'}
       >
         <form onSubmit={handleConfirmReject} className="flex flex-col gap-4">
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            বই: <strong>{rejectingBook?.title}</strong>
+          <p className="text-sm text-[var(--ink)]">
+            {lang === 'bn' ? 'বই:' : 'Volume:'} <strong>{rejectingBook?.title}</strong>
           </p>
           <Textarea
-            label="প্রত্যাখ্যানের সুনির্দিষ্ট কারণ"
-            placeholder="যেমন: অস্পষ্ট স্ক্যান, কপিরাইট বা পৃষ্ঠা অসম্পূর্ণ..."
+            label={t.admin?.rejectReasonPrompt || 'Reason for rejection'}
+            placeholder={t.admin?.rejectReasonPlaceholder || 'e.g. Incomplete pages, copyright claim...'}
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
             required
             rows={3}
           />
-          <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => setRejectingBook(null)}
             >
-              বাতিল
+              {t.states?.cancel || 'Cancel'}
             </Button>
             <Button
               type="submit"
@@ -915,7 +946,7 @@ export const AdminScreen: React.FC = () => {
               size="sm"
               loading={actionInProgress}
             >
-              প্রত্যাখ্যান নিশ্চিত করুন
+              {t.admin?.confirmReject || 'Confirm Rejection'}
             </Button>
           </div>
         </form>
@@ -925,21 +956,21 @@ export const AdminScreen: React.FC = () => {
       <Modal
         isOpen={Boolean(fulfillingReq)}
         onClose={() => setFulfillingReq(null)}
-        title="চাহিদার সাথে বই লিঙ্ক করুন"
+        title={lang === 'bn' ? 'চাহিদার সাথে বই লিঙ্ক করুন' : 'Fulfill Request from Catalog'}
       >
         <form onSubmit={handleConfirmFulfill} className="flex flex-col gap-4">
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            অনুরোধ: <strong>{fulfillingReq?.title}</strong> ({fulfillingReq?.author})
+          <p className="text-sm text-[var(--ink)]">
+            {lang === 'bn' ? 'অনুরোধ:' : 'Request:'} <strong>{fulfillingReq?.title}</strong> ({fulfillingReq?.author})
           </p>
           <Input
-            label="লাইব্রেরির বই খুঁজুন"
-            placeholder="বইয়ের নাম লিখে সার্চ করুন..."
+            label={lang === 'bn' ? 'লাইব্রেরির বই খুঁজুন' : 'Search Approved Books'}
+            placeholder={lang === 'bn' ? 'বইয়ের নাম লিখে সার্চ করুন...' : 'Type book title...'}
             value={bookSearchQuery}
             onChange={(e) => setBookSearchQuery(e.target.value)}
           />
 
           {searchedBooks.length > 0 && (
-            <div className="max-h-48 overflow-y-auto flex flex-col gap-1 border border-neutral-200 dark:border-neutral-800 rounded-lg p-2">
+            <div className="max-h-48 overflow-y-auto flex flex-col gap-1 border border-[var(--line)] rounded-lg p-2 bg-[var(--bg)]">
               {searchedBooks.map((b) => (
                 <button
                   type="button"
@@ -947,8 +978,8 @@ export const AdminScreen: React.FC = () => {
                   onClick={() => setSelectedBookForFulfill(b.id)}
                   className={`text-left p-2 rounded text-xs transition-colors ${
                     selectedBookForFulfill === b.id
-                      ? 'bg-[var(--brand-50)] dark:bg-[var(--brand-950)] text-[var(--brand)] font-bold'
-                      : 'hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-bold'
+                      : 'hover:bg-[var(--surface)] text-[var(--ink)]'
                   }`}
                 >
                   {b.title} — {b.author}
@@ -957,14 +988,14 @@ export const AdminScreen: React.FC = () => {
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => setFulfillingReq(null)}
             >
-              বাতিল
+              {t.states?.cancel || 'Cancel'}
             </Button>
             <Button
               type="submit"
@@ -973,7 +1004,7 @@ export const AdminScreen: React.FC = () => {
               disabled={!selectedBookForFulfill}
               loading={actionInProgress}
             >
-              লিঙ্ক নিশ্চিত করুন
+              {lang === 'bn' ? 'লিঙ্ক নিশ্চিত করুন' : 'Confirm Fulfillment'}
             </Button>
           </div>
         </form>
@@ -983,28 +1014,28 @@ export const AdminScreen: React.FC = () => {
       <Modal
         isOpen={Boolean(rejectingReq)}
         onClose={() => setRejectingReq(null)}
-        title="বইয়ের অনুরোধ বাতিল করুন"
+        title={lang === 'bn' ? 'বইয়ের অনুরোধ বাতিল করুন' : 'Decline Book Request'}
       >
         <form onSubmit={handleConfirmRejectRequest} className="flex flex-col gap-4">
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            অনুরোধ: <strong>{rejectingReq?.title}</strong>
+          <p className="text-sm text-[var(--ink)]">
+            {lang === 'bn' ? 'অনুরোধ:' : 'Request:'} <strong>{rejectingReq?.title}</strong>
           </p>
           <Textarea
-            label="বাতিলের কারণ"
-            placeholder="যেমন: বাজারজাতকরণ বা অপ্রাপ্য..."
+            label={lang === 'bn' ? 'বাতিলের কারণ' : 'Reason for rejection'}
+            placeholder={lang === 'bn' ? 'যেমন: অপ্রাপ্য বা বাণিজ্যিক সংস্করণ...' : 'e.g. Out of print, unauthorized commercial edition...'}
             value={reqRejectReason}
             onChange={(e) => setReqRejectReason(e.target.value)}
             required
             rows={3}
           />
-          <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => setRejectingReq(null)}
             >
-              বাতিল
+              {t.states?.cancel || 'Cancel'}
             </Button>
             <Button
               type="submit"
@@ -1012,7 +1043,7 @@ export const AdminScreen: React.FC = () => {
               size="sm"
               loading={actionInProgress}
             >
-              বাতিল নিশ্চিত করুন
+              {lang === 'bn' ? 'বাতিল নিশ্চিত করুন' : 'Confirm Rejection'}
             </Button>
           </div>
         </form>

@@ -29,6 +29,7 @@ interface EmptyStateProps {
   title?: string;
   description: string;
   actionText?: string;
+  actionLabel?: string;
   onAction?: () => void;
   icon?: React.ReactNode;
 }
@@ -37,9 +38,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   title = bn.states.emptyTitle,
   description,
   actionText,
+  actionLabel,
   onAction,
   icon,
-}) => (
+}) => {
+  const btnLabel = actionLabel || actionText;
+  return (
   <div className="flex flex-col items-center justify-center text-center p-8 rounded-2xl bg-neutral-50 dark:bg-neutral-900/50 border border-dashed border-neutral-300 dark:border-neutral-800 my-6">
     {icon ? (
       <div className="text-neutral-400 mb-3">{icon}</div>
@@ -67,15 +71,16 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1 max-w-sm">
       {description}
     </p>
-    {actionText && onAction && (
+    {btnLabel && onAction && (
       <div className="mt-4">
         <Button variant="secondary" size="sm" onClick={onAction}>
-          {actionText}
+          {btnLabel}
         </Button>
       </div>
     )}
   </div>
-);
+  );
+};
 
 /**
  * Error state with friendly Bengali message and retry button

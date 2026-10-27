@@ -4,8 +4,7 @@ import { searchBooks, getCategories, getTags } from '../../api/supabase';
 import { BookCard } from '../ui/BookCard';
 import { BookListSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Button } from '../ui/Button';
-import { useTheme } from '../../context/ThemeContext';
-import { bn, formatNumber } from '../../i18n/bn';
+import { useI18n } from '../../context/I18nContext';
 
 interface BrowseScreenProps {
   initialCategory?: string;
@@ -16,7 +15,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   initialCategory = '',
   onSelectBook,
 }) => {
-  const { bengaliDigits } = useTheme();
+  const { t, formatNumber, lang } = useI18n();
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -34,7 +33,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 20;
 
-  // 300ms search debounce per performance budget
+  // 300ms search debounce
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
@@ -52,7 +51,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     getTags().then(setTags).catch(console.warn);
   }, []);
 
-  // Update selectedCategory if prop changes
   useEffect(() => {
     if (initialCategory) {
       setSelectedCategory(initialCategory);
@@ -86,7 +84,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         }
       } catch (err: any) {
         if (active) {
-          setError(err?.message || 'বই অনুসন্ধান করতে সমস্যা হয়েছে।');
+          setError(err?.message || (lang === 'bn' ? 'বই অনুসন্ধান করতে সমস্যা হয়েছে।' : 'Could not complete catalog search.'));
         }
       } finally {
         if (active) setLoading(false);
@@ -97,7 +95,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, offset]);
+  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, offset, lang]);
 
   useEffect(() => {
     const handleBooksChanged = () => {
@@ -117,28 +115,28 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-20 sm:pb-12 flex flex-col gap-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Search Bar & Primary Filters */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {/* Search Input */}
         <div className="relative w-full">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={bn.browse.searchPlaceholder}
-            className="w-full min-h-[48px] pl-11 pr-4 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[var(--brand-600)] focus:border-transparent text-base transition-colors"
+            placeholder={t.browse.searchPlaceholder}
+            className="w-full min-h-[50px] pl-11 pr-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-base transition-colors shadow-2xs"
           />
-          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none">
+          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
           {query && (
             <button
               onClick={() => setQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 p-1 min-h-[36px] min-w-[36px] flex items-center justify-center"
-              aria-label="অনুসন্ধান মুছুন"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded-lg flex items-center justify-center transition-colors"
+              aria-label="Clear search"
             >
               ✕
             </button>
@@ -146,19 +144,19 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         </div>
 
         {/* Categories Horizontal Scroller */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1 scrollbar-none select-none">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar">
           <button
             onClick={() => {
               setSelectedCategory('');
               setOffset(0);
             }}
-            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap touch-press ${
               selectedCategory === ''
-                ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 shadow-xs'
-                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs'
+                : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)]/50 hover:text-[var(--ink)]'
             }`}
           >
-            {bn.browse.allCategories}
+            {t.browse.allCategories}
           </button>
           {categories.map((cat) => {
             const isActive = selectedCategory === cat.name;
@@ -169,10 +167,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSelectedCategory(cat.name);
                   setOffset(0);
                 }}
-                className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
+                className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium transition-all shrink-0 whitespace-nowrap touch-press ${
                   isActive
-                    ? 'bg-[var(--brand-600)] text-white shadow-xs'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold shadow-xs'
+                    : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)]/50 hover:text-[var(--ink)]'
                 }`}
               >
                 {cat.name}
@@ -181,37 +179,39 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           })}
         </div>
 
-        {/* Tag Chips Strip (subject/topic facets) */}
+        {/* Tag Filters Strip */}
         {tags.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none select-none text-xs">
-            <span className="text-neutral-400 font-medium shrink-0 mr-1">ট্যাগ:</span>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar text-xs">
+            <span className="text-[var(--text-muted)] font-mono font-medium shrink-0 uppercase text-[11px]">
+              {lang === 'bn' ? 'টপিক:' : 'Topics:'}
+            </span>
             {selectedTag && (
               <button
                 onClick={() => {
                   setSelectedTag('');
                   setOffset(0);
                 }}
-                className="px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300 font-medium shrink-0 flex items-center gap-1 min-h-[36px]"
+                className="px-3 py-1 rounded-lg bg-[var(--danger-bg)] text-[var(--danger)] font-semibold shrink-0 flex items-center gap-1.5 min-h-[36px]"
               >
-                <span>✕ সব ট্যাগ</span>
+                <span>✕ {lang === 'bn' ? 'সব ট্যাগ' : 'Clear Topic'}</span>
               </button>
             )}
-            {tags.map((t) => {
-              const isSelected = selectedTag === t.slug;
+            {tags.map((tg) => {
+              const isSelected = selectedTag === tg.slug;
               return (
                 <button
-                  key={t.id || t.slug}
+                  key={tg.id || tg.slug}
                   onClick={() => {
-                    setSelectedTag(isSelected ? '' : t.slug);
+                    setSelectedTag(isSelected ? '' : tg.slug);
                     setOffset(0);
                   }}
-                  className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-medium transition-colors shrink-0 whitespace-nowrap ${
+                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs transition-colors shrink-0 whitespace-nowrap ${
                     isSelected
-                      ? 'bg-[var(--brand)] text-white shadow-2xs font-semibold'
-                      : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:border-[var(--brand)]'
+                      ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold shadow-xs'
+                      : 'bg-[var(--surface-subtle)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  #{t.name}
+                  #{tg.name}
                 </button>
               );
             })}
@@ -219,14 +219,16 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         )}
 
         {/* Sort & Result Count Bar */}
-        <div className="flex items-center justify-between gap-4 pt-1 border-t border-neutral-200/60 dark:border-neutral-800/60">
-          <span className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 tabular-nums">
-            {loading && offset === 0 ? 'অনুসন্ধান চলছে...' : bn.browse.resultsCount(formatNumber(books.length, bengaliDigits))}
+        <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--line)]">
+          <span className="text-xs text-[var(--muted)] font-mono">
+            {loading && offset === 0
+              ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
+              : t.browse.resultsCount(formatNumber(books.length))}
           </span>
 
           <div className="flex items-center gap-2">
-            <label htmlFor="sort-select" className="text-xs text-neutral-500 whitespace-nowrap hidden sm:inline">
-              {bn.browse.sort}:
+            <label htmlFor="sort-select" className="text-xs text-[var(--muted)] whitespace-nowrap hidden sm:inline">
+              {t.browse.sort}:
             </label>
             <select
               id="sort-select"
@@ -235,48 +237,54 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 setSortBy(e.target.value as any);
                 setOffset(0);
               }}
-              className="min-h-[40px] px-2.5 py-1 text-xs sm:text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 focus:outline-none focus:ring-1 focus:ring-[var(--brand-600)]"
+              className="min-h-[38px] px-3 py-1 text-xs rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)] font-medium"
             >
-              <option value="newest">{bn.browse.sortNewest}</option>
-              <option value="relevance">{bn.browse.sortRelevance}</option>
-              <option value="popular">{bn.browse.sortPopular}</option>
-              <option value="downloads">{bn.browse.sortDownloads}</option>
-              <option value="rating">{bn.browse.sortRating}</option>
+              <option value="newest">{t.browse.sortNewest}</option>
+              <option value="popular">{t.browse.sortPopular}</option>
+              <option value="downloads">{t.browse.sortDownloads}</option>
+              <option value="rating">{t.browse.sortRating}</option>
+              {query && <option value="relevance">{t.browse.sortRelevance}</option>}
             </select>
           </div>
         </div>
       </div>
 
-      {/* Main Content Area */}
-      {error ? (
+      {/* Main Catalog Book Grid */}
+      {loading && offset === 0 ? (
+        <BookListSkeleton count={12} />
+      ) : error ? (
         <ErrorState message={error} onRetry={() => setOffset(0)} />
-      ) : loading && offset === 0 ? (
-        <BookListSkeleton count={10} />
       ) : books.length === 0 ? (
         <EmptyState
-          title={bn.browse.noResults}
-          description={bn.browse.noResultsAction}
-          actionText={bn.browse.clearFilters}
+          title={t.browse.noResults}
+          description={t.browse.noResultsAction}
+          actionLabel={t.browse.clearFilters}
           onAction={handleClearFilters}
         />
       ) : (
         <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
             {books.map((book) => (
-              <BookCard key={book.id} book={book} onClick={onSelectBook} />
+              <BookCard
+                key={book.id}
+                book={book}
+                onClick={onSelectBook}
+              />
             ))}
           </div>
 
-          {/* Pagination / Load more */}
+          {/* Load More Pagination */}
           {hasMore && (
             <div className="flex justify-center pt-4">
               <Button
                 variant="secondary"
                 size="md"
-                loading={loading}
                 onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+                disabled={loading}
               >
-                {bn.browse.loadMore}
+                {loading
+                  ? (lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading more volumes...')
+                  : t.browse.loadMore}
               </Button>
             </div>
           )}

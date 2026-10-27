@@ -220,6 +220,31 @@ export const bn = {
     extraNoteOptional: 'অতিরিক্ত তথ্য বা সংস্করণ (ঐচ্ছিক)',
     submitRequest: 'অনুরোধ জমা দিন',
   },
+  auth: {
+    signInTitle: 'স্বাগতম',
+    signInSubtitle: 'আপনার সংরক্ষিত বই ও কার্যক্রমে প্রবেশ করতে লগইন করুন',
+    signUpTitle: 'নতুন পাঠক নিবন্ধন',
+    signUpSubtitle: 'বিনামূল্যে পাঠক অ্যাকাউন্ট তৈরি করুন',
+    email: 'ইমেইল ঠিকানা',
+    emailPlaceholder: 'reader@example.com',
+    password: 'পাসওয়ার্ড',
+    passwordPlaceholder: 'কমপক্ষে ৬ অক্ষর',
+    displayName: 'আপনার নাম',
+    displayNamePlaceholder: 'যেমন: মাহবুব রহমান',
+    username: 'ইউজারনেম',
+    usernamePlaceholder: 'যেমন: reader_01',
+    signInBtn: 'লগইন করুন',
+    signUpBtn: 'নিবন্ধন করুন',
+    noAccount: 'অ্যাকাউন্ট নেই?',
+    haveAccount: 'ইতোমধ্যে অ্যাকাউন্ট আছে?',
+    switchToSignUp: 'নতুন একাউন্ট খুলুন',
+    switchToSignIn: 'লগইন করুন',
+    passwordMinLength: 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।',
+    emailPasswordRequired: 'ইমেইল ও পাসওয়ার্ড প্রদান আবশ্যক।',
+    nameUsernameRequired: 'আপনার নাম ও ইউজারনেম আবশ্যক।',
+    signInSuccess: 'লগইন সফলভাবে সম্পন্ন হয়েছে।',
+    signUpSuccess: 'নিবন্ধন সফলভাবে সম্পন্ন হয়েছে! ই-বুকবিডিতে স্বাগতম।',
+  },
   states: {
     loading: 'লোড হচ্ছে...',
     retry: 'পুনরায় চেষ্টা করুন',
@@ -233,11 +258,12 @@ export const bn = {
   },
 };
 
+export { en } from './en';
+
 /**
- * Format numbers according to preference (Bengali digits vs ASCII digits)
- * Defaults to Bengali digits (bn-BD) as specified in §6.
+ * Format numbers according to preference (ASCII digits by default for English)
  */
-export function formatNumber(value: number | string, useBengaliDigits = true): string {
+export function formatNumber(value: number | string, useBengaliDigits = false): string {
   const num = typeof value === 'string' ? parseFloat(value) : value;
   if (isNaN(num)) return String(value);
 
@@ -250,21 +276,21 @@ export function formatNumber(value: number | string, useBengaliDigits = true): s
 /**
  * Format file size into readable MB / GB
  */
-export function formatFileSize(bytes: number, useBengaliDigits = true): string {
+export function formatFileSize(bytes: number, useBengaliDigits = false): string {
   if (bytes <= 0) return useBengaliDigits ? '০ বাইট' : '0 B';
   const mb = bytes / (1024 * 1024);
   if (mb < 1000) {
     const formatted = mb.toFixed(1);
-    return `${formatNumber(formatted, useBengaliDigits)} মেগাবাইট`;
+    return useBengaliDigits ? `${formatNumber(formatted, true)} মেগাবাইট` : `${formatNumber(formatted)} MB`;
   }
   const gb = (mb / 1024).toFixed(2);
-  return `${formatNumber(gb, useBengaliDigits)} গিগাবাইট`;
+  return useBengaliDigits ? `${formatNumber(gb, true)} গিগাবাইট` : `${formatNumber(gb)} GB`;
 }
 
 /**
- * Format date in Bengali locale
+ * Format date in locale (default en-US)
  */
-export function formatDate(dateString: string, useBengaliDigits = true): string {
+export function formatDate(dateString: string, useBengaliDigits = false): string {
   try {
     const date = new Date(dateString);
     return new Intl.DateTimeFormat(useBengaliDigits ? 'bn-BD' : 'en-US', {

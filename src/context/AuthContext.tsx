@@ -5,7 +5,7 @@
  * Provides real user profile, genuine JWT token for Worker, and role state.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
@@ -144,7 +144,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [loadProfile]);
 
   // Real Sign In with Supabase email & password
-  const signIn = async (email: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+  const signIn = useCallback(async (email: string, pass: string): Promise<{ success: boolean; error?: string }> => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
@@ -177,10 +177,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err.message || 'নেটওয়ার্ক সংযোগে ত্রুটি দেখা দিয়েছে।' };
     }
-  };
+  }, [loadProfile, closeAuthModal]);
 
   // Real Sign Up with Supabase
-  const signUp = async (
+  const signUp = useCallback(async (
     email: string,
     pass: string,
     displayName: string,
@@ -234,10 +234,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err.message || 'নিবন্ধন প্রক্রিয়া ব্যর্থ হয়েছে।' };
     }
-  };
+  }, [loadProfile, closeAuthModal]);
 
   // Sign Out
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       await supabase.auth.signOut();
     } catch (err) {
@@ -247,20 +247,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setToken(null);
     }
-  };
+  }, []);
 
   // Update preferences
-  const updatePreferences = async (prefs: Partial<UserPreferences>) => {
+  const updatePreferences = useCallback(async (prefs: Partial<UserPreferences>) => {
     if (!user) return;
     const newPrefs = { ...user.preferences, ...prefs };
     setUser(prev => prev ? { ...prev, preferences: newPrefs } : null);
     if (user.id) {
       await updateProfilePreferences(user.id, newPrefs);
     }
-  };
+  }, [user]);
 
   // Update profile details
-  const updateProfileDetails = async (details: { display_name?: string; bio?: string }) => {
+  const updateProfileDetails = useCallback(async (details: { display_name?: string; bio?: string }) => {
     if (!user) return { success: false, error: 'লগইন করা নেই।' };
 
     try {
@@ -284,43 +284,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err.message || 'প্রোফাইল আপডেট ব্যর্থ হয়েছে।' };
     }
-  };
+  }, [user]);
 
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     if (user?.id) {
       await loadProfile(user.id, user.email);
     }
-  };
+  }, [user, loadProfile]);
 
   const role: UserRole = user?.role || 'user';
   const isAdmin = role === 'admin';
   const isAdminOrMod = role === 'admin' || role === 'moderator';
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        supabaseUser,
-        token,
-        role,
-        isAdminOrMod,
-        isAdmin,
-        isLoading,
-        isAuthModalOpen,
-        authModalMode,
-        openAuthModal,
-        closeAuthModal,
-        signIn,
-        signUp,
-        signOut,
-        updatePreferences,
-        updateProfileDetails,
-        refreshProfile,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      user, supabaseUser, token, role, isAdminOrMod, isAdmin, isLoading,
+      isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal,
+      signIn, signUp, signOut, updatePreferences, updateProfileDetails, refreshProfile,
+    }),
+    [user, supabaseUser, token, role, isAdminOrMod, isAdmin, isLoading,
+     isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal,
+     signIn, signUp, signOut, updatePreferences, updateProfileDetails, refreshProfile]
   );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export function useAuth() {

@@ -6,6 +6,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
+import { cached } from './cache';
 import type {
   Book,
   Category,
@@ -202,51 +203,55 @@ export async function getFeaturedBooks(): Promise<Book[]> {
 /**
  * View: category_tree or category_counts or table: categories
  */
-export async function getCategories(): Promise<Category[]> {
-  try {
-    // 1. Try category_tree view
-    const { data: tree, error: treeErr } = await supabase
-      .from('category_tree')
-      .select('*')
-      .order('sort_order', { ascending: true });
+export function getCategories(): Promise<Category[]> {
+  return cached('categories', 10 * 60_000, async () => {
+    try {
+      // 1. Try category_tree view
+      const { data: tree, error: treeErr } = await supabase
+        .from('category_tree')
+        .select('*')
+        .order('sort_order', { ascending: true });
 
-    if (!treeErr && tree && tree.length > 0) {
-      return tree as Category[];
+      if (!treeErr && tree && tree.length > 0) {
+        return tree as Category[];
+      }
+
+      // 2. Try categories table
+      const { data: cats, error: catsErr } = await supabase
+        .from('categories')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+
+      if (!catsErr && cats) {
+        return cats as Category[];
+      }
+
+      return [];
+    } catch (err) {
+      console.warn('getCategories error:', err);
+      return [];
     }
-
-    // 2. Try categories table
-    const { data: cats, error: catsErr } = await supabase
-      .from('categories')
-      .select('*')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true });
-
-    if (!catsErr && cats) {
-      return cats as Category[];
-    }
-
-    return [];
-  } catch (err) {
-    console.warn('getCategories error:', err);
-    return [];
-  }
+  });
 }
 
 /**
  * Table: tags
  */
-export async function getTags(): Promise<Tag[]> {
-  try {
-    const { data, error } = await supabase
-      .from('tags')
-      .select('*')
-      .order('name', { ascending: true });
-    if (error) throw error;
-    return (data || []) as Tag[];
-  } catch (err) {
-    console.warn('getTags error:', err);
-    return [];
-  }
+export function getTags(): Promise<Tag[]> {
+  return cached('tags', 10 * 60_000, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('tags')
+        .select('*')
+        .order('name', { ascending: true });
+      if (error) throw error;
+      return (data || []) as Tag[];
+    } catch (err) {
+      console.warn('getTags error:', err);
+      return [];
+    }
+  });
 }
 
 /**
@@ -761,49 +766,53 @@ export async function getAdminStats(): Promise<AdminStats> {
 /**
  * Announcements & Settings
  */
-export async function getActiveAnnouncement(): Promise<Announcement | null> {
-  try {
-    const now = new Date().toISOString();
-    const { data, error } = await supabase
-      .from('announcements')
-      .select('*')
-      .lte('starts_at', now)
-      .or(`ends_at.is.null,ends_at.gte.${now}`)
-      .limit(1)
-      .maybeSingle();
+export function getActiveAnnouncement(): Promise<Announcement | null> {
+  return cached('announcement', 5 * 60_000, async () => {
+    try {
+      const now = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('announcements')
+        .select('*')
+        .lte('starts_at', now)
+        .or(`ends_at.is.null,ends_at.gte.${now}`)
+        .limit(1)
+        .maybeSingle();
 
-    if (error || !data) return null;
-    return data as Announcement;
-  } catch {
-    return null;
-  }
+      if (error || !data) return null;
+      return data as Announcement;
+    } catch {
+      return null;
+    }
+  });
 }
 
-export async function getSiteSettings(): Promise<SiteSettings> {
-  const defaultSettings: SiteSettings = {
-    site_name: 'e-bookBd',
-    maintenance_mode: false,
-    registration_open: true,
-    uploads_enabled: true,
-    reviews_enabled: true,
-    max_upload_mb: 600,
-    daily_jobs_per_user: 10,
-  };
+export function getSiteSettings(): Promise<SiteSettings> {
+  return cached('site_settings', 5 * 60_000, async () => {
+    const defaultSettings: SiteSettings = {
+      site_name: 'e-bookBd',
+      maintenance_mode: false,
+      registration_open: true,
+      uploads_enabled: true,
+      reviews_enabled: true,
+      max_upload_mb: 600,
+      daily_jobs_per_user: 10,
+    };
 
-  try {
-    const { data, error } = await supabase.from('site_settings').select('*');
-    if (error || !data) return defaultSettings;
+    try {
+      const { data, error } = await supabase.from('site_settings').select('*');
+      if (error || !data) return defaultSettings;
 
-    const mapped: any = { ...defaultSettings };
-    for (const item of data) {
-      if (item.key in mapped) {
-        mapped[item.key] = item.value;
+      const mapped: any = { ...defaultSettings };
+      for (const item of data) {
+        if (item.key in mapped) {
+          mapped[item.key] = item.value;
+        }
       }
+      return mapped as SiteSettings;
+    } catch {
+      return defaultSettings;
     }
-    return mapped as SiteSettings;
-  } catch {
-    return defaultSettings;
-  }
+  });
 }
 
 /**

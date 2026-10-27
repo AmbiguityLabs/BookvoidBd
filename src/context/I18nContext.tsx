@@ -3,7 +3,7 @@
  * Default language: English ('en') with seamless Bengali ('bn') toggle
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { en } from '../i18n/en';
 import { bn } from '../i18n/bn';
 
@@ -102,21 +102,11 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [lang, formatNumber]
   );
 
-  return (
-    <I18nContext.Provider
-      value={{
-        lang,
-        setLang,
-        toggleLang,
-        t,
-        formatNumber,
-        formatDate,
-        formatFileSize,
-      }}
-    >
-      {children}
-    </I18nContext.Provider>
+  const value = useMemo(
+    () => ({ lang, setLang, toggleLang, t, formatNumber, formatDate, formatFileSize }),
+    [lang, setLang, toggleLang, t, formatNumber, formatDate, formatFileSize]
   );
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 };
 
 export function useI18n() {

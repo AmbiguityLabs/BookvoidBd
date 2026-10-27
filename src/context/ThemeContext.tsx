@@ -3,7 +3,7 @@
  * Manages light/dark/system mode, Bengali digits setting, and brand color palette
  */
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import type { PaletteTheme } from '../types';
 
@@ -113,22 +113,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updatePreferences({ bengali_digits: !bengaliDigits });
   }, [bengaliDigits, updatePreferences]);
 
-  return (
-    <ThemeContext.Provider
-      value={{
-        themeMode,
-        setThemeMode,
-        isDark,
-        toggleTheme,
-        bengaliDigits,
-        toggleBengaliDigits,
-        palette,
-        setPalette,
-      }}
-    >
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo(
+    () => ({ themeMode, setThemeMode, isDark, toggleTheme, bengaliDigits, toggleBengaliDigits, palette, setPalette }),
+    [themeMode, setThemeMode, isDark, toggleTheme, bengaliDigits, toggleBengaliDigits, palette, setPalette]
   );
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };
 
 export function useTheme() {

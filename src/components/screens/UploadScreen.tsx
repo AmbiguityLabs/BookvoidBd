@@ -20,7 +20,8 @@ import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
-import { CoverEditorModal, type CroppedCoverResult } from '../ui/CoverEditorModal';
+import { ImageEditorModal } from '../ui/ImageEditorModal';
+import type { ImageEditorResult } from '../../utils/image';
 import { Image as ImageIcon, Crop, Trash2, Edit3, Sparkles } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
@@ -79,7 +80,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [categories, setCategories] = useState<Category[]>([]);
 
   // Cover Photo states
-  const [coverResult, setCoverResult] = useState<CroppedCoverResult | null>(null);
+  const [coverResult, setCoverResult] = useState<ImageEditorResult | null>(null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
 
@@ -214,7 +215,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
           const { error: storageErr } = await supabase.storage
             .from('avatars')
-            .upload(coverPath, coverResult.file, { upsert: true });
+            .upload(coverPath, coverResult.file, { upsert: true, cacheControl: '31536000', contentType: coverResult.file.type });
 
           if (!storageErr) {
             const { data: urlData } = supabase.storage
@@ -577,7 +578,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-[var(--bg)]/60 rounded-xl border border-[var(--line)]">
                 <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-[var(--line)] shadow-md bg-neutral-900 shrink-0 relative group">
                   <img
-                    src={coverResult.dataUrl}
+                    src={coverResult.previewUrl}
                     alt="Cropped Cover"
                     className="w-full h-full object-cover"
                   />
@@ -729,7 +730,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <Checkbox
                 label={lang === 'bn' ? 'প্রশাসক হিসেবে তাৎক্ষণিক অনুমোদন করুন' : 'Auto-approve immediately as staff/curator'}
                 checked={autoApproveAsAdmin}
-                onChange={(e) => setAutoApproveAsAdmin(e.target.checked)}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAutoApproveAsAdmin(e.target.checked)}
               />
             </div>
           )}
@@ -743,7 +744,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </span>
               }
               checked={rightsConfirmed}
-              onChange={(e) => setRightsConfirmed(e.target.checked)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRightsConfirmed(e.target.checked)}
               error={formErrors.rights}
             />
           </div>
@@ -959,15 +960,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       )}
 
       {/* Cover Photo Editor & Resizer Modal */}
-      <CoverEditorModal
+      <ImageEditorModal
         isOpen={isCoverEditorOpen}
+        mode="cover"
+        initialImageFile={coverFileForEditor ?? coverResult?.file ?? null}
         onClose={() => setIsCoverEditorOpen(false)}
-        initialImageFile={coverFileForEditor}
-        initialImageUrl={coverResult?.dataUrl}
-        bookTitle={title || undefined}
-        bookAuthor={author || undefined}
-        onApply={(result) => {
-          setCoverResult(result);
+        onApply={(r) => {
+          if (coverResult?.previewUrl) URL.revokeObjectURL(coverResult.previewUrl);
+          setCoverResult(r);
           setIsCoverEditorOpen(false);
         }}
       />

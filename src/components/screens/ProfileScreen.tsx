@@ -16,6 +16,7 @@ import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
+import { ImageEditorModal } from '../ui/ImageEditorModal';
 import type { Book, ContinueReadingItem } from '../../types';
 
 interface NotificationItem {
@@ -73,6 +74,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarSource, setAvatarSource] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -212,22 +214,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   // Avatar file selection
   const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking same file
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ২ MB হতে পারবে।' : 'Avatar image size must be under 2 MB.');
+    if (file.size > 15 * 1024 * 1024) { // was 2 MB — input only
+      setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
       return;
     }
-
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setEditError(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
       return;
     }
-
-    setAvatarFile(file);
     setEditError(null);
-    setAvatarPreviewUrl(URL.createObjectURL(file));
+    setAvatarSource(file); // opens editor
   };
 
   // Save profile updates
@@ -262,7 +261,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
         const { error: uploadErr } = await supabase.storage
           .from('avatars')
-          .upload(filePath, avatarFile, { upsert: true });
+          .upload(filePath, avatarFile, { upsert: true, cacheControl: '31536000', contentType: avatarFile.type });
 
         if (uploadErr) {
           throw new Error(lang === 'bn' ? `ছবি আপলোড ব্যর্থ: ${uploadErr.message}` : `Photo upload failed: ${uploadErr.message}`);
@@ -1023,6 +1022,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           </div>
         </form>
       </Modal>
+
+      <ImageEditorModal
+        isOpen={!!avatarSource}
+        mode="avatar"
+        initialImageFile={avatarSource}
+        onClose={() => setAvatarSource(null)}
+        onApply={(r) => {
+          if (avatarPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(avatarPreviewUrl);
+          setAvatarFile(r.file);
+          setAvatarPreviewUrl(r.previewUrl);
+          setAvatarSource(null);
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* 6. NOTIFICATIONS MODAL */}

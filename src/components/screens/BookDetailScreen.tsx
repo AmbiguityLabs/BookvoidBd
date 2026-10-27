@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Book, BookReview, ReportReason } from '../../types';
 import {
   getReviews,
@@ -24,9 +24,10 @@ import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { PublicProfileModal } from '../ui/PublicProfileModal';
 import { ShareModal } from '../ui/ShareModal';
-import { CoverEditorModal, type CroppedCoverResult } from '../ui/CoverEditorModal';
+import { ImageEditorModal } from '../ui/ImageEditorModal';
+import type { ImageEditorResult } from '../../utils/image';
 import { supabase } from '../../api/supabase';
-import { Crop, Camera, Sparkles } from 'lucide-react';
+import { Crop, Camera, Sparkles, Upload } from 'lucide-react';
 
 interface BookDetailScreenProps {
   book: Book;
@@ -73,16 +74,38 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     avatar_url: string | null;
   } | null>(null);
 
-  // Cover photo editor state
+  // Cover photo editor & upload state
   const [currentCoverUrl, setCurrentCoverUrl] = useState<string | null>(book.cover_url || null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState(false);
   const [isUpdatingCover, setIsUpdatingCover] = useState(false);
+  const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canEditCover = Boolean(
     user && (user.id === book.uploader_id || user.role === 'admin' || user.role === 'moderator')
   );
 
-  const handleCoverApplied = async (result: CroppedCoverResult) => {
+  const handleCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 15 * 1024 * 1024) {
+      setToastMessage(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setToastMessage(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
+
+    setCoverFileForEditor(file);
+    setIsCoverEditorOpen(true);
+  };
+
+  const handleCoverApplied = async (result: ImageEditorResult) => {
     if (!user) return;
     setIsUpdatingCover(true);
     setToastMessage(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা হচ্ছে...' : 'Saving cover photo...');
@@ -92,9 +115,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       const { error: uploadErr } = await supabase.storage
         .from('avatars')
-        .upload(coverPath, result.file, { upsert: true });
+        .upload(coverPath, result.file, { upsert: true, cacheControl: '31536000', contentType: result.file.type });
 
-      let publicUrl = result.dataUrl;
+      let publicUrl = result.previewUrl;
       if (!uploadErr) {
         const { data: urlData } = supabase.storage
           .from('avatars')
@@ -339,11 +362,24 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Cover Column with Realistic 3D Physical Book Frame */}
         <div className="md:col-span-4 lg:col-span-4 max-w-[280px] sm:max-w-[320px] mx-auto md:mx-0 w-full flex flex-col items-center">
+          {/* Hidden File Input for Direct Cover Upload */}
+          <input
+            ref={coverFileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={handleCoverFileChange}
+          />
+
           <div className="aspect-[2/3] w-full rounded-2xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)] relative group">
             {currentCoverUrl ? (
               <img
                 src={currentCoverUrl}
                 alt={book.title}
+                width={600}
+                height={900}
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
               />
@@ -352,48 +388,88 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 <span className="text-[10px] font-mono tracking-widest uppercase opacity-70 relative z-10">
                   {book.language === 'bn' ? 'বাংলা সংস্করণ' : book.language?.toUpperCase() || 'EDITION'}
                 </span>
-                <div className="text-6xl font-display italic font-bold text-center text-[#8CE0D6] drop-shadow-md relative z-10 my-auto">
-                  {book.title.charAt(0)}
-                </div>
+                {canEditCover ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      coverFileInputRef.current?.click();
+                    }}
+                    className="relative z-10 px-3.5 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-semibold flex items-center justify-center gap-2 border border-white/25 transition-all cursor-pointer shadow-md my-auto hover:scale-105 active:scale-95"
+                  >
+                    <Camera className="w-4 h-4 text-[#8CE0D6]" />
+                    <span>{lang === 'bn' ? 'কভার ফটো আপলোড করুন' : 'Upload Cover Photo'}</span>
+                  </button>
+                ) : (
+                  <div className="text-6xl font-display italic font-bold text-center text-[#8CE0D6] drop-shadow-md relative z-10 my-auto">
+                    {book.title.charAt(0)}
+                  </div>
+                )}
                 <div className="h-4 relative z-10" />
               </div>
             )}
 
             {canEditCover && (
-              <button
-                type="button"
-                onClick={() => setIsCoverEditorOpen(true)}
-                className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 text-white cursor-pointer backdrop-blur-2xs"
-                title={lang === 'bn' ? 'কভার ফটো এডিট ও ক্রপ করুন' : 'Edit & Crop Cover'}
-              >
-                <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shadow-md">
-                  <Crop className="w-5 h-5 text-white" />
-                </div>
-                <span className="text-xs font-bold px-3 py-1 bg-black/60 rounded-full">
-                  {lang === 'bn' ? 'কভার ক্রপ ও এডিট' : 'Edit & Crop Cover'}
-                </span>
-              </button>
+              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-white backdrop-blur-2xs">
+                <button
+                  type="button"
+                  onClick={() => coverFileInputRef.current?.click()}
+                  className="w-full max-w-[200px] py-2 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-transform active:scale-95 cursor-pointer"
+                  title={lang === 'bn' ? 'নতুন কভার আপলোড করুন' : 'Upload New Cover'}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'নতুন কভার আপলোড' : 'Upload New Cover'}</span>
+                </button>
+                {currentCoverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCoverFileForEditor(null);
+                      setIsCoverEditorOpen(true);
+                    }}
+                    className="w-full max-w-[200px] py-2 px-3 bg-white/20 hover:bg-white/30 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
+                    title={lang === 'bn' ? 'ক্রপ ও এডিট করুন' : 'Crop & Adjust'}
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>{lang === 'bn' ? 'ক্রপ ও এডিট' : 'Crop & Adjust'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
           {canEditCover && (
-            <button
-              type="button"
-              disabled={isUpdatingCover}
-              onClick={() => setIsCoverEditorOpen(true)}
-              className="mt-3 w-full py-2 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs hover:bg-[var(--brand)]/5 disabled:opacity-50"
-            >
-              <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
-              <span>
-                {currentCoverUrl
-                  ? lang === 'bn'
-                    ? 'কভার ফটো এডিট / রিসাইজ'
-                    : 'Edit / Resize Cover'
-                  : lang === 'bn'
-                  ? 'কভার ফটো যুক্ত করুন'
-                  : 'Add Cover Photo'}
-              </span>
-            </button>
+            <div className="mt-3 w-full flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isUpdatingCover}
+                onClick={() => coverFileInputRef.current?.click()}
+                className="flex-1 py-2 px-3 bg-[var(--brand)]/10 hover:bg-[var(--brand)]/15 border border-[var(--brand)]/30 text-[var(--brand)] text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>
+                  {currentCoverUrl
+                    ? lang === 'bn' ? 'কভার পরিবর্তন' : 'Change Cover'
+                    : lang === 'bn' ? 'কভার আপলোড' : 'Upload Cover'}
+                </span>
+              </button>
+
+              {currentCoverUrl && (
+                <button
+                  type="button"
+                  disabled={isUpdatingCover}
+                  onClick={() => {
+                    setCoverFileForEditor(null);
+                    setIsCoverEditorOpen(true);
+                  }}
+                  className="py-2 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs hover:bg-[var(--brand)]/5 disabled:opacity-50"
+                  title={lang === 'bn' ? 'ক্রপ ও রিসাইজ করুন' : 'Crop & Resize'}
+                >
+                  <Crop className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{lang === 'bn' ? 'ক্রপ' : 'Crop'}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -717,19 +793,22 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         book={book}
         isOpen={isShareOpen}
         onClose={() => setIsShareOpen(false)}
-        onToast={(msg) => {
+        onToast={(msg: string) => {
           setToastMessage(msg);
           setTimeout(() => setToastMessage(null), 3500);
         }}
       />
 
       {/* Cover Photo Editor & Resizer Modal */}
-      <CoverEditorModal
+      <ImageEditorModal
         isOpen={isCoverEditorOpen}
-        onClose={() => setIsCoverEditorOpen(false)}
-        initialImageUrl={currentCoverUrl || undefined}
-        bookTitle={book.title}
-        bookAuthor={book.author}
+        onClose={() => {
+          setIsCoverEditorOpen(false);
+          setCoverFileForEditor(null);
+        }}
+        initialImageFile={coverFileForEditor}
+        initialImageUrl={coverFileForEditor ? undefined : (currentCoverUrl || undefined)}
+        mode="cover"
         onApply={handleCoverApplied}
       />
     </div>

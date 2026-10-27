@@ -8,7 +8,7 @@ interface BookCardProps {
   priority?: boolean;
 }
 
-export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
+const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false }) => {
   const { formatNumber, lang } = useI18n();
 
   // Curated literary palettes for books without an uploaded cover
@@ -43,7 +43,11 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
           <img
             src={book.cover_url}
             alt={book.title}
-            loading="lazy"
+            width={400}
+            height={600}
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
             onError={(e) => {
@@ -136,3 +140,5 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
     </div>
   );
 };
+
+export const BookCard = React.memo(BookCardBase);

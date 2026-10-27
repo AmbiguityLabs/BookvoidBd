@@ -3,6 +3,8 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
+import net from 'net';
+import compression from 'compression';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -10,17 +12,32 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function isSafeTarget(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (net.isIP(h)) return false; // no raw IPs (blocks 127.*, 10.*, 169.254.* …)
+    return true;
+  } catch { return false; }
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
+  app.use(compression({
+    filter: (req, res) => !req.path.startsWith('/api/') && compression.filter(req, res), // never touch PDF/range streams
+  }));
+
   // Endpoint to proxy Hugging Face Git LFS upload chunks
   // Uses raw buffer to ensure exact Content-Length is sent without chunked encoding corruption
-  app.put('/api/proxy-upload', express.raw({ limit: '1024mb', type: () => true }), async (req, res) => {
+  app.put('/api/proxy-upload', express.raw({ limit: '128mb', type: () => true }), async (req, res) => {
     const targetUrl = (req.query.targetUrl as string) || (req.headers['x-target-url'] as string);
-    if (!targetUrl) {
-      return res.status(400).json({ error: 'Missing targetUrl parameter' });
+    if (!targetUrl || !isSafeTarget(targetUrl)) {
+      return res.status(400).json({ error: 'Invalid upload target' });
     }
 
     try {
@@ -99,6 +116,9 @@ async function startServer() {
     const workerBase = process.env.VITE_WORKER_URL || 'https://e-bookbdbackend.pasamaraooo49.workers.dev';
     const targetUrl = `${workerBase.replace(/\/$/, '')}/file/${bookId}${isDownload ? '?dl=1' : ''}`;
 
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
     try {
       const fetchHeaders: Record<string, string> = {};
       if (req.headers['range']) {
@@ -111,6 +131,7 @@ async function startServer() {
       const workerRes = await fetch(targetUrl, {
         method: 'GET',
         headers: fetchHeaders,
+        signal: ac.signal,
       });
 
       if (!workerRes.ok && workerRes.status !== 206) {
@@ -145,6 +166,7 @@ async function startServer() {
         res.end();
       }
     } catch (err: any) {
+      if (err.name === 'AbortError') return;
       console.error('Error streaming PDF file:', err);
       res.status(502).json({ error: 'পিডিএফ ফাইল লোড করতে সমস্যা হয়েছে।' });
     }
@@ -161,8 +183,19 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {
+      index: false,
+      setHeaders: (res, p) => {
+        res.setHeader(
+          'Cache-Control',
+          p.includes(`${path.sep}assets${path.sep}`)
+            ? 'public, max-age=31536000, immutable'   // hashed filenames
+            : 'public, max-age=3600'
+        );
+      },
+    }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');      // index.html must always revalidate
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }

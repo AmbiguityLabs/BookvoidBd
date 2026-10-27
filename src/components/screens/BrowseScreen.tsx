@@ -281,11 +281,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       ) : (
         <div className="flex flex-col gap-8">
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-            {books.map((book) => (
+            {books.map((book, index) => (
               <BookCard
                 key={book.id}
                 book={book}
                 onClick={onSelectBook}
+                priority={index < 4}
               />
             ))}
           </div>

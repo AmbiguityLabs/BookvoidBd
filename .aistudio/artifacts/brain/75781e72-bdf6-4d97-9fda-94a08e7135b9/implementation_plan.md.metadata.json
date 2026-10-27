@@ -1,0 +1,6 @@
+{
+  "summary":  "Architectural and implementation plan for a universal, ultra-lightweight image editor across e-bookBd. Removes verbose descriptions and heavy 3D shelf renderings in favor of a clean, battery-efficient canvas editor with context-aware aspect ratios (2:3 book covers and 1:1 profile avatars), transparent before/after comparison, and automated WebP compression.",
+  "updatedAt":  "2026-10-27T16:47:48.883073206Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

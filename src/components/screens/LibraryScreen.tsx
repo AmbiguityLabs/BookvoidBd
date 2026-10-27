@@ -274,7 +274,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                       >
                         <div className="w-14 h-20 rounded-xl bg-[var(--surface-subtle)] text-[var(--brand)] border border-[var(--line)] flex items-center justify-center font-bold font-serif text-xl shrink-0 overflow-hidden shadow-2xs">
                           {bk.cover_url ? (
-                            <img src={bk.cover_url} alt={bk.title} className="w-full h-full object-cover" />
+                            <img src={bk.cover_url} alt={bk.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                           ) : (
                             bk.title.charAt(0)
                           )}

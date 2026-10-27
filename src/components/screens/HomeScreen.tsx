@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Book, Category, BookRequest } from '../../types';
-import { supabase } from '../../api/supabase';
+import { supabase, getCategories } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
@@ -129,13 +129,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setClassError(null);
 
     try {
-      const { data, error } = await supabase
-        .from('category_tree')
-        .select('*')
-        .order('sort_order', { ascending: true });
-
-      if (error) throw error;
-      const allCategories = (data || []) as Category[];
+      const allCategories = await getCategories();
 
       const topLevel = allCategories.filter(
         (c) => c.parent_id === null || c.parent_id === undefined
@@ -212,11 +206,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
 
     window.addEventListener('ebookbd:books_changed', handleRefetch);
-    window.addEventListener('focus', handleRefetch);
 
     return () => {
       window.removeEventListener('ebookbd:books_changed', handleRefetch);
-      window.removeEventListener('focus', handleRefetch);
     };
   }, [fetchAllData]);
 
@@ -401,11 +393,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 items-start">
-                  {latestBooks.map((book) => (
+                  {latestBooks.map((book, index) => (
                     <BookCard
                       key={book.id}
                       book={book}
                       onClick={onSelectBook}
+                      priority={index < 4}
                     />
                   ))}
                 </div>

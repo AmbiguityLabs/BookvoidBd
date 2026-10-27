@@ -23,6 +23,7 @@ import {
   adminUpdateSiteSetting,
   searchBooks,
 } from '../../api/supabase';
+import { invalidate } from '../../api/cache';
 import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
@@ -295,6 +296,7 @@ export const AdminScreen: React.FC = () => {
     const newVal = !settings[key];
     try {
       await adminUpdateSiteSetting(key, newVal);
+      invalidate('site_settings');
       setSettings((prev) => (prev ? { ...prev, [key]: newVal } : null));
       showToast(lang === 'bn' ? `সেটিংস (${key}) আপডেট হয়েছে।` : `Setting (${key}) updated.`);
     } catch (err: any) {

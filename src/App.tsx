@@ -3,7 +3,7 @@
  * Bengali PDF E-Book Library
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -11,16 +11,20 @@ import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
-import { BrowseScreen } from './components/screens/BrowseScreen';
-import { BookDetailScreen } from './components/screens/BookDetailScreen';
-import { UploadScreen } from './components/screens/UploadScreen';
-import { LibraryScreen } from './components/screens/LibraryScreen';
-import { DemandScreen } from './components/screens/DemandScreen';
-import { ProfileScreen } from './components/screens/ProfileScreen';
-import { AdminScreen } from './components/screens/AdminScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
 import type { Book, Announcement } from './types';
+
+const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
+  lazy(() => f().then((m) => ({ default: m[k] })));
+
+const BrowseScreen     = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
+const BookDetailScreen = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
+const UploadScreen     = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
+const LibraryScreen    = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
+const DemandScreen     = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
+const ProfileScreen    = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
+const AdminScreen      = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
 function MainApp() {
   const { user } = useAuth();
@@ -50,6 +54,17 @@ function MainApp() {
         return 'e-bookBd - বাংলা ই-বুক লাইব্রেরি';
     }
   };
+
+  useEffect(() => {
+    const warm = () => {
+      import('./components/screens/BrowseScreen');
+      import('./components/screens/BookDetailScreen');
+    };
+    const id = 'requestIdleCallback' in window
+      ? (window as any).requestIdleCallback(warm, { timeout: 4000 })
+      : setTimeout(warm, 2500);
+    return () => ('cancelIdleCallback' in window ? (window as any).cancelIdleCallback(id) : clearTimeout(id));
+  }, []);
 
   // Monitor hash, browser history and network status
   useEffect(() => {
@@ -109,12 +124,12 @@ function MainApp() {
   }, []);
 
   // Handlers
-  const handleSelectBook = (book: Book) => {
+  const handleSelectBook = useCallback((book: Book) => {
     setSelectedBook(book);
     document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
     window.location.hash = `#/book/${book.id}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   const handleBackFromBook = () => {
     setSelectedBook(null);
@@ -167,50 +182,52 @@ function MainApp() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full" id="main-content">
-        {selectedBook ? (
-          <BookDetailScreen
-            book={selectedBook}
-            onBack={handleBackFromBook}
-            onSelectRelatedBook={handleSelectBook}
-          />
-        ) : (
-          <>
-            {currentTab === 'home' && (
-              <HomeScreen
-                onSelectBook={handleSelectBook}
-                onNavigateToCategory={handleNavigateToCategory}
-                onNavigateToBrowse={() => handleTabChange('browse')}
-              />
-            )}
-            {currentTab === 'browse' && (
-              <BrowseScreen
-                initialCategory={browseCategory}
-                onSelectBook={handleSelectBook}
-              />
-            )}
-            {currentTab === 'demand' && (
-              <DemandScreen
-                onSelectBook={handleSelectBook}
-              />
-            )}
-            {currentTab === 'upload' && (
-              <UploadScreen
-                onUploadSuccess={() => handleTabChange('library')}
-                onViewBook={handleSelectBook}
-              />
-            )}
-            {currentTab === 'library' && (
-              <LibraryScreen
-                onSelectBook={handleSelectBook}
-                onNavigateToBrowse={() => handleTabChange('browse')}
-              />
-            )}
-            {currentTab === 'profile' && (
-              <ProfileScreen onSelectBook={handleSelectBook} />
-            )}
-            {currentTab === 'admin' && <AdminScreen />}
-          </>
-        )}
+        <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
+          {selectedBook ? (
+            <BookDetailScreen
+              book={selectedBook}
+              onBack={handleBackFromBook}
+              onSelectRelatedBook={handleSelectBook}
+            />
+          ) : (
+            <>
+              {currentTab === 'home' && (
+                <HomeScreen
+                  onSelectBook={handleSelectBook}
+                  onNavigateToCategory={handleNavigateToCategory}
+                  onNavigateToBrowse={() => handleTabChange('browse')}
+                />
+              )}
+              {currentTab === 'browse' && (
+                <BrowseScreen
+                  initialCategory={browseCategory}
+                  onSelectBook={handleSelectBook}
+                />
+              )}
+              {currentTab === 'demand' && (
+                <DemandScreen
+                  onSelectBook={handleSelectBook}
+                />
+              )}
+              {currentTab === 'upload' && (
+                <UploadScreen
+                  onUploadSuccess={() => handleTabChange('library')}
+                  onViewBook={handleSelectBook}
+                />
+              )}
+              {currentTab === 'library' && (
+                <LibraryScreen
+                  onSelectBook={handleSelectBook}
+                  onNavigateToBrowse={() => handleTabChange('browse')}
+                />
+              )}
+              {currentTab === 'profile' && (
+                <ProfileScreen onSelectBook={handleSelectBook} />
+              )}
+              {currentTab === 'admin' && <AdminScreen />}
+            </>
+          )}
+        </Suspense>
       </main>
 
       {/* Mobile Bottom Navigation */}

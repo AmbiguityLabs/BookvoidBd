@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-md border-b border-[var(--line)] transition-colors">
+    <header className="sticky top-0 z-40 w-full bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-md border-b border-[var(--line)] shadow-2xs transition-colors will-change-transform transform-gpu">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-6">
         
         {/* Zone 1: Brand Wordmark with Soft Tactile Book Icon */}

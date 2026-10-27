@@ -84,7 +84,7 @@ function MainApp() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors relative">
       {/* Offline Alert if user loses connection */}
       {isOffline && <OfflineBanner />}
 
@@ -102,7 +102,7 @@ function MainApp() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full" id="main-content">
+      <main className="flex-1 w-full flex flex-col relative" id="main-content">
         {selectedBook ? (
           <BookDetailScreen
             book={selectedBook}

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="h-full overflow-x-hidden antialiased">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
     <title>Remix e-bookBd - বাংলা ই-বুক লাইব্রেরি</title>
     <meta name="description" content="ই-বুকবিডি: নিখরচায় বাংলা পিডিএফ ই-বুক লাইব্রেরি। অনুসন্ধান, বই ডাউনলোড, চাহিদা ও আপলোড।" />
     <meta property="og:title" content="Remix e-bookBd - বাংলা ই-বুক লাইব্রেরি" />
@@ -15,8 +15,8 @@
     <!-- Cloudflare Turnstile Explicit Render -->
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   </head>
-  <body class="bg-[var(--bg)] text-[var(--ink)] antialiased transition-colors selection:bg-[var(--brand)]/15 selection:text-[var(--brand)] font-sans">
-    <div id="root"></div>
+  <body class="min-h-full w-full overflow-x-hidden relative bg-[var(--bg)] text-[var(--ink)] antialiased transition-colors selection:bg-[var(--brand)]/15 selection:text-[var(--brand)] font-sans">
+    <div id="root" class="min-h-full w-full overflow-x-hidden flex flex-col"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

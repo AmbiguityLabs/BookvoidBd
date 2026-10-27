@@ -340,7 +340,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 pb-28 sm:pb-16 flex flex-col gap-6">
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-serif">

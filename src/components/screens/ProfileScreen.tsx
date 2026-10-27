@@ -328,7 +328,7 @@ export const ProfileScreen: React.FC = () => {
     'R';
 
   return (
-    <div className="w-full max-w-[520px] sm:max-w-xl mx-auto px-4 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
+    <div className="w-full max-w-[520px] sm:max-w-xl mx-auto px-4 py-8 pb-28 sm:pb-16 flex flex-col gap-6">
       {/* Success Notification Alert */}
       {editSuccessMsg && (
         <div

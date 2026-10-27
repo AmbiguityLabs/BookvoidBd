@@ -132,7 +132,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
   }
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-lg border-t border-[var(--line)] shadow-lg px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 transition-colors">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--surface)]/95 dark:bg-[var(--surface)]/90 backdrop-blur-lg border-t border-[var(--line)] shadow-lg px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 transition-colors will-change-transform transform-gpu">
       <div className="flex items-center justify-around max-w-lg mx-auto">
         {navItems.map((item) => {
           const isActive = currentTab === item.id;

@@ -240,122 +240,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <div className="w-full min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
 
-        {/* 1. Hero Literary Banner with Soft Floating Asset & Search */}
-        <section className="relative overflow-hidden rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-sm p-6 sm:p-10 transition-colors">
-          {/* Subtle warm decorative ambient light gradient */}
-          <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-[var(--brand)]/10 blur-3xl pointer-events-none" />
-          <div className="absolute bottom-0 left-1/3 -mb-20 w-60 h-60 rounded-full bg-amber-500/10 blur-2xl pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-8">
-            <div className="flex-1 max-w-2xl">
-              {/* Quiet unboxed metadata kicker */}
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide uppercase text-[var(--brand)] mb-3">
-                <span className="w-2 h-2 rounded-full bg-[var(--brand)] animate-pulse" />
-                <span>{t.home.badgeOpenAccess}</span>
-                <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
-                <span className="text-[var(--muted)] font-normal capitalize">
-                  {lang === 'bn' ? 'উন্মুক্ত সংগ্রহশালা' : 'Public Domain & Creative Commons'}
-                </span>
-              </div>
-
-              {/* Literary Headline */}
-              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-display font-bold text-[var(--ink)] leading-[1.2] tracking-tight mb-4 text-balance">
-                {t.home.heroTitle}
-              </h1>
-
-              {/* Refined Subtitle */}
-              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed mb-6 max-w-xl">
-                {t.home.heroDesc}
-              </p>
-
-              {/* Search Bar - High intent, accessible, keyboard responsive */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={handleSearchFieldClick}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleSearchFieldClick();
-                  }
-                }}
-                className="w-full max-w-xl h-13 px-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] flex items-center justify-between gap-3 text-[var(--muted)] cursor-pointer select-none hover:border-[var(--brand)]/70 hover:bg-[var(--surface)] transition-all duration-200 shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+        {/* Search Bar */}
+        <section aria-label="Search Catalog" className="pt-1">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={handleSearchFieldClick}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleSearchFieldClick();
+              }
+            }}
+            className="w-full h-12 sm:h-13 px-4 sm:px-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-[var(--muted)] cursor-pointer select-none hover:border-[var(--brand)] transition-colors shadow-2xs group focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <svg
+                className="w-5 h-5 text-[var(--muted)] group-hover:text-[var(--brand)] transition-colors shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <svg
-                    className="w-5 h-5 text-[var(--muted)] group-hover:text-[var(--brand)] transition-colors shrink-0"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2.2"
-                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                    />
-                  </svg>
-                  <span className="text-sm font-normal truncate">
-                    {t.home.heroSearchPlaceholder}
-                  </span>
-                </div>
-
-                <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--surface)] border border-[var(--line)] text-[10px] font-mono text-[var(--text-muted)] shrink-0">
-                  <span>⌘K</span>
-                </div>
-              </div>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.2"
+                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                />
+              </svg>
+              <span className="text-sm font-normal truncate">
+                {t.home.heroSearchPlaceholder}
+              </span>
             </div>
 
-            {/* Softer Animated Literary Asset (Open Book & Feather Quill) */}
-            <div className="hidden md:flex items-center justify-center shrink-0 pr-4">
-              <div className="relative w-48 h-48 animate-float-gentle">
-                {/* Book graphic with gentle lighting */}
-                <svg
-                  className="w-full h-full text-[var(--brand)] drop-shadow-md"
-                  viewBox="0 0 200 200"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  {/* Left Page Soft Shadow */}
-                  <path
-                    d="M100 150C70 142 40 144 24 152V62C40 54 70 52 100 60V150Z"
-                    className="fill-[var(--surface-subtle)] stroke-[var(--line)]"
-                    strokeWidth="2"
-                  />
-                  {/* Right Page Soft Shadow */}
-                  <path
-                    d="M100 150C130 142 160 144 176 152V62C160 54 130 52 100 60V150Z"
-                    className="fill-[var(--surface)] stroke-[var(--line)]"
-                    strokeWidth="2"
-                  />
-                  {/* Book Spine Center */}
-                  <path
-                    d="M100 60V152"
-                    stroke="var(--brand)"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-                  {/* Page Lines (Subtle text impression) */}
-                  <line x1="38" y1="78" x2="86" y2="78" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-                  <line x1="38" y1="94" x2="86" y2="94" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-                  <line x1="38" y1="110" x2="72" y2="110" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-                  <line x1="114" y1="78" x2="162" y2="78" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-                  <line x1="114" y1="94" x2="162" y2="94" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-                  <line x1="114" y1="110" x2="148" y2="110" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
-
-                  {/* Bookmark Ribbon */}
-                  <path
-                    d="M100 60V120L108 114L116 120V60"
-                    fill="var(--vote)"
-                    className="opacity-90"
-                  />
-
-                  {/* Floating Soft Dust Motes */}
-                  <circle cx="160" cy="40" r="3" fill="var(--vote)" className="animate-pulse" />
-                  <circle cx="35" cy="42" r="2.5" fill="var(--brand)" className="animate-pulse" />
-                  <circle cx="178" cy="115" r="2" fill="var(--brand)" />
-                </svg>
-              </div>
+            <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg)] border border-[var(--line)] text-[10px] font-mono text-[var(--muted)] shrink-0">
+              <span>⌘K</span>
             </div>
           </div>
         </section>

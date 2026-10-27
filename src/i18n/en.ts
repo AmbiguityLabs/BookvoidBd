@@ -20,8 +20,8 @@ export const en = {
     notifications: 'Notifications',
   },
   home: {
-    heroTitle: 'A Living Sanctuary for Bengali Literature & Learning',
-    heroDesc: 'Explore, read, and preserve classic literature, research volumes, textbooks, and essential competitive exam guides in high-quality PDF.',
+    heroTitle: 'e-bookBd Library',
+    heroDesc: 'Explore and read Bengali PDF volumes.',
     continueReading: 'Continue Reading',
     featured: 'Curated Highlights',
     trending: 'Community Favorites',
@@ -31,9 +31,9 @@ export const en = {
     readNow: 'Start Reading',
     bookCountSuffix: ' books',
     heroSearchPlaceholder: 'Search titles, authors, or subjects...',
-    badgeOpenAccess: 'Open Access Library',
-    activeReaders: 'Active Community',
-    freeDownloads: 'Free & Direct PDF',
+    badgeOpenAccess: 'Library',
+    activeReaders: 'Active Readers',
+    freeDownloads: 'Free Downloads',
   },
   browse: {
     searchPlaceholder: 'Search by title, author, or keyword...',

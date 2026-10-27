@@ -288,7 +288,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         setStep('duplicate');
         return;
       }
-      setUploadError(err.message || (lang === 'bn' ? 'বই আপলোড করতে সমস্যা হয়েছে।' : 'Upload encountered an error.'));
+      let friendlyError = lang === 'bn' ? 'বই আপলোড সম্পন্ন করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।' : 'Upload could not be completed. Please try again.';
+      if (err?.detail && typeof err.detail === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|checksum/i.test(err.detail)) {
+        friendlyError = err.detail;
+      } else if (err?.message && typeof err.message === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|fetch|checksum/i.test(err.message)) {
+        friendlyError = err.message;
+      }
+      setUploadError(friendlyError);
       setStep('error');
     }
   };
@@ -314,7 +320,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      setUploadError(err.message || (lang === 'bn' ? 'পুনরায় সংরক্ষণ ব্যর্থ হয়েছে।' : 'Retry completion failed.'));
+      let friendlyRetryError = lang === 'bn' ? 'পুনরায় আপলোড সম্পন্ন করা যায়নি।' : 'Retry could not be completed.';
+      if (err?.detail && typeof err.detail === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|checksum/i.test(err.detail)) {
+        friendlyRetryError = err.detail;
+      }
+      setUploadError(friendlyRetryError);
       setStep('error');
     }
   };
@@ -570,11 +580,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
             <div className="flex flex-col items-center mt-1">
               <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-serif">
-                {phase === 'preparing'
-                  ? (t.upload?.computingHash || 'Preparing document...')
-                  : phase === 'transferring'
-                  ? (t.upload?.uploading || 'Transferring to cloud storage...')
-                  : (lang === 'bn' ? 'নিবন্ধভুক্ত করা হচ্ছে...' : 'Cataloging volume...')}
+                {lang === 'bn' ? 'বই আপলোড হচ্ছে...' : 'Uploading volume...'}
               </h3>
               {file && (
                 <p className="text-xs text-[var(--muted)] mt-1 max-w-sm truncate font-medium">
@@ -677,12 +683,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
-              {t.upload?.duplicateError || 'This exact book is already in the library catalog.'}
+              {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।' : 'This book is already in the library.')}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1">
               {lang === 'bn'
-                ? 'একই পিডিএফ ফাইল ইতোমধ্যে সংরক্ষিত রয়েছে। নতুন করে আপলোড করার প্রয়োজন নেই।'
-                : 'A file with this identical checksum is already preserved in our archives.'}
+                ? 'একই বই ইতোমধ্যে আমাদের লাইব্রেরিতে সংরক্ষিত রয়েছে। নতুন করে আপলোড করার প্রয়োজন নেই।'
+                : 'This book is already available in our library collection. There is no need to upload it again.'}
             </p>
           </div>
 

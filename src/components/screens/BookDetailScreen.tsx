@@ -142,8 +142,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       console.error('Download ticket failure:', err);
-      let errMsg = err?.message || (lang === 'bn' ? 'ডাউনলোড লিংক তৈরি করা যায়নি।' : 'Could not generate download link.');
-      if (err instanceof WorkerApiError && err.detail) {
+      let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
+      if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
         errMsg = err.detail;
       }
       setToastMessage(errMsg);

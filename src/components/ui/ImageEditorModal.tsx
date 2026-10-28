@@ -34,16 +34,31 @@ export interface ImageEditorModalProps {
   onApply: (result: ImageEditorResult) => void;
   initialImageFile?: File | null;
   initialImageUrl?: string | null;
-  mode?: 'cover' | 'avatar' | 'general';
+  mode?: 'cover' | 'avatar' | 'banner' | 'general';
 }
 
-const RATIOS = { '2:3': 2 / 3, '3:4': 3 / 4, '1:1': 1, free: 0 } as const;
+const RATIOS = {
+  '2:3': 2 / 3,
+  '3:4': 3 / 4,
+  '1:1': 1,
+  '16:9': 16 / 9,
+  '3:1': 3 / 1,
+  '2:1': 2 / 1,
+  free: 0,
+} as const;
 type RatioKey = keyof typeof RATIOS;
 
 const OUT = {
   cover:   { w: 600, h: 900, q: 0.88, name: 'cover' },
   avatar:  { w: 384, h: 384, q: 0.85, name: 'avatar' },
+  banner:  { w: 1200, h: 400, q: 0.88, name: 'banner' },
   general: { w: 800, h: 800, q: 0.88, name: 'image' },
+};
+
+const getDefaultRatio = (m: 'cover' | 'avatar' | 'banner' | 'general'): RatioKey => {
+  if (m === 'avatar') return '1:1';
+  if (m === 'banner') return '3:1';
+  return '2:3';
 };
 
 export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
@@ -56,7 +71,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
 }) => {
   const { lang } = useI18n();
 
-  const [ratio, setRatio] = useState<RatioKey>(mode === 'avatar' ? '1:1' : '2:3');
+  const [ratio, setRatio] = useState<RatioKey>(getDefaultRatio(mode));
   const [zoom, setZoom] = useState<number>(1);
   const [panX, setPanX] = useState<number>(0);
   const [panY, setPanY] = useState<number>(0);
@@ -74,9 +89,9 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
   const lastDist = useRef(0);
   const activeObjectUrlRef = useRef<string | null>(null);
 
-  // Enforce default standard ratio (2:3 for cover, 1:1 for avatar)
+  // Enforce default standard ratio
   useEffect(() => {
-    setRatio(mode === 'avatar' ? '1:1' : '2:3');
+    setRatio(getDefaultRatio(mode));
   }, [mode, isOpen]);
 
   // Handle direct file upload from within the modal
@@ -112,9 +127,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
         setPanX(0);
         setPanY(0);
         setRotation(0);
-        // Definitely set default ratio for cover
-        if (mode === 'cover') setRatio('2:3');
-        else if (mode === 'avatar') setRatio('1:1');
+        setRatio(getDefaultRatio(mode));
       })
       .catch((err) => {
         console.warn('Image decode error from pick:', err);
@@ -293,9 +306,14 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
     if (ratio === '2:3') return '2 / 3';
     if (ratio === '3:4') return '3 / 4';
     if (ratio === '1:1') return '1 / 1';
+    if (ratio === '16:9') return '16 / 9';
+    if (ratio === '3:1') return '3 / 1';
+    if (ratio === '2:1') return '2 / 1';
     if (img) return `${img.width} / ${img.height}`;
     return '1 / 1';
   };
+
+  const isWideRatio = ratio === '3:1' || ratio === '16:9' || ratio === '2:1' || mode === 'banner';
 
   return (
     <div
@@ -315,8 +333,16 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             </div>
             <h2 className="text-base font-bold text-[var(--ink)]">
               {lang === 'bn'
-                ? mode === 'avatar' ? 'প্রোফাইল ছবি' : 'ছবি ক্রপ ও এডিট'
-                : mode === 'avatar' ? 'Profile Photo' : 'Image Editor'}
+                ? mode === 'avatar'
+                  ? 'প্রোফাইল ছবি'
+                  : mode === 'banner'
+                  ? 'প্রোফাইল ব্যানার / কভার'
+                  : 'ছবি ক্রপ ও এডিট'
+                : mode === 'avatar'
+                ? 'Profile Photo'
+                : mode === 'banner'
+                ? 'Profile Banner / Cover'
+                : 'Image Editor'}
             </h2>
           </div>
 
@@ -370,7 +396,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
           <div
             ref={containerRef}
             style={{ aspectRatio: getContainerAspectRatio() }}
-            className="relative w-full max-w-[280px] sm:max-w-[340px] max-h-[50vh] rounded-xl overflow-hidden bg-neutral-950 border-2 border-[var(--brand)] shadow-lg select-none flex items-center justify-center"
+            className={`relative w-full ${isWideRatio ? 'max-w-[480px] sm:max-w-[560px] max-h-[46vh]' : 'max-w-[280px] sm:max-w-[340px] max-h-[50vh]'} rounded-xl overflow-hidden bg-neutral-950 border-2 border-[var(--brand)] shadow-lg select-none flex items-center justify-center`}
           >
             {!img && !busy ? (
               <div
@@ -382,8 +408,16 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                 </div>
                 <p className="text-sm font-semibold text-white">
                   {lang === 'bn'
-                    ? (mode === 'avatar' ? 'প্রোফাইল ছবি নির্বাচন করুন' : 'কভার ফটো নির্বাচন করুন')
-                    : (mode === 'avatar' ? 'Select Profile Photo' : 'Select Cover Photo')}
+                    ? mode === 'avatar'
+                      ? 'প্রোফাইল ছবি নির্বাচন করুন'
+                      : mode === 'banner'
+                      ? 'ব্যানার ছবি নির্বাচন করুন'
+                      : 'কভার ফটো নির্বাচন করুন'
+                    : mode === 'avatar'
+                    ? 'Select Profile Photo'
+                    : mode === 'banner'
+                    ? 'Select Banner Image'
+                    : 'Select Cover Photo'}
                 </p>
                 <p className="text-xs text-neutral-400 mt-1">
                   {lang === 'bn' ? 'ক্লিক করে ছবি আপলোড করুন (সর্বোচ্চ ১৫ MB)' : 'Click to upload image (Max 15 MB)'}
@@ -453,8 +487,31 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
 
             {/* Fast Tool Actions: Rotate, Reset, & Ratios */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              {/* Aspect Ratio Buttons (Only shown for non-avatar or when adjustable) */}
-              {mode !== 'avatar' ? (
+              {/* Aspect Ratio Buttons */}
+              {mode === 'banner' ? (
+                <div className="inline-flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl">
+                  {(['3:1', '16:9', '2:1', 'free'] as RatioKey[]).map((rKey) => (
+                    <button
+                      key={rKey}
+                      type="button"
+                      onClick={() => setRatio(rKey)}
+                      className={`min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                        ratio === rKey
+                          ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {rKey === '3:1'
+                        ? (lang === 'bn' ? '৩:১' : '3:1')
+                        : rKey === '16:9'
+                        ? '16:9'
+                        : rKey === '2:1'
+                        ? '2:1'
+                        : (lang === 'bn' ? 'মুক্ত' : 'Free')}
+                    </button>
+                  ))}
+                </div>
+              ) : mode !== 'avatar' ? (
                 <div className="inline-flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl">
                   {(['2:3', '3:4', '1:1', 'free'] as RatioKey[]).map((rKey) => (
                     <button
@@ -468,7 +525,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                       }`}
                     >
                       {rKey === '2:3'
-                        ? (mode === 'cover' ? (lang === 'bn' ? '২:৩ (ডিফল্ট)' : '2:3 (Default)') : '2:3')
+                        ? (lang === 'bn' ? '২:৩' : '2:3')
                         : rKey === '3:4'
                         ? '3:4'
                         : rKey === '1:1'

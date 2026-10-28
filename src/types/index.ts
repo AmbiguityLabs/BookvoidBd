@@ -13,6 +13,7 @@ export interface UserPreferences {
   bengali_digits?: boolean;
   notifications_enabled?: boolean;
   font_size?: number; // reader font size
+  banner_url?: string | null;
 }
 
 export interface Profile {
@@ -21,6 +22,7 @@ export interface Profile {
   username: string;
   display_name: string;
   avatar_url: string | null;
+  banner_url?: string | null;
   bio: string | null;
   role: UserRole;
   banned: boolean;

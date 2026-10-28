@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { supabase, getUserUploadedBooks, getContinueReading } from '../../api/supabase';
@@ -17,6 +18,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
+import type { ImageEditorResult } from '../../utils/image';
 import type { Book, ContinueReadingItem } from '../../types';
 
 interface NotificationItem {
@@ -68,7 +70,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifsLoading, setNotifsLoading] = useState(false);
 
-  // Edit Profile Modal
+  // Edit Profile Modal & Media
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editUsername, setEditUsername] = useState('');
@@ -76,10 +78,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarSource, setAvatarSource] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [bannerSource, setBannerSource] = useState<File | null>(null);
+  const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bannerFileInputRef = useRef<HTMLInputElement>(null);
 
   // Image fallback
   const [imgLoadFailed, setImgLoadFailed] = useState(false);
@@ -156,6 +162,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       setEditUsername(user.username || '');
       setEditBio(user.bio || '');
       setAvatarPreviewUrl(user.avatar_url || null);
+      setBannerPreviewUrl(user.banner_url || user.preferences?.banner_url || null);
       setImgLoadFailed(false);
     }
   }, [user]);
@@ -217,7 +224,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     e.target.value = ''; // allow re-picking same file
     if (!file) return;
 
-    if (file.size > 15 * 1024 * 1024) { // was 2 MB — input only
+    if (file.size > 15 * 1024 * 1024) {
       setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
       return;
     }
@@ -226,7 +233,98 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       return;
     }
     setEditError(null);
-    setAvatarSource(file); // opens editor
+    setAvatarSource(file); // opens ImageEditorModal
+  };
+
+  // Banner file selection
+  const handleBannerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 15 * 1024 * 1024) {
+      setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setEditError(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+      return;
+    }
+    setEditError(null);
+    setBannerSource(file); // opens ImageEditorModal in banner mode
+  };
+
+  const handleApplyBanner = async (r: ImageEditorResult) => {
+    if (bannerPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(bannerPreviewUrl);
+    setBannerFile(r.file);
+    setBannerPreviewUrl(r.previewUrl);
+    setBannerSource(null);
+
+    // If outside edit modal, auto-save to storage & user profile directly
+    if (!isEditModalOpen && user) {
+      try {
+        setFeedbackToast(lang === 'bn' ? 'ব্যানার আপলোড ও অপ্টিমাইজ হচ্ছে...' : 'Optimizing & saving banner...');
+        const fileExt = r.file.name.split('.').pop() || 'webp';
+        const fileName = `banner_${Date.now()}.${fileExt}`;
+        const filePath = `${user.id}/${fileName}`;
+
+        const { error: uploadErr } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, r.file, { upsert: true, cacheControl: '31536000', contentType: r.file.type });
+
+        if (uploadErr) throw uploadErr;
+
+        const { data: urlData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(filePath);
+
+        const finalBannerUrl = urlData.publicUrl;
+        const newPrefs = { ...(user.preferences || {}), banner_url: finalBannerUrl };
+
+        await updatePreferences(newPrefs);
+
+        try {
+          await supabase
+            .from('profiles')
+            .update({ banner_url: finalBannerUrl, preferences: newPrefs })
+            .eq('id', user.id);
+        } catch {
+          // Fallback if banner_url is stored in preferences jsonb
+        }
+
+        await refreshProfile();
+        setFeedbackToast(lang === 'bn' ? 'ব্যানার সফলভাবে আপডেট করা হয়েছে।' : 'Banner updated successfully.');
+        setTimeout(() => setFeedbackToast(null), 3000);
+      } catch (err: any) {
+        console.warn('Banner auto-save error:', err);
+        setFeedbackToast(lang === 'bn' ? 'ব্যানার সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save banner.');
+        setTimeout(() => setFeedbackToast(null), 3000);
+      }
+    }
+  };
+
+  const handleRemoveBanner = async () => {
+    if (bannerPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(bannerPreviewUrl);
+    setBannerFile(null);
+    setBannerPreviewUrl(null);
+
+    if (!isEditModalOpen && user) {
+      try {
+        const newPrefs = { ...(user.preferences || {}), banner_url: null };
+        await updatePreferences(newPrefs);
+        try {
+          await supabase
+            .from('profiles')
+            .update({ banner_url: null, preferences: newPrefs })
+            .eq('id', user.id);
+        } catch {}
+        await refreshProfile();
+        setFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
+        setTimeout(() => setFeedbackToast(null), 3000);
+      } catch (err) {
+        console.warn('Remove banner error:', err);
+      }
+    }
   };
 
   // Save profile updates
@@ -255,8 +353,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       let finalAvatarUrl = user.avatar_url;
 
       if (avatarFile) {
-        const fileExt = avatarFile.name.split('.').pop() || 'jpg';
-        const fileName = `${Date.now()}.${fileExt}`;
+        const fileExt = avatarFile.name.split('.').pop() || 'webp';
+        const fileName = `avatar_${Date.now()}.${fileExt}`;
         const filePath = `${user.id}/${fileName}`;
 
         const { error: uploadErr } = await supabase.storage
@@ -274,21 +372,70 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         finalAvatarUrl = urlData.publicUrl;
       }
 
-      const { error: updateErr } = await supabase
-        .from('profiles')
-        .update({
-          display_name: trimmedName,
-          username: cleanUsername,
-          bio: trimmedBio || null,
-          avatar_url: finalAvatarUrl,
-        })
-        .eq('id', user.id);
+      let finalBannerUrl = user.banner_url || user.preferences?.banner_url || null;
 
-      if (updateErr) {
-        if (updateErr.code === '23505' || updateErr.message.includes('unique')) {
-          throw new Error(lang === 'bn' ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।' : 'This username is already taken. Please choose another.');
+      if (bannerFile) {
+        const fileExt = bannerFile.name.split('.').pop() || 'webp';
+        const fileName = `banner_${Date.now()}.${fileExt}`;
+        const filePath = `${user.id}/${fileName}`;
+
+        const { error: bannerUploadErr } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, bannerFile, { upsert: true, cacheControl: '31536000', contentType: bannerFile.type });
+
+        if (bannerUploadErr) {
+          console.warn('Banner upload failed:', bannerUploadErr);
+        } else {
+          const { data: bannerUrlData } = supabase.storage
+            .from('avatars')
+            .getPublicUrl(filePath);
+          finalBannerUrl = bannerUrlData.publicUrl;
         }
-        throw new Error(updateErr.message || (lang === 'bn' ? 'প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save profile.'));
+      } else if (bannerPreviewUrl === null) {
+        finalBannerUrl = null;
+      }
+
+      const updatedPrefs = {
+        ...(user.preferences || {}),
+        banner_url: finalBannerUrl,
+      };
+
+      try {
+        const { error: updateErr } = await supabase
+          .from('profiles')
+          .update({
+            display_name: trimmedName,
+            username: cleanUsername,
+            bio: trimmedBio || null,
+            avatar_url: finalAvatarUrl,
+            banner_url: finalBannerUrl,
+            preferences: updatedPrefs,
+          })
+          .eq('id', user.id);
+
+        if (updateErr) {
+          if (updateErr.code === '23505' || updateErr.message.includes('unique')) {
+            throw new Error(lang === 'bn' ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।' : 'This username is already taken. Please choose another.');
+          }
+          throw updateErr;
+        }
+      } catch (err: any) {
+        // Fallback if banner_url column does not exist on profiles table
+        if (err.message?.includes('column') || err.message?.includes('banner_url')) {
+          const { error: fallbackErr } = await supabase
+            .from('profiles')
+            .update({
+              display_name: trimmedName,
+              username: cleanUsername,
+              bio: trimmedBio || null,
+              avatar_url: finalAvatarUrl,
+              preferences: updatedPrefs,
+            })
+            .eq('id', user.id);
+          if (fallbackErr) throw fallbackErr;
+        } else {
+          throw err;
+        }
       }
 
       await refreshProfile();

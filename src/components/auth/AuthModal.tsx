@@ -120,20 +120,9 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    if (password.length < 8) {
-      setErrorMsg(lang === 'bn' ? 'পাসওয়ার্ড অন্তত ৮ অক্ষরের হতে হবে।' : 'Password must be at least 8 characters long.');
-      return;
-    }
-
     if (mode === 'signup') {
-      const hasLetter = /[a-zA-Z]/.test(password);
-      const hasNumber = /[0-9]/.test(password);
-      if (!hasLetter || !hasNumber) {
-        setErrorMsg(
-          lang === 'bn'
-            ? 'পাসওয়ার্ডে অন্তত একটি বর্ণ এবং একটি সংখ্যা থাকা আবশ্যক।'
-            : 'Password must contain both letters and numbers for safety.'
-        );
+      if (password.length < 6) {
+        setErrorMsg(t.auth?.passwordMinLength || (lang === 'bn' ? 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।' : 'Password must be at least 6 characters long.'));
         return;
       }
 
@@ -369,7 +358,7 @@ export const AuthModal: React.FC = () => {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={lang === 'bn' ? 'কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড' : 'At least 8 characters (letters & numbers)'}
+                  placeholder={mode === 'signin' ? (t.auth?.passwordPlaceholder || (lang === 'bn' ? 'পাসওয়ার্ড লিখুন' : 'Enter your password')) : (lang === 'bn' ? 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড' : 'At least 6 characters')}
                   required
                   autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                   className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-all"

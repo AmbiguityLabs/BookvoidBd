@@ -3,7 +3,7 @@
  * Bengali PDF E-Book Library
  */
 
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -35,6 +35,11 @@ function MainApp() {
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
+  const selectedBookRef = useRef<Book | null>(null);
+  selectedBookRef.current = selectedBook;
+  const authRef = useRef({ user, isAdminOrMod, authLoading });
+  authRef.current = { user, isAdminOrMod, authLoading };
+
   const getTabTitle = (tab: string): string => {
     switch (tab) {
       case 'browse':
@@ -55,6 +60,7 @@ function MainApp() {
     }
   };
 
+  // Idle warm-up of the two most visited dynamic routes
   useEffect(() => {
     const warm = () => {
       import('./components/screens/BrowseScreen');
@@ -65,6 +71,21 @@ function MainApp() {
       : setTimeout(warm, 2500);
     return () => ('cancelIdleCallback' in window ? (window as any).cancelIdleCallback(id) : clearTimeout(id));
   }, []);
+
+  // Fetch active announcement once
+  useEffect(() => {
+    getActiveAnnouncement().then(setAnnouncement).catch(console.warn);
+  }, []);
+
+  // Admin route guard effect
+  useEffect(() => {
+    if (currentTab !== 'admin' || authLoading) return;
+    if (!user) openAuthModal('signin');
+    if (!user || !isAdminOrMod) {
+      setCurrentTab('home');
+      window.location.hash = '#/';
+    }
+  }, [currentTab, authLoading, user?.id, isAdminOrMod, openAuthModal]);
 
   // Monitor hash, browser history and network status
   useEffect(() => {
@@ -82,8 +103,8 @@ function MainApp() {
       if (cleanPath.startsWith('book/')) {
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
-          if (selectedBook && selectedBook.id === bookId) {
-            document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | e-bookBd`;
+          if (selectedBookRef.current && selectedBookRef.current.id === bookId) {
+            document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | e-bookBd`;
             return;
           }
 
@@ -106,13 +127,14 @@ function MainApp() {
 
         // Security check for admin route
         if (targetTab === 'admin') {
-          if (!authLoading && !user) {
+          const { user: curUser, isAdminOrMod: curAdmin, authLoading: curLoading } = authRef.current;
+          if (!curLoading && !curUser) {
             openAuthModal('signin');
             setCurrentTab('home');
             window.location.hash = '#/';
             return;
           }
-          if (!authLoading && user && !isAdminOrMod) {
+          if (!curLoading && curUser && !curAdmin) {
             setCurrentTab('home');
             window.location.hash = '#/';
             return;
@@ -129,15 +151,13 @@ function MainApp() {
     window.addEventListener('popstate', syncHash);
     syncHash();
 
-    getActiveAnnouncement().then(setAnnouncement).catch(console.warn);
-
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('hashchange', syncHash);
       window.removeEventListener('popstate', syncHash);
     };
-  }, [user, isAdminOrMod, authLoading, openAuthModal, selectedBook]);
+  }, [openAuthModal]);
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
@@ -174,7 +194,7 @@ function MainApp() {
     if (tab === 'browse') {
       setBrowseCategory('');
     }
-    if (tab === 'home') {
+    if (tab === 'home' && currentTab === 'home') {
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     }
     setCurrentTab(tab as any);

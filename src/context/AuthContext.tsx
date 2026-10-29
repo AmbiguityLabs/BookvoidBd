@@ -5,7 +5,7 @@
  * Provides real user profile, genuine JWT token for Worker, and role state.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
@@ -40,6 +40,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
 
+  const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const currentUidRef = useRef<string | null>(null);
+
   const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
@@ -49,38 +52,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthModalOpen(false);
   }, []);
 
-  // Fetch full profile from Supabase
-  const loadProfile = useCallback(async (userId: string, email?: string, userMetadata?: any) => {
-    try {
-      const p = await getProfile(userId);
-      if (p) {
-        setUser({
-          ...p,
-          email: email || p.email,
-        });
-      } else {
-        const fallbackProfile: Profile = {
-          id: userId,
-          email: email,
-          username: userMetadata?.username || (email ? email.split('@')[0] : 'reader'),
-          display_name: userMetadata?.display_name || userMetadata?.username || 'পাঠক',
-          avatar_url: null,
-          bio: null,
-          role: (userMetadata?.role === 'admin' || userMetadata?.role === 'moderator') ? userMetadata.role : 'user',
-          banned: false,
-          preferences: {
-            theme: 'light',
-            palette: 'indigo',
-            bengali_digits: true,
-            notifications_enabled: true,
-          },
-          created_at: new Date().toISOString(),
-        };
-        setUser(fallbackProfile);
+  // Fetch full profile from Supabase with in-flight deduplication
+  const loadProfile = useCallback((userId: string, email?: string, userMetadata?: any): Promise<void> => {
+    const hit = inflightRef.current.get(userId);
+    if (hit) return hit;
+
+    const p = (async () => {
+      try {
+        const p = await getProfile(userId);
+        if (p) {
+          setUser({
+            ...p,
+            email: email || p.email,
+          });
+        } else {
+          const fallbackProfile: Profile = {
+            id: userId,
+            email: email,
+            username: userMetadata?.username || (email ? email.split('@')[0] : 'reader'),
+            display_name: userMetadata?.display_name || userMetadata?.username || 'পাঠক',
+            avatar_url: null,
+            bio: null,
+            role: (userMetadata?.role === 'admin' || userMetadata?.role === 'moderator') ? userMetadata.role : 'user',
+            banned: false,
+            preferences: {
+              theme: 'light',
+              palette: 'indigo',
+              bengali_digits: true,
+              notifications_enabled: true,
+            },
+            created_at: new Date().toISOString(),
+          };
+          setUser(fallbackProfile);
+        }
+      } catch (err) {
+        console.warn('Error loading profile from Supabase:', err);
       }
-    } catch (err) {
-      console.warn('Error loading profile from Supabase:', err);
-    }
+    })().finally(() => inflightRef.current.delete(userId));
+
+    inflightRef.current.set(userId, p);
+    return p;
   }, []);
 
   // Initialize session and listen for auth state changes
@@ -95,6 +106,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (session && session.user && mounted) {
+          currentUidRef.current = session.user.id;
           setSupabaseUser(session.user);
           setToken(session.access_token);
           await loadProfile(
@@ -103,6 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             session.user.user_metadata
           );
         } else if (mounted) {
+          currentUidRef.current = null;
           setSupabaseUser(null);
           setUser(null);
           setToken(null);
@@ -116,25 +129,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     initSession();
 
-    // Listen to real auth state changes
+    // Listen to real auth state changes without duplicate profile loading on token refresh
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      (_event, session) => {
         if (!mounted) return;
 
-        if (session && session.user) {
-          setSupabaseUser(session.user);
-          setToken(session.access_token);
-          await loadProfile(
-            session.user.id,
-            session.user.email,
-            session.user.user_metadata
-          );
-        } else {
+        if (!session?.user) {
+          currentUidRef.current = null;
           setSupabaseUser(null);
           setUser(null);
           setToken(null);
+          setIsLoading(false);
+          return;
         }
-        setIsLoading(false);
+
+        setToken(session.access_token);
+        if (currentUidRef.current === session.user.id) {
+          setIsLoading(false);
+          return;
+        }
+
+        currentUidRef.current = session.user.id;
+        setSupabaseUser(session.user);
+
+        setTimeout(async () => {
+          if (!mounted) return;
+          await loadProfile(session.user.id, session.user.email, session.user.user_metadata);
+          if (mounted) setIsLoading(false);
+        }, 0);
       }
     );
 
@@ -165,6 +187,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.session) {
+        if (data.user) {
+          currentUidRef.current = data.user.id;
+        }
         setSupabaseUser(data.user);
         setToken(data.session.access_token);
         if (data.user) {
@@ -217,6 +242,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.session) {
+        if (data.user) {
+          currentUidRef.current = data.user.id;
+        }
         setSupabaseUser(data.user);
         setToken(data.session.access_token);
         if (data.user) {
@@ -244,6 +272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Sign out error:', err);
     } finally {
+      currentUidRef.current = null;
       setSupabaseUser(null);
       setUser(null);
       setToken(null);

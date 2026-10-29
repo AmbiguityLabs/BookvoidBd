@@ -96,9 +96,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   // Active banner
   const activeBanner = bannerPreviewUrl || user?.banner_url || user?.preferences?.banner_url || null;
 
+  const uid = user?.id;
+  const userRole = user?.role;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
   // Fetch all user statistics and content
   const fetchProfileData = useCallback(async () => {
-    if (!user) {
+    if (!uid) {
       setStatsLoading(false);
       return;
     }
@@ -107,48 +112,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     setStatsError(null);
 
     try {
-      const [uploadsRes, bookmarksRes, requestsRes, notifsRes, readingItems] = await Promise.all([
-        supabase.from('books').select('*', { count: 'exact', head: true }).eq('uploader_id', user.id),
-        supabase.from('bookmarks').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
-        supabase.from('book_requests').select('*', { count: 'exact', head: true }).eq('requester_id', user.id),
-        supabase.from('notifications').select('*', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_read', false),
-        getContinueReading(user.id).catch(() => [] as ContinueReadingItem[]),
+      const isStaff = userRole === 'admin' || userRole === 'moderator';
+      const [uploadsRes, bookmarksRes, requestsRes, notifsRes, readingRes, staffRes] = await Promise.all([
+        supabase.from('books').select('*', { count: 'exact', head: true }).eq('uploader_id', uid),
+        supabase.from('bookmarks').select('*', { count: 'exact', head: true }).eq('user_id', uid),
+        supabase.from('book_requests').select('*', { count: 'exact', head: true }).eq('requester_id', uid),
+        supabase.from('notifications').select('*', { count: 'exact', head: true }).eq('user_id', uid).eq('is_read', false),
+        supabase.from('reading_progress').select('*', { count: 'exact', head: true }).eq('user_id', uid),
+        isStaff
+          ? supabase.from('books').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+          : Promise.resolve({ count: 0, error: null }),
       ]);
 
       setUploadCount(uploadsRes.count ?? 0);
       setBookmarkCount(bookmarksRes.count ?? 0);
       setRequestCount(requestsRes.count ?? 0);
       setUnreadCount(notifsRes.count ?? 0);
-      setReadingCount(readingItems?.length ?? 0);
+      setReadingCount(readingRes.count ?? 0);
 
-      // Staff check
-      if (user.role === 'admin' || user.role === 'moderator') {
-        const { count: pendingCount } = await supabase
-          .from('books')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'pending');
-        if (pendingCount !== null) setPendingBooksCount(pendingCount);
+      if (isStaff && staffRes.count !== null && staffRes.count !== undefined) {
+        setPendingBooksCount(staffRes.count);
       }
 
       // Fetch uploaded books
       setUploadsLoading(true);
       setUploadsError(null);
       try {
-        const booksData = await getUserUploadedBooks(user.id);
+        const booksData = await getUserUploadedBooks(uid);
         setUploadedBooks(booksData);
       } catch (e: any) {
         console.warn('Could not load user uploads:', e);
-        setUploadsError(lang === 'bn' ? 'আপলোডকৃত বই লোড করা যায়নি।' : 'Could not load your uploaded books.');
+        setUploadsError(langRef.current === 'bn' ? 'আপলোডকৃত বই লোড করা যায়নি।' : 'Could not load your uploaded books.');
       } finally {
         setUploadsLoading(false);
       }
     } catch (err: any) {
       console.error('Error fetching profile data:', err);
-      setStatsError(lang === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load stats.');
+      setStatsError(langRef.current === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load stats.');
     } finally {
       setStatsLoading(false);
     }
-  }, [user, lang]);
+  }, [uid, userRole]);
 
   useEffect(() => {
     fetchProfileData();

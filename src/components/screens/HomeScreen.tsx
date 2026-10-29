@@ -3,9 +3,10 @@
  * Redesigned with softer literary aesthetics, animated assets, and English default.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { Book, Category, BookRequest } from '../../types';
 import { supabase, getCategories } from '../../api/supabase';
+import { cached } from '../../api/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
@@ -32,7 +33,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigateToBrowse,
 }) => {
   const { user } = useAuth();
+  const uid = user?.id;
   const { t, formatNumber, formatDate, lang } = useI18n();
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   // Notifications State
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -62,7 +66,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Unread notifications
   const fetchUnreadCount = useCallback(async () => {
-    if (!user) {
+    if (!uid) {
       setUnreadCount(0);
       return;
     }
@@ -70,7 +74,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       const { count, error } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id)
+        .eq('user_id', uid)
         .eq('is_read', false);
 
       if (!error && count !== null) {
@@ -79,7 +83,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     } catch (err) {
       console.warn('Unread notifications fetch exception:', err);
     }
-  }, [user]);
+  }, [uid]);
+
+  // Separate effect for unread count so auth changes do not trigger books/categories refetch
+  useEffect(() => {
+    fetchUnreadCount();
+  }, [fetchUnreadCount]);
 
   const loadNotifications = async () => {
     if (!user) return;
@@ -145,13 +154,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
     } catch (err) {
       console.warn('Categories load error:', err);
-      setChipsError(lang === 'bn' ? 'ক্যাটাগরি তালিকা লোড করা যায়নি।' : 'Could not load categories.');
-      setClassError(lang === 'bn' ? 'শ্রেণিভিত্তিক তালিকা লোড করা যায়নি।' : 'Could not load academic levels.');
+      setChipsError(langRef.current === 'bn' ? 'ক্যাটাগরি তালিকা লোড করা যায়নি।' : 'Could not load categories.');
+      setClassError(langRef.current === 'bn' ? 'শ্রেণিভিত্তিক তালিকা লোড করা যায়নি।' : 'Could not load academic levels.');
     } finally {
       setChipsLoading(false);
       setClassLoading(false);
     }
-  }, [lang]);
+  }, []);
 
   // Top Demands
   const loadTopRequests = useCallback(async () => {
@@ -159,16 +168,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setRequestsError(null);
 
     try {
-      const { data, error } = await supabase.rpc('top_requests', { p_limit: 3 });
-      if (error) throw error;
-      setRequests((data || []) as BookRequest[]);
+      const data = await cached('home:requests', 60_000, async () => {
+        const { data, error } = await supabase.rpc('top_requests', { p_limit: 3 });
+        if (error) throw error;
+        return (data || []) as BookRequest[];
+      });
+      setRequests(data);
     } catch (err) {
       console.warn('Top requests fetch error:', err);
-      setRequestsError(lang === 'bn' ? 'চাহিদার তালিকা লোড করতে সমস্যা হয়েছে।' : 'Could not load requests.');
+      setRequestsError(langRef.current === 'bn' ? 'চাহিদার তালিকা লোড করতে সমস্যা হয়েছে।' : 'Could not load requests.');
     } finally {
       setRequestsLoading(false);
     }
-  }, [lang]);
+  }, []);
 
   // Newest Books
   const loadNewestBooks = useCallback(async () => {
@@ -176,27 +188,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setLatestError(null);
 
     try {
-      const { data, error } = await supabase.rpc('search_books', {
-        p_sort: 'newest',
-        p_limit: 6,
-      });
+      const data = await cached('home:newest', 60_000, async () => {
+        const { data, error } = await supabase.rpc('search_books', {
+          p_sort: 'newest',
+          p_limit: 6,
+        });
 
-      if (error) throw error;
-      setLatestBooks((data || []) as Book[]);
+        if (error) throw error;
+        return (data || []) as Book[];
+      });
+      setLatestBooks(data);
     } catch (err) {
       console.warn('Newest books fetch error:', err);
-      setLatestError(lang === 'bn' ? 'নতুন সংযোজিত বই লোড করা যায়নি।' : 'Could not load recent books.');
+      setLatestError(langRef.current === 'bn' ? 'নতুন সংযোজিত বই লোড করা যায়নি।' : 'Could not load recent books.');
     } finally {
       setLatestLoading(false);
     }
-  }, [lang]);
+  }, []);
 
   const fetchAllData = useCallback(() => {
-    fetchUnreadCount();
     loadCategories();
     loadTopRequests();
     loadNewestBooks();
-  }, [fetchUnreadCount, loadCategories, loadTopRequests, loadNewestBooks]);
+  }, [loadCategories, loadTopRequests, loadNewestBooks]);
 
   useEffect(() => {
     fetchAllData();

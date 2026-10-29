@@ -35,8 +35,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   // Clear History Modal
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
 
+  const uid = user?.id;
+
   const loadLibraryData = useCallback(async () => {
-    if (!user) {
+    if (!uid) {
       setBookmarks([]);
       setMyUploads([]);
       setHistoryItems([]);
@@ -46,9 +48,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     setLoading(true);
     try {
       const [bms, uploads, history] = await Promise.all([
-        getBookmarks(user.id),
-        getMyUploads(user.id),
-        getUserHistory(user.id),
+        getBookmarks(uid),
+        getMyUploads(uid),
+        getUserHistory(uid),
       ]);
       setBookmarks(bms);
       setMyUploads(uploads);
@@ -58,7 +60,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [uid]);
 
   useEffect(() => {
     loadLibraryData();

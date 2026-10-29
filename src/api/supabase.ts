@@ -6,7 +6,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
-import { cached } from './cache';
+import { cached, invalidate } from './cache';
 import type {
   Book,
   Category,
@@ -47,7 +47,7 @@ export interface SearchOptions {
 /**
  * RPC: search_books(p_q, p_category, p_language, p_tag, p_sort, p_limit, p_offset, p_category_id)
  */
-export async function searchBooks(options: SearchOptions = {}): Promise<Book[]> {
+async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]> {
   const {
     q = '',
     category = '',
@@ -79,7 +79,7 @@ export async function searchBooks(options: SearchOptions = {}): Promise<Book[]> 
       return data as Book[];
     }
 
-    // Direct table query if RPC has signature variation
+    // Direct table query fallback
     let query = supabase
       .from('books')
       .select('*')
@@ -91,8 +91,9 @@ export async function searchBooks(options: SearchOptions = {}): Promise<Book[]> 
       query = query.eq('category', category);
     }
 
-    if (q.trim()) {
-      query = query.or(`title.ilike.%${q.trim()}%,author.ilike.%${q.trim()}%,description.ilike.%${q.trim()}%`);
+    const safe = q.trim().replace(/[%,()\\*]/g, ' ').trim();
+    if (safe) {
+      query = query.or(`title.ilike.%${safe}%,author.ilike.%${safe}%`);
     }
 
     switch (sort) {
@@ -117,8 +118,12 @@ export async function searchBooks(options: SearchOptions = {}): Promise<Book[]> 
     return (tableData || []) as Book[];
   } catch (err) {
     console.warn('searchBooks query error:', err);
-    return [];
+    throw err;
   }
+}
+
+export function searchBooks(options: SearchOptions = {}): Promise<Book[]> {
+  return cached('search:' + JSON.stringify(options), 60_000, () => searchBooksUncached(options));
 }
 
 /**
@@ -259,14 +264,16 @@ export function getTags(): Promise<Tag[]> {
  */
 export async function getBookById(id: string): Promise<Book | null> {
   try {
-    const { data, error } = await supabase
-      .from('books')
-      .select('*')
-      .eq('id', id)
-      .single();
+    return await cached(`book:${id}`, 60_000, async () => {
+      const { data, error } = await supabase
+        .from('books')
+        .select('*')
+        .eq('id', id)
+        .single();
 
-    if (error) throw error;
-    return data as Book;
+      if (error) throw error;
+      return data as Book;
+    });
   } catch (err) {
     console.warn('getBookById error:', err);
     return null;
@@ -278,25 +285,28 @@ export async function getBookById(id: string): Promise<Book | null> {
  */
 export async function getRelatedBooks(bookId: string, limit = 4): Promise<Book[]> {
   try {
-    const { data, error } = await supabase.rpc('related_books', {
-      p_book: bookId,
-      p_limit: limit,
+    return await cached(`related:${bookId}:${limit}`, 120_000, async () => {
+      const { data, error } = await supabase.rpc('related_books', {
+        p_book: bookId,
+        p_limit: limit,
+      });
+      if (!error && data) return data as Book[];
+
+      // Fallback: match by category
+      const book = await getBookById(bookId);
+      if (!book) return [];
+
+      const { data: related, error: rErr } = await supabase
+        .from('books')
+        .select('*')
+        .eq('status', 'approved')
+        .neq('id', bookId)
+        .eq('category', book.category)
+        .limit(limit);
+
+      if (rErr) throw rErr;
+      return (related || []) as Book[];
     });
-    if (!error && data) return data as Book[];
-
-    // Fallback: match by category
-    const book = await getBookById(bookId);
-    if (!book) return [];
-
-    const { data: related } = await supabase
-      .from('books')
-      .select('*')
-      .eq('status', 'approved')
-      .neq('id', bookId)
-      .eq('category', book.category)
-      .limit(limit);
-
-    return (related || []) as Book[];
   } catch (err) {
     console.warn('getRelatedBooks error:', err);
     return [];
@@ -435,6 +445,16 @@ export async function toggleBookmark(userId: string, bookId: string, note?: stri
   }
 }
 
+export async function setBookmark(userId: string, bookId: string, on: boolean): Promise<void> {
+  if (on) {
+    const { error } = await supabase.from('bookmarks').insert({ user_id: userId, book_id: bookId });
+    if (error && error.code !== '23505') throw error;
+  } else {
+    const { error } = await supabase.from('bookmarks').delete().eq('user_id', userId).eq('book_id', bookId);
+    if (error) throw error;
+  }
+}
+
 /**
  * Fetch all books uploaded by the current user (all statuses: pending, approved, rejected)
  */
@@ -558,6 +578,16 @@ export async function toggleLike(userId: string, bookId: string): Promise<{ like
   }
 }
 
+export async function setLike(userId: string, bookId: string, on: boolean): Promise<void> {
+  if (on) {
+    const { error } = await supabase.from('book_likes').insert({ user_id: userId, book_id: bookId });
+    if (error && error.code !== '23505') throw error;
+  } else {
+    const { error } = await supabase.from('book_likes').delete().eq('user_id', userId).eq('book_id', bookId);
+    if (error) throw error;
+  }
+}
+
 export async function isLiked(userId: string, bookId: string): Promise<boolean> {
   try {
     const { data } = await supabase
@@ -573,61 +603,65 @@ export async function isLiked(userId: string, bookId: string): Promise<boolean> 
 }
 
 /**
- * Reviews: list & submit
+ * Reviews: list & submit (cached 30s + limit 50)
  */
 export async function getReviews(bookId: string): Promise<BookReview[]> {
   try {
-    // Try view review_feed first
-    const { data: feed, error: fErr } = await supabase
-      .from('review_feed')
-      .select('*')
-      .eq('book_id', bookId)
-      .order('created_at', { ascending: false });
+    return await cached(`reviews:${bookId}`, 30_000, async () => {
+      // Try view review_feed first
+      const { data: feed, error: fErr } = await supabase
+        .from('review_feed')
+        .select('*')
+        .eq('book_id', bookId)
+        .order('created_at', { ascending: false })
+        .limit(50);
 
-    if (!fErr && feed) {
-      return feed.map((r: any) => ({
+      if (!fErr && feed) {
+        return feed.map((r: any) => ({
+          id: r.id,
+          book_id: r.book_id,
+          user_id: r.user_id,
+          rating: r.rating,
+          body: r.body,
+          status: r.status || 'visible',
+          created_at: r.created_at,
+          author_name: r.reviewer_name || r.display_name || 'পাঠক',
+          author_avatar: r.reviewer_avatar || null,
+        }));
+      }
+
+      // Direct book_reviews query with profiles join
+      const { data: reviews, error: rErr } = await supabase
+        .from('book_reviews')
+        .select(`
+          id,
+          book_id,
+          user_id,
+          rating,
+          body,
+          status,
+          created_at,
+          profiles(display_name, avatar_url)
+        `)
+        .eq('book_id', bookId)
+        .eq('status', 'visible')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (rErr) throw rErr;
+
+      return (reviews || []).map((r: any) => ({
         id: r.id,
         book_id: r.book_id,
         user_id: r.user_id,
         rating: r.rating,
         body: r.body,
-        status: r.status || 'visible',
+        status: r.status,
         created_at: r.created_at,
-        author_name: r.reviewer_name || r.display_name || 'পাঠক',
-        author_avatar: r.reviewer_avatar || null,
+        author_name: r.profiles?.display_name || 'পাঠক',
+        author_avatar: r.profiles?.avatar_url || null,
       }));
-    }
-
-    // Direct book_reviews query with profiles join
-    const { data: reviews, error: rErr } = await supabase
-      .from('book_reviews')
-      .select(`
-        id,
-        book_id,
-        user_id,
-        rating,
-        body,
-        status,
-        created_at,
-        profiles(display_name, avatar_url)
-      `)
-      .eq('book_id', bookId)
-      .eq('status', 'visible')
-      .order('created_at', { ascending: false });
-
-    if (rErr) throw rErr;
-
-    return (reviews || []).map((r: any) => ({
-      id: r.id,
-      book_id: r.book_id,
-      user_id: r.user_id,
-      rating: r.rating,
-      body: r.body,
-      status: r.status,
-      created_at: r.created_at,
-      author_name: r.profiles?.display_name || 'পাঠক',
-      author_avatar: r.profiles?.avatar_url || null,
-    }));
+    });
   } catch (err) {
     console.warn('getReviews error:', err);
     return [];
@@ -655,6 +689,8 @@ export async function addReview(
 
   if (error) throw error;
 
+  invalidate(`reviews:${bookId}`);
+
   return {
     id: data.id,
     book_id: data.book_id,
@@ -668,7 +704,7 @@ export async function addReview(
 }
 
 /**
- * Moderation: Pending books
+ * Moderation: Pending books (capped at 100)
  */
 export async function getPendingBooks(): Promise<Book[]> {
   try {
@@ -676,7 +712,8 @@ export async function getPendingBooks(): Promise<Book[]> {
       .from('books')
       .select('*')
       .eq('status', 'pending')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(100);
 
     if (error) throw error;
     return (data || []) as Book[];
@@ -687,7 +724,7 @@ export async function getPendingBooks(): Promise<Book[]> {
 }
 
 /**
- * Reports
+ * Reports (capped at 200)
  */
 export async function submitReport(
   reporterId: string,
@@ -711,7 +748,8 @@ export async function getReports(): Promise<Report[]> {
     const { data, error } = await supabase
       .from('reports')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(200);
 
     if (error) throw error;
     return (data || []) as Report[];
@@ -898,7 +936,7 @@ export async function getTopRequests(options: GetTopRequestsOptions = {}): Promi
       .from('book_requests')
       .select(`
         id,
-        user_id,
+        requester_id,
         title,
         author,
         category_id,
@@ -947,7 +985,7 @@ export async function getTopRequests(options: GetTopRequestsOptions = {}): Promi
 
     return (rows || []).map((r: any) => ({
       id: r.id,
-      user_id: r.user_id,
+      user_id: r.requester_id,
       title: r.title,
       author: r.author,
       category_id: r.category_id,

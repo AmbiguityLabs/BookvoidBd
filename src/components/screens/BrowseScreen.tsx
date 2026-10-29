@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Book, Category, Tag } from '../../types';
 import { searchBooks, getCategories, getTags } from '../../api/supabase';
 import { BookCard } from '../ui/BookCard';
@@ -12,11 +12,23 @@ interface BrowseScreenProps {
   onSelectBook: (book: Book) => void;
 }
 
+// Module-scoped filter, page and scroll position cache (preserved across navigation)
+const saved = {
+  q: '',
+  cat: '',
+  tag: '',
+  sort: 'newest' as 'newest' | 'popular' | 'downloads' | 'rating' | 'relevance',
+  page: 1,
+  scrollY: 0,
+};
+
 export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   initialCategory = '',
   onSelectBook,
 }) => {
   const { t, formatNumber, lang } = useI18n();
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   const getInitialPage = () => {
     try {
@@ -26,14 +38,16 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         return p > 0 ? p : 1;
       }
     } catch {}
-    return 1;
+    return initialCategory ? 1 : (saved.page || 1);
   };
 
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState(initialCategory);
-  const [selectedTag, setSelectedTag] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'downloads' | 'rating' | 'relevance'>('newest');
+  const [query, setQuery] = useState(initialCategory ? '' : saved.q);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialCategory ? '' : saved.q);
+  const [selectedCategory, setSelectedCategory] = useState(initialCategory || saved.cat);
+  const [selectedTag, setSelectedTag] = useState<string>(initialCategory ? '' : saved.tag);
+  const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'downloads' | 'rating' | 'relevance'>(
+    initialCategory ? 'newest' : saved.sort
+  );
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -45,13 +59,42 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 20;
 
-  // 300ms search debounce
+  // Persist current browse state into module scope
+  useEffect(() => {
+    saved.q = query;
+    saved.cat = selectedCategory;
+    saved.tag = selectedTag;
+    saved.sort = sortBy;
+    saved.page = currentPage;
+  }, [query, selectedCategory, selectedTag, sortBy, currentPage]);
+
+  // Save scroll position on unmount
+  useEffect(() => {
+    return () => {
+      saved.scrollY = window.scrollY;
+    };
+  }, []);
+
+  // Restore scroll position after initial data load if returning to browse
+  const restoredScroll = useRef(false);
+  useEffect(() => {
+    if (!loading && books.length > 0 && !restoredScroll.current && saved.scrollY > 0) {
+      restoredScroll.current = true;
+      requestAnimationFrame(() => window.scrollTo(0, saved.scrollY));
+    }
+  }, [loading, books.length]);
+
+  // S3: 300ms search debounce that only resets page to 1 when query actually changes
+  const lastQ = useRef(query);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
-      setCurrentPage(1);
-      if (query.trim()) {
-        setSortBy('relevance');
+      if (query !== lastQ.current) {
+        lastQ.current = query;
+        setCurrentPage(1);
+        if (query.trim()) {
+          setSortBy('relevance');
+        }
       }
     }, 300);
     return () => clearTimeout(timer);
@@ -63,14 +106,25 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     getTags().then(setTags).catch(console.warn);
   }, []);
 
+  // Handle explicit initialCategory reset
   useEffect(() => {
     if (initialCategory) {
+      saved.q = '';
+      saved.cat = initialCategory;
+      saved.tag = '';
+      saved.sort = 'newest';
+      saved.page = 1;
+      saved.scrollY = 0;
+      setQuery('');
+      setDebouncedQuery('');
       setSelectedCategory(initialCategory);
+      setSelectedTag('');
+      setSortBy('newest');
       setCurrentPage(1);
     }
   }, [initialCategory]);
 
-  // Fetch books for current page
+  // Fetch books for current page (lang removed from deps, uses langRef for errors)
   useEffect(() => {
     let active = true;
     const offset = (currentPage - 1) * PAGE_SIZE;
@@ -94,7 +148,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         }
       } catch (err: any) {
         if (active) {
-          setError(err?.message || (lang === 'bn' ? 'বই অনুসন্ধান করতে সমস্যা হয়েছে।' : 'Could not complete catalog search.'));
+          setError(err?.message || (langRef.current === 'bn' ? 'বই অনুসন্ধান করতে সমস্যা হয়েছে।' : 'Could not complete catalog search.'));
         }
       } finally {
         if (active) setLoading(false);
@@ -105,7 +159,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, currentPage, lang]);
+  }, [debouncedQuery, selectedCategory, selectedTag, sortBy, currentPage]);
 
   useEffect(() => {
     const handleBooksChanged = () => {

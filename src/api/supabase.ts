@@ -1228,7 +1228,7 @@ export async function getPublicProfile(userId: string): Promise<{
   // Fallback to profiles table
   const { data: pData, error: pError } = await supabase
     .from('profiles')
-    .select('id, display_name, username, avatar_url, bio, created_at')
+    .select('id, display_name, username, avatar_url, banner_url, preferences, bio, created_at')
     .eq('id', userId)
     .maybeSingle();
 

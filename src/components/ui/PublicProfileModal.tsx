@@ -125,6 +125,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
   const displayName = profile?.display_name || uploaderNameFallback || (lang === 'bn' ? 'ব্যবহারকারী' : 'Contributor');
   const initialLetter = displayName.trim().charAt(0).toUpperCase() || 'ব';
+  const customBannerUrl = (profile as any)?.banner_url || (profile as any)?.preferences?.banner_url || null;
 
   return (
     <div
@@ -141,10 +142,29 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
         {/* ========================================================================= */}
         {/* 1. YOUTUBE-STYLE PANORAMIC CHANNEL BANNER */}
         {/* ========================================================================= */}
-        <div className="h-32 sm:h-44 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative shrink-0 p-4 sm:p-6 flex items-start justify-between">
+        <div className="h-32 sm:h-44 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative shrink-0 p-4 sm:p-6 flex items-start justify-between overflow-hidden">
+          {customBannerUrl && (
+            <>
+              <img
+                src={customBannerUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover"
+                onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-black/30 pointer-events-none" />
+            </>
+          )}
+
           {/* Subtle Ambient Glow */}
-          <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none -mr-16 -mt-16" />
-          <div className="absolute bottom-0 left-1/3 w-40 h-40 bg-teal-300/10 rounded-full blur-xl pointer-events-none" />
+          {!customBannerUrl && (
+            <>
+              <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none -mr-16 -mt-16" />
+              <div className="absolute bottom-0 left-1/3 w-40 h-40 bg-teal-300/10 rounded-full blur-xl pointer-events-none" />
+            </>
+          )}
 
           <div className="relative z-10 flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-xs text-white text-[11px] font-mono tracking-wider font-semibold border border-white/15">

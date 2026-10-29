@@ -93,6 +93,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   // Theme
   const selectedTheme = user?.preferences?.theme || 'system';
 
+  // Active banner
+  const activeBanner = bannerPreviewUrl || user?.banner_url || user?.preferences?.banner_url || null;
+
   // Fetch all user statistics and content
   const fetchProfileData = useCallback(async () => {
     if (!user) {
@@ -523,22 +526,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             aria-label="User Profile Header"
             className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card overflow-hidden"
           >
-            {/* Rich Gradient Header Canvas */}
-            <div className="h-36 sm:h-48 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative p-4 sm:p-6 flex items-start justify-between">
-              {/* Subtle Ambient Decorative Circles */}
+            {/* Rich Gradient or Custom Uploaded Banner Header Canvas */}
+            <div className="h-36 sm:h-52 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative p-4 sm:p-6 flex items-start justify-between overflow-hidden">
+              {/* Custom Uploaded Banner Image */}
+              {activeBanner && (
+                <img
+                  src={activeBanner}
+                  alt="Profile Banner"
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              )}
+
+              {/* Gradient Scrim for Contrast & Legibility */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/25 to-black/35 pointer-events-none" />
+
+              {/* Subtle Ambient Decorative Circles (Fallback Depth) */}
               <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-2xl pointer-events-none -mr-20 -mt-20" />
               <div className="absolute bottom-0 left-1/4 w-40 h-40 bg-teal-400/10 rounded-full blur-xl pointer-events-none -mb-10" />
 
-              {/* Top Banner Actions */}
-              <div className="relative z-10 text-[11px] font-mono tracking-widest uppercase font-semibold text-white/70">
-                {lang === 'bn' ? 'ই-বুকবিডি পাঠক কার্ড' : 'e-bookBd Reader ID'}
+              {/* Hidden Banner File Input */}
+              <input
+                type="file"
+                ref={bannerFileInputRef}
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleBannerFileChange}
+                className="hidden"
+              />
+
+              {/* Top Banner Left Brand Pill */}
+              <div className="relative z-10 flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-mono tracking-wider uppercase font-semibold border border-white/15">
+                  {lang === 'bn' ? 'ই-বুকবিডি পাঠক কার্ড' : 'e-bookBd Reader ID'}
+                </span>
               </div>
 
-              <div className="relative z-10 flex items-center gap-2">
+              {/* Top Banner Right Controls (Upload Banner, Remove Banner, Notifications) */}
+              <div className="relative z-10 flex items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => bannerFileInputRef.current?.click()}
+                  className="relative p-2 sm:px-3 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-all border border-white/20 flex items-center gap-1.5 text-xs font-medium shadow-xs touch-press"
+                  title={lang === 'bn' ? 'ব্যানার ছবি আপলোড করুন' : 'Upload custom banner'}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {lang === 'bn' ? 'ব্যানার পরিবর্তন' : 'Change Banner'}
+                  </span>
+                </button>
+
+                {activeBanner && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveBanner}
+                    className="relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white/80 hover:text-white backdrop-blur-md transition-all border border-white/20 flex items-center justify-center shadow-xs touch-press"
+                    title={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset to default banner'}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleOpenNotifications}
-                  className="relative p-2 rounded-xl bg-black/25 hover:bg-black/40 text-white backdrop-blur-xs transition-colors border border-white/10"
+                  className="relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-colors border border-white/20"
                   title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1114,7 +1164,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <span className="text-xs font-semibold text-[var(--ink)]">
-                {lang === 'bn' ? 'প্রোফাইল ছবি (সর্বোচ্চ ২ MB)' : 'Profile Photo (max 2 MB)'}
+                {lang === 'bn' ? 'প্রোফাইল ছবি' : 'Profile Avatar'}
               </span>
               <input
                 type="file"
@@ -1123,13 +1173,64 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 onChange={handleAvatarFileChange}
                 className="hidden"
               />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'ছবি নির্বাচন' : 'Change Avatar'}</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Banner Upload Preview */}
+          <div className="flex flex-col gap-2.5 p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink)]">
+                {lang === 'bn' ? 'প্রোফাইল ব্যানার (৩:১ প্যানোরামিক অনুপাত)' : 'Profile Banner (3:1 Panoramic)'}
+              </span>
+              {activeBanner && (
+                <button
+                  type="button"
+                  onClick={handleRemoveBanner}
+                  className="text-[11px] text-[var(--danger)] hover:underline flex items-center gap-1 font-medium"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Remove Banner'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="relative w-full h-24 rounded-xl overflow-hidden border border-[var(--line)] bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E]">
+              {activeBanner ? (
+                <img
+                  src={activeBanner}
+                  alt="Banner Preview"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-white/70 text-xs font-mono">
+                  {lang === 'bn' ? 'ডিফল্ট লাইব্রেরি গ্র্যাডিয়েন্ট' : 'Default Emerald Gradient'}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-[var(--muted)]">
+                {lang === 'bn' ? 'JPG, PNG বা WebP' : 'JPG, PNG or WebP'}
+              </span>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => bannerFileInputRef.current?.click()}
               >
-                <span>{lang === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Change Photo'}</span>
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'ব্যানার আপলোড করুন' : 'Upload Banner'}</span>
               </Button>
             </div>
           </div>
@@ -1191,6 +1292,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           setAvatarPreviewUrl(r.previewUrl);
           setAvatarSource(null);
         }}
+      />
+
+      <ImageEditorModal
+        isOpen={!!bannerSource}
+        mode="banner"
+        initialImageFile={bannerSource}
+        onClose={() => setBannerSource(null)}
+        onApply={handleApplyBanner}
       />
 
       {/* ========================================================================= */}

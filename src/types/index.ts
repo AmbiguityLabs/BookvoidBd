@@ -191,12 +191,22 @@ export interface UploadPlanSingle {
   mode: 'single';
   url: string;
   headers?: Record<string, string>;
+  // Worker proxy fields (issued by /upload/init)
+  canProxy?: boolean;
+  psig?: string;
+  pexp?: number;
+  proxyMax?: number;
 }
 
 export interface UploadPlanMulti {
   mode: 'multi';
   chunk: number;
   urls: string[];
+  // Worker proxy fields (issued by /upload/init)
+  canProxy?: boolean;
+  psigs?: string[];
+  pexp?: number;
+  proxyMax?: number;
 }
 
 export interface UploadPlanExists {

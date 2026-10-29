@@ -5,7 +5,7 @@
  */
 
 import { WORKER_BASE_URL } from './config';
-import type { UploadInitResponse, UploadCompleteResponse } from '../types';
+import type { UploadInitResponse, UploadCompleteResponse, UploadPlanSingle, UploadPlanMulti } from '../types';
 
 export class WorkerApiError extends Error {
   status: number;
@@ -124,17 +124,33 @@ export async function initUpload(
 }
 
 /**
+ * Decide where a part goes: through the Worker's streaming proxy (/upload/part, signed ticket
+ * from /upload/init) when the Worker allows it, otherwise straight to the storage URL.
+ */
+function partEndpoint(plan: UploadPlanSingle | UploadPlanMulti, index: number): { url: string; viaWorker: boolean } {
+  const target = plan.mode === 'multi' ? plan.urls[index] : plan.url;
+  const sig = plan.mode === 'multi' ? plan.psigs?.[index] : plan.psig;
+  if (plan.canProxy && sig && plan.pexp) {
+    const base = WORKER_BASE_URL.replace(/\/$/, '');
+    return {
+      url: `${base}/upload/part?u=${encodeURIComponent(target)}&s=${encodeURIComponent(sig)}&e=${plan.pexp}`,
+      viaWorker: true,
+    };
+  }
+  return { url: target, viaWorker: false };
+}
+
+/**
  * Helper to upload an individual part with isolated 5x retry & exponential backoff
  */
 async function uploadPartWithRetry(
   partIndex: number,
   chunkBlob: Blob,
-  targetUrl: string,
+  endpoint: { url: string; viaWorker: boolean },
   onPartProgress: (loaded: number) => void,
   abortSignal?: AbortSignal,
   maxRetries = 5
 ): Promise<string> {
-  const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(targetUrl)}`;
   let lastError: any = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -199,7 +215,7 @@ async function uploadPartWithRetry(
           reject(new Error(`ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে (পার্ট ${partIndex + 1})`));
         };
 
-        xhr.open('PUT', proxyUploadUrl);
+        xhr.open('PUT', endpoint.url);
         xhr.send(chunkBlob);
       });
 
@@ -261,10 +277,17 @@ export async function uploadToHuggingFace(
 
       xhr.onerror = () => reject(new Error('ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে।'));
 
-      const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(plan.url)}`;
-      xhr.open('PUT', proxyUploadUrl);
+      const ep = partEndpoint(plan, 0);
+      xhr.open('PUT', ep.url);
       if (plan.headers) {
-        xhr.setRequestHeader('x-forward-headers', JSON.stringify(plan.headers));
+        if (ep.viaWorker) {
+          xhr.setRequestHeader('x-forward-headers', JSON.stringify(plan.headers));
+        } else {
+          for (const [k, v] of Object.entries(plan.headers)) {
+            if (/^(content-length|host)$/i.test(k)) continue;
+            xhr.setRequestHeader(k, String(v));
+          }
+        }
       }
       xhr.send(file);
     });
@@ -278,6 +301,7 @@ export async function uploadToHuggingFace(
 
   // 3. Plan mode === 'multi': Parallel upload pool (Concurrency 4) with independent retries
   if (plan.mode === 'multi') {
+    const multiPlan = plan;
     const CONCURRENCY = 4;
     const { chunk: chunkSize, urls: partUrls } = plan;
     const totalParts = partUrls.length;
@@ -304,12 +328,12 @@ export async function uploadToHuggingFace(
         const end = Math.min(file.size, start + chunkSize);
         // Zero-copy slice: creates a light Blob chunk without reading entire file into RAM
         const chunkBlob = file.slice(start, end);
-        const targetUrl = partUrls[i];
+        const endpoint = partEndpoint(multiPlan, i);
 
         const etag = await uploadPartWithRetry(
           i,
           chunkBlob,
-          targetUrl,
+          endpoint,
           (partLoaded) => {
             loadedBytesPerPart[i] = partLoaded;
             updateOverallProgress();

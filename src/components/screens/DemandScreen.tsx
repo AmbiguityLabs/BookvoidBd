@@ -151,8 +151,27 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       return;
     }
 
-    if (!newTitle.trim()) {
+    const cleanTitle = newTitle.trim();
+    const cleanAuthor = newAuthor.trim();
+    const cleanNote = newNote.trim();
+
+    if (!cleanTitle) {
       setFormError(lang === 'bn' ? 'বইয়ের নাম লিখুন' : 'Please provide the title of the book.');
+      return;
+    }
+
+    if (cleanTitle.length < 2 || cleanTitle.length > 200) {
+      setFormError(lang === 'bn' ? 'বইয়ের নাম ২ থেকে ২০০ অক্ষরের মধ্যে হতে হবে।' : 'Title must be between 2 and 200 characters.');
+      return;
+    }
+
+    if (cleanAuthor.length > 100) {
+      setFormError(lang === 'bn' ? 'লেখকের নাম ১০০ অক্ষরের বেশি হতে পারবে না।' : 'Author name cannot exceed 100 characters.');
+      return;
+    }
+
+    if (cleanNote.length > 500) {
+      setFormError(lang === 'bn' ? 'নোট বা বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Note cannot exceed 500 characters.');
       return;
     }
 
@@ -162,10 +181,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
     try {
       const parsedCatId = newCatId ? parseInt(newCatId, 10) : null;
       await createBookRequest({
-        title: newTitle,
-        author: newAuthor,
+        title: cleanTitle,
+        author: cleanAuthor,
         categoryId: parsedCatId,
-        note: newNote,
+        note: cleanNote,
       });
 
       setModalOpen(false);

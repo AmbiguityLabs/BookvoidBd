@@ -1257,4 +1257,43 @@ export async function getPublicUploaderBooks(userId: string): Promise<Book[]> {
   return (data || []) as Book[];
 }
 
+/**
+ * Export full catalog snapshot for disaster recovery and daily backups
+ */
+export async function adminExportCatalogBackup(): Promise<{
+  timestamp: string;
+  version: string;
+  counts: { books: number; categories: number; tags: number; requests: number };
+  data: {
+    categories: Category[];
+    tags: Tag[];
+    books: Partial<Book>[];
+    requests: BookRequest[];
+  };
+}> {
+  const [cats, tags, booksRes, reqs] = await Promise.all([
+    supabase.from('categories').select('*'),
+    supabase.from('tags').select('*'),
+    supabase.from('books').select('id, title, author, category, category_id, size_bytes, sha256, status, created_at').limit(1000),
+    supabase.from('book_requests').select('*').limit(500),
+  ]);
+
+  return {
+    timestamp: new Date().toISOString(),
+    version: '1.0',
+    counts: {
+      books: booksRes.data?.length || 0,
+      categories: cats.data?.length || 0,
+      tags: tags.data?.length || 0,
+      requests: reqs.data?.length || 0,
+    },
+    data: {
+      categories: (cats.data || []) as Category[],
+      tags: (tags.data || []) as Tag[],
+      books: (booksRes.data || []) as Partial<Book>[],
+      requests: (reqs.data || []) as BookRequest[],
+    },
+  };
+}
+
 

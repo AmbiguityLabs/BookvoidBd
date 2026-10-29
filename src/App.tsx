@@ -27,7 +27,7 @@ const ProfileScreen    = lz(() => import('./components/screens/ProfileScreen'), 
 const AdminScreen      = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
 function MainApp() {
-  const { user } = useAuth();
+  const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
 
   const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -103,6 +103,22 @@ function MainApp() {
       // Check for standard tabs
       if (['home', 'browse', 'demand', 'upload', 'library', 'profile', 'admin'].includes(cleanPath) || cleanPath === '') {
         const targetTab = (cleanPath === '' ? 'home' : cleanPath) as any;
+
+        // Security check for admin route
+        if (targetTab === 'admin') {
+          if (!authLoading && !user) {
+            openAuthModal('signin');
+            setCurrentTab('home');
+            window.location.hash = '#/';
+            return;
+          }
+          if (!authLoading && user && !isAdminOrMod) {
+            setCurrentTab('home');
+            window.location.hash = '#/';
+            return;
+          }
+        }
+
         setCurrentTab(targetTab);
         setSelectedBook(null);
         document.title = getTabTitle(targetTab);
@@ -121,7 +137,7 @@ function MainApp() {
       window.removeEventListener('hashchange', syncHash);
       window.removeEventListener('popstate', syncHash);
     };
-  }, []);
+  }, [user, isAdminOrMod, authLoading, openAuthModal, selectedBook]);
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
@@ -149,6 +165,11 @@ function MainApp() {
   };
 
   const handleTabChange = (tab: string) => {
+    if (tab === 'admin' && !isAdminOrMod) {
+      if (!user) openAuthModal('signin');
+      return;
+    }
+
     setSelectedBook(null);
     if (tab === 'browse') {
       setBrowseCategory('');

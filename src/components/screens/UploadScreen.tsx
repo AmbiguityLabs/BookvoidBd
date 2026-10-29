@@ -169,8 +169,27 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     }
 
     const errors: Record<string, string> = {};
-    if (!title.trim()) errors.title = lang === 'bn' ? 'বইয়ের নাম লিখুন' : 'Title is required';
-    if (!author.trim()) errors.author = lang === 'bn' ? 'লেখকের নাম লিখুন' : 'Author name is required';
+    const cleanTitle = title.trim();
+    const cleanAuthor = author.trim();
+
+    if (!cleanTitle) {
+      errors.title = lang === 'bn' ? 'বইয়ের নাম লিখুন' : 'Title is required';
+    } else if (cleanTitle.length < 2) {
+      errors.title = lang === 'bn' ? 'বইয়ের নাম অন্তত ২ অক্ষরের হতে হবে' : 'Title must be at least 2 characters';
+    } else if (cleanTitle.length > 200) {
+      errors.title = lang === 'bn' ? 'বইয়ের নাম সর্বোচ্চ ২০০ অক্ষরের হতে পারবে' : 'Title cannot exceed 200 characters';
+    }
+
+    if (!cleanAuthor) {
+      errors.author = lang === 'bn' ? 'লেখকের নাম লিখুন' : 'Author name is required';
+    } else if (cleanAuthor.length > 100) {
+      errors.author = lang === 'bn' ? 'লেখকের নাম সর্বোচ্চ ১০০ অক্ষরের হতে পারবে' : 'Author name cannot exceed 100 characters';
+    }
+
+    if (description.trim().length > 1000) {
+      errors.description = lang === 'bn' ? 'বিবরণ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে' : 'Description cannot exceed 1000 characters';
+    }
+
     if (!category.trim()) errors.category = lang === 'bn' ? 'ক্যাটাগরি নির্বাচন করুন' : 'Category is required';
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
     if (!rightsConfirmed) errors.rights = lang === 'bn' ? 'অধিকার নিশ্চিতকরণ আবশ্যক' : 'Confirmation is required';

@@ -17,10 +17,11 @@ export const AuthModal: React.FC = () => {
     closeAuthModal,
     signIn,
     signUp,
+    resetPassword,
   } = useAuth();
   const { t, lang } = useI18n();
 
-  const [mode, setMode] = useState<'signin' | 'signup'>(authModalMode);
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(authModalMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -30,16 +31,37 @@ export const AuthModal: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  // Anti-spam & rate limiting state
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutRemaining, setLockoutRemaining] = useState(0);
+
   useEffect(() => {
     setMode(authModalMode);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setPassword('');
   }, [authModalMode, isAuthModalOpen]);
+
+  // Lockout countdown timer
+  useEffect(() => {
+    if (lockoutRemaining <= 0) return;
+    const timer = setInterval(() => {
+      setLockoutRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lockoutRemaining]);
 
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isAuthModalOpen) {
+        setPassword('');
         closeAuthModal();
       }
     };
@@ -49,42 +71,119 @@ export const AuthModal: React.FC = () => {
 
   if (!isAuthModalOpen) return null;
 
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (!email.trim() || !password) {
+    if (lockoutRemaining > 0) {
+      setErrorMsg(
+        lang === 'bn'
+          ? `অতিরিক্ত ভুল চেষ্টার কারণে একাউন্ট ${lockoutRemaining} সেকেন্ডের জন্য স্থগিত রাখা হয়েছে।`
+          : `Too many failed attempts. Please wait ${lockoutRemaining}s before trying again.`
+      );
+      return;
+    }
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMsg(lang === 'bn' ? 'অনুগ্রহ করে ইমেইল ঠিকানা দিন।' : 'Please enter your email address.');
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg(lang === 'bn' ? 'অনুগ্রহ করে সঠিক ইমেইল ফরম্যাট লিখুন।' : 'Please enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'forgot') {
+      setIsSubmitting(true);
+      try {
+        const res = await resetPassword(cleanEmail);
+        if (res.success) {
+          setSuccessMsg(res.error || (lang === 'bn' ? 'পাসওয়ার্ড রিসেট লিঙ্ক আপনার ইমেইলে পাঠানো হয়েছে।' : 'Password reset link sent to your email.'));
+        } else {
+          setErrorMsg(res.error || (lang === 'bn' ? 'রিসেট লিঙ্ক পাঠানো যায়নি।' : 'Could not send reset link.'));
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || (lang === 'bn' ? 'ত্রুটি ঘটেছে।' : 'An error occurred.'));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (!password) {
       setErrorMsg(t.auth?.emailPasswordRequired || 'Email and password are required.');
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMsg(t.auth?.passwordMinLength || 'Password must be at least 6 characters.');
+    if (password.length < 8) {
+      setErrorMsg(lang === 'bn' ? 'পাসওয়ার্ড অন্তত ৮ অক্ষরের হতে হবে।' : 'Password must be at least 8 characters long.');
       return;
+    }
+
+    if (mode === 'signup') {
+      const hasLetter = /[a-zA-Z]/.test(password);
+      const hasNumber = /[0-9]/.test(password);
+      if (!hasLetter || !hasNumber) {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'পাসওয়ার্ডে অন্তত একটি বর্ণ এবং একটি সংখ্যা থাকা আবশ্যক।'
+            : 'Password must contain both letters and numbers for safety.'
+        );
+        return;
+      }
+
+      if (!displayName.trim() || !username.trim()) {
+        setErrorMsg(t.auth?.nameUsernameRequired || 'Full name and username are required.');
+        return;
+      }
+
+      const cleanUsername = username.trim().toLowerCase();
+      if (!/^[a-z0-9_]{3,30}$/.test(cleanUsername)) {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের মধ্যে হতে হবে (ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।'
+            : 'Username must be 3-30 lowercase characters, digits, or underscore.'
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
 
     try {
       if (mode === 'signin') {
-        const res = await signIn(email, password);
+        const res = await signIn(cleanEmail, password);
         if (!res.success) {
-          setErrorMsg(res.error || (lang === 'bn' ? 'লগইন ব্যর্থ হয়েছে।' : 'Sign in failed.'));
+          const nextAttempts = failedAttempts + 1;
+          setFailedAttempts(nextAttempts);
+          if (nextAttempts >= 5) {
+            setLockoutRemaining(60);
+            setErrorMsg(
+              lang === 'bn'
+                ? 'পরপর ৫ বার ভুল চেষ্টার কারণে ৬০ সেকেন্ডের জন্য লগইন স্থগিত করা হয়েছে।'
+                : 'Account locked for 60 seconds due to repeated failed attempts.'
+            );
+          } else {
+            setErrorMsg(res.error || (lang === 'bn' ? 'লগইন ব্যর্থ হয়েছে।' : 'Sign in failed.'));
+          }
+          setPassword('');
         } else {
+          setFailedAttempts(0);
+          setPassword('');
           closeAuthModal();
         }
       } else {
-        if (!displayName.trim() || !username.trim()) {
-          setErrorMsg(t.auth?.nameUsernameRequired || 'Full name and username are required.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        const res = await signUp(email, password, displayName, username);
+        const res = await signUp(cleanEmail, password, displayName.trim(), username.trim());
         if (!res.success) {
           setErrorMsg(res.error || (lang === 'bn' ? 'নিবন্ধন প্রক্রিয়া ব্যর্থ হয়েছে।' : 'Registration failed.'));
+          setPassword('');
         } else {
+          setPassword('');
           if (res.error) {
             setSuccessMsg(res.error);
           } else {
@@ -94,6 +193,7 @@ export const AuthModal: React.FC = () => {
       }
     } catch (err: any) {
       setErrorMsg(err.message || (lang === 'bn' ? 'নেটওয়ার্ক সংযোগ সমস্যা।' : 'Network connection issue.'));
+      setPassword('');
     } finally {
       setIsSubmitting(false);
     }
@@ -130,18 +230,25 @@ export const AuthModal: React.FC = () => {
               >
                 {mode === 'signin'
                   ? (t.auth?.signInTitle || 'Welcome Back')
-                  : (t.auth?.signUpTitle || 'Join the Library')}
+                  : mode === 'signup'
+                  ? (t.auth?.signUpTitle || 'Join the Library')
+                  : (lang === 'bn' ? 'পাসওয়ার্ড পুনরুদ্ধার' : 'Reset Password')}
               </h2>
               <p className="text-xs text-[var(--muted)]">
                 {mode === 'signin'
                   ? (t.auth?.signInSubtitle || 'Sign in to access your library')
-                  : (t.auth?.signUpSubtitle || 'Create a free reader account in seconds')}
+                  : mode === 'signup'
+                  ? (t.auth?.signUpSubtitle || 'Create a free reader account in seconds')
+                  : (lang === 'bn' ? 'আপনার অ্যাকাউন্টের ইমেইল ঠিকানা লিখুন' : 'Enter your registered email address')}
               </p>
             </div>
           </div>
 
           <button
-            onClick={closeAuthModal}
+            onClick={() => {
+              setPassword('');
+              closeAuthModal();
+            }}
             className="w-9 h-9 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
             aria-label="Close"
           >
@@ -241,33 +348,50 @@ export const AuthModal: React.FC = () => {
             inputMode="email"
           />
 
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-[var(--ink)]">
-                {t.auth?.password || 'Password'}
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="text-[11px] text-[var(--brand)] hover:underline focus-visible:outline-hidden"
-              >
-                {showPassword
-                  ? (lang === 'bn' ? 'লুকান' : 'Hide')
-                  : (lang === 'bn' ? 'দেখান' : 'Show')}
-              </button>
+          {mode !== 'forgot' && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-[var(--ink)]">
+                  {t.auth?.password || 'Password'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="text-[11px] text-[var(--brand)] hover:underline focus-visible:outline-hidden"
+                >
+                  {showPassword
+                    ? (lang === 'bn' ? 'লুকান' : 'Hide')
+                    : (lang === 'bn' ? 'দেখান' : 'Show')}
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={lang === 'bn' ? 'কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড' : 'At least 8 characters (letters & numbers)'}
+                  required
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-all"
+                />
+              </div>
+              {mode === 'signin' && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      setErrorMsg(null);
+                      setSuccessMsg(null);
+                    }}
+                    className="text-[11px] text-[var(--muted)] hover:text-[var(--brand)] hover:underline"
+                  >
+                    {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot password?'}
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.auth?.passwordPlaceholder || 'At least 6 characters'}
-                required
-                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-all"
-              />
-            </div>
-          </div>
+          )}
 
           <div className="pt-2">
             <Button
@@ -276,10 +400,15 @@ export const AuthModal: React.FC = () => {
               size="md"
               fullWidth
               loading={isSubmitting}
+              disabled={lockoutRemaining > 0}
             >
-              {mode === 'signin'
+              {lockoutRemaining > 0
+                ? (lang === 'bn' ? `${lockoutRemaining} সেকেন্ড অপেক্ষা করুন` : `Wait ${lockoutRemaining}s`)
+                : mode === 'signin'
                 ? (t.auth?.signInBtn || 'Sign In')
-                : (t.auth?.signUpBtn || 'Create Account')}
+                : mode === 'signup'
+                ? (t.auth?.signUpBtn || 'Create Account')
+                : (lang === 'bn' ? 'রিসেট লিঙ্ক পাঠান' : 'Send Reset Link')}
             </Button>
           </div>
 
@@ -295,7 +424,7 @@ export const AuthModal: React.FC = () => {
                   {t.auth?.switchToSignUp || 'Create one'}
                 </button>
               </p>
-            ) : (
+            ) : mode === 'signup' ? (
               <p>
                 {t.auth?.haveAccount || 'Already have an account?'}{' '}
                 <button
@@ -304,6 +433,16 @@ export const AuthModal: React.FC = () => {
                   className="font-semibold text-[var(--brand)] hover:underline"
                 >
                   {t.auth?.switchToSignIn || 'Sign in here'}
+                </button>
+              </p>
+            ) : (
+              <p>
+                <button
+                  type="button"
+                  onClick={() => setMode('signin')}
+                  className="font-semibold text-[var(--brand)] hover:underline"
+                >
+                  ← {lang === 'bn' ? 'লগইনে ফিরে যান' : 'Back to Sign In'}
                 </button>
               </p>
             )}

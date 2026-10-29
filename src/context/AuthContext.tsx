@@ -23,6 +23,7 @@ interface AuthContextType {
   closeAuthModal: () => void;
   signIn: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   signUp: (email: string, pass: string, displayName: string, username: string) => Promise<{ success: boolean; error?: string }>;
+  resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   updatePreferences: (prefs: Partial<UserPreferences>) => Promise<void>;
   updateProfileDetails: (details: { display_name?: string; bio?: string }) => Promise<{ success: boolean; error?: string }>;
@@ -65,7 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           display_name: userMetadata?.display_name || userMetadata?.username || 'পাঠক',
           avatar_url: null,
           bio: null,
-          role: email === 'sb2127061@gmail.com' ? 'admin' : 'user',
+          role: (userMetadata?.role === 'admin' || userMetadata?.role === 'moderator') ? userMetadata.role : 'user',
           banned: false,
           preferences: {
             theme: 'light',
@@ -292,6 +293,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, loadProfile]);
 
+  // Password recovery via Supabase Auth
+  const resetPassword = useCallback(async (email: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const cleanEmail = email.trim();
+      if (!cleanEmail) {
+        return { success: false, error: 'অনুগ্রহ করে ইমেইল ঠিকানা প্রদান করুন।' };
+      }
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/#/profile`,
+      });
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      return { success: true, error: 'পাসওয়ার্ড রিসেট লিঙ্ক আপনার ইমেইলে পাঠানো হয়েছে।' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'রিসেট অনুরোধ সম্পন্ন করা যায়নি।' };
+    }
+  }, []);
+
   const role: UserRole = user?.role || 'user';
   const isAdmin = role === 'admin';
   const isAdminOrMod = role === 'admin' || role === 'moderator';
@@ -300,11 +320,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       user, supabaseUser, token, role, isAdminOrMod, isAdmin, isLoading,
       isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal,
-      signIn, signUp, signOut, updatePreferences, updateProfileDetails, refreshProfile,
+      signIn, signUp, resetPassword, signOut, updatePreferences, updateProfileDetails, refreshProfile,
     }),
     [user, supabaseUser, token, role, isAdminOrMod, isAdmin, isLoading,
      isAuthModalOpen, authModalMode, openAuthModal, closeAuthModal,
-     signIn, signUp, signOut, updatePreferences, updateProfileDetails, refreshProfile]
+     signIn, signUp, resetPassword, signOut, updatePreferences, updateProfileDetails, refreshProfile]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

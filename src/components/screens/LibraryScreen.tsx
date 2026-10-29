@@ -68,11 +68,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     };
 
     window.addEventListener('ebookbd:books_changed', handleRefetch);
-    window.addEventListener('focus', handleRefetch);
 
     return () => {
       window.removeEventListener('ebookbd:books_changed', handleRefetch);
-      window.removeEventListener('focus', handleRefetch);
     };
   }, [loadLibraryData]);
 

@@ -28,6 +28,49 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
+  // 1. Force HTTPS in production
+  app.use((req, res, next) => {
+    if (isProd) {
+      const proto = req.headers['x-forwarded-proto'];
+      if (proto && proto !== 'https') {
+        const host = req.headers.host;
+        return res.redirect(301, `https://${host}${req.url}`);
+      }
+    }
+    next();
+  });
+
+  // 2. Comprehensive Security Headers
+  app.use((_req, res, next) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // 3. In-memory IP rate limiter to stop spam/abuse
+  const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  app.use('/api/', (req, res, next) => {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const entry = rateLimitMap.get(ip);
+
+    if (!entry || now > entry.resetAt) {
+      rateLimitMap.set(ip, { count: 1, resetAt: now + 60_000 });
+      return next();
+    }
+
+    entry.count += 1;
+    // Allow up to 120 requests per minute per IP for API operations
+    if (entry.count > 120) {
+      return res.status(429).json({ error: 'অতিরিক্ত অনুরোধ করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' });
+    }
+    next();
+  });
+
   app.use(compression({
     filter: (req, res) => !req.path.startsWith('/api/') && compression.filter(req, res), // never touch PDF/range streams
   }));

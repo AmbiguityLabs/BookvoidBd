@@ -282,7 +282,20 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       openAuthModal('signin');
       return;
     }
-    if (!reviewBody.trim()) return;
+    const cleanReview = reviewBody.trim();
+    if (!cleanReview) return;
+
+    if (cleanReview.length < 3) {
+      setToastMessage(lang === 'bn' ? 'রিভিউ অন্তত ৩ অক্ষরের হতে হবে।' : 'Review must be at least 3 characters.');
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
+
+    if (cleanReview.length > 1000) {
+      setToastMessage(lang === 'bn' ? 'রিভিউ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে।' : 'Review cannot exceed 1000 characters.');
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
 
     setSubmittingReview(true);
     try {
@@ -291,7 +304,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         user.id,
         user.display_name || user.username || 'Reader',
         reviewRating,
-        reviewBody
+        cleanReview
       );
       setReviews((prev) => [newRev, ...prev.filter((r) => r.id !== newRev.id)]);
       setReviewBody('');
@@ -312,8 +325,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       return;
     }
 
+    const cleanDetails = reportDetails.trim();
+    if (cleanDetails.length > 500) {
+      alert(lang === 'bn' ? 'অভিযোগের বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Report details cannot exceed 500 characters.');
+      return;
+    }
+
     try {
-      await submitReport(user.id, 'book', book.id, reportReason, reportDetails);
+      await submitReport(user.id, 'book', book.id, reportReason, cleanDetails);
       setReportSuccess(true);
       setTimeout(() => {
         setIsReportOpen(false);

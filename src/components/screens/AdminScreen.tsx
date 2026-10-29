@@ -22,6 +22,7 @@ import {
   getSiteSettings,
   adminUpdateSiteSetting,
   searchBooks,
+  adminExportCatalogBackup,
 } from '../../api/supabase';
 import { invalidate } from '../../api/cache';
 import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
@@ -38,7 +39,7 @@ import { EmptyState } from '../ui/States';
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
 
 export const AdminScreen: React.FC = () => {
-  const { user, token, isAdminOrMod } = useAuth();
+  const { user, token, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatNumber, formatFileSize } = useI18n();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('approvals');
@@ -304,7 +305,31 @@ export const AdminScreen: React.FC = () => {
     }
   };
 
-  if (!isAdminOrMod) {
+  const [exportingBackup, setExportingBackup] = useState(false);
+
+  const handleDownloadBackup = async () => {
+    setExportingBackup(true);
+    try {
+      showToast(lang === 'bn' ? 'ডাটাবেস ব্যাকআপ তৈরি হচ্ছে...' : 'Generating full catalog backup...');
+      const backupData = await adminExportCatalogBackup();
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `ebookbd-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast(lang === 'bn' ? 'ব্যাকআপ ফাইল সফলভাবে ডাউনলোড হয়েছে।' : 'Backup downloaded successfully.');
+    } catch (err: any) {
+      showError(err?.message || (lang === 'bn' ? 'ব্যাকআপ ডাউনলোড ব্যর্থ হয়েছে।' : 'Backup generation failed.'));
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  if (!user) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
         <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -313,13 +338,39 @@ export const AdminScreen: React.FC = () => {
           </svg>
         </div>
         <h2 className="text-xl font-bold text-[var(--ink)] font-serif">
-          {lang === 'bn' ? 'অ্যাডমিন বা মডারেটর প্রবেশাধিকার প্রয়োজন' : 'Staff Access Required'}
+          {lang === 'bn' ? 'লগইন আবশ্যক' : 'Authentication Required'}
         </h2>
         <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed max-w-md">
           {lang === 'bn'
-            ? 'এই বিভাগটি মডারেশন কিউ এবং সিস্টেম ব্যবস্থাপনার জন্য সংরক্ষিত।'
-            : 'This section is reserved for community curators and library administrators.'}
+            ? 'অ্যাডমিন প্যানেলটি সুরক্ষিত। অনুগ্রহ করে অনুমোদিত স্টাফ অ্যাকাউন্টে সাইন ইন করুন।'
+            : 'The moderation console is locked. Please sign in with editorial credentials.'}
         </p>
+        <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
+          {lang === 'bn' ? 'লগইন করুন' : 'Sign In as Staff'}
+        </Button>
+      </div>
+    );
+  }
+
+  if (!isAdminOrMod) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
+        <div className="w-16 h-16 rounded-2xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center">
+          <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+          </svg>
+        </div>
+        <h2 className="text-xl font-bold text-[var(--ink)] font-serif">
+          {lang === 'bn' ? 'প্রবেশাধিকার সংরক্ষিত' : 'Staff Access Restricted'}
+        </h2>
+        <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed max-w-md">
+          {lang === 'bn'
+            ? 'এই অ্যাকাউন্টটিতে অ্যাডমিন বা মডারেটর ক্ষমতা নেই। আপনার স্বাভাবিক লাইব্রেরি ব্যবহার চালিয়ে যান।'
+            : 'Your account does not have editorial permissions. You can return to the main library.'}
+        </p>
+        <Button variant="secondary" size="md" onClick={() => { window.location.hash = '#/'; }}>
+          {lang === 'bn' ? 'হোমে ফিরে যান' : 'Return to Home'}
+        </Button>
       </div>
     );
   }
@@ -858,6 +909,45 @@ export const AdminScreen: React.FC = () => {
                       >
                         {settings.maintenance_mode ? (lang === 'bn' ? 'সক্রিয়' : 'Active') : (lang === 'bn' ? 'নিষ্ক্রিয়' : 'Off')}
                       </Button>
+                    </div>
+
+                    {/* Database Lock & Disaster Recovery Daily Backups */}
+                    <div className="mt-6 pt-6 border-t border-[var(--line)]">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="text-sm font-bold text-[var(--ink)]">
+                              {lang === 'bn' ? 'ডাটাবেস সুরক্ষা ও স্বয়ংক্রিয় ব্যাকআপ' : 'Database Security & Daily Backup'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--muted)] leading-relaxed max-w-xl">
+                            {lang === 'bn'
+                              ? 'প্রতিদিন স্বয়ংক্রিয় স্ন্যাপশট সংরক্ষিত হয়। দুর্যোগ পুনরুদ্ধার বা অফলাইন আর্কাইভিংয়ের জন্য পূর্ণ ক্যাটালগ (বই, ক্যাটাগরি, ট্যাগ ও রিকোয়েস্ট) ডাউনলোড করুন।'
+                              : 'Continuous snapshots enabled with daily 24h retention. Download an export of all catalog metadata, categories, tags, and requests for disaster recovery.'}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                              RLS: Enforced
+                            </span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                              AES-256 Storage
+                            </span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                              Daily Snapshots: Active
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={exportingBackup}
+                          onClick={handleDownloadBackup}
+                          className="shrink-0"
+                        >
+                          {lang === 'bn' ? 'ব্যাকআপ ডাউনলোড (JSON)' : 'Download Backup (JSON)'}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 </div>

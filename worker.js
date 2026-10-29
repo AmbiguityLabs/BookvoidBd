@@ -33,7 +33,7 @@ const DEFAULTS = {
   ALLOW_ANON: "false",
   ALLOWED_ORIGINS: "*",
   SUPABASE_URL: "https://msuetondmaoivismldpy.supabase.co",
-  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1zdWV0b25kbWFvaXZpc21sZHB5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5MTgwODMsImV4cCI6MjEwODQ5NDA4M30.WfZtHf2N6mV7uGnXQIVWRbSjK4jEcgPN_z_TrNgMpWo",
+  SUPABASE_ANON_KEY: "",
 };
 
 const LFS = "application/vnd.git-lfs+json";

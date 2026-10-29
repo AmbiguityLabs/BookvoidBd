@@ -341,6 +341,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       return;
     }
 
+    if (trimmedName.length < 2 || trimmedName.length > 50) {
+      setEditError(lang === 'bn' ? 'প্রদর্শন নাম ২ থেকে ৫০ অক্ষরের মধ্যে হতে হবে।' : 'Full Name must be between 2 and 50 characters.');
+      return;
+    }
+
+    if (trimmedBio.length > 300) {
+      setEditError(lang === 'bn' ? 'বায়ো সর্বোচ্চ ৩০০ অক্ষরের হতে পারবে।' : 'Bio cannot exceed 300 characters.');
+      return;
+    }
+
     if (!/^[a-z0-9_]{3,30}$/.test(cleanUsername)) {
       setEditError(lang === 'bn' ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে (ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।' : 'Username must be 3-30 lowercase characters (a-z, 0-9, _).');
       return;

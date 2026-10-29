@@ -9,6 +9,7 @@ import { BookCard } from '../ui/BookCard';
 import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { useToast } from '../../utils/useToast';
 
 interface LibraryScreenProps {
   onSelectBook: (book: Book) => void;
@@ -30,7 +31,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [downloadingBookId, setDownloadingBookId] = useState<string | null>(null);
-  const [downloadToast, setDownloadToast] = useState<string | null>(null);
+  const [downloadToast, showDownloadToast] = useToast(3000);
 
   // Clear History Modal
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
@@ -82,8 +83,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       await clearUserHistory(user.id);
       setHistoryItems([]);
       setIsClearModalOpen(false);
-      setDownloadToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.');
-      setTimeout(() => setDownloadToast(null), 3000);
+      showDownloadToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.', 3000);
     } catch (err: any) {
       alert(err?.message || (lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'));
     }
@@ -99,12 +99,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
     try {
       setDownloadingBookId(book.id);
-      setDownloadToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক তৈরি হচ্ছে...' : 'Generating secure download link...');
+      showDownloadToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক তৈরি হচ্ছে...' : 'Generating secure download link...');
 
       const turnstileToken = await getTurnstileToken();
       const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
 
-      setDownloadToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...');
+      showDownloadToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...', 4000);
 
       const a = document.createElement('a');
       a.href = ticketUrl;
@@ -112,16 +112,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-
-      setTimeout(() => setDownloadToast(null), 4000);
     } catch (err: any) {
       console.error('Download ticket failure:', err);
       let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
       if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
         errMsg = err.detail;
       }
-      setDownloadToast(errMsg);
-      setTimeout(() => setDownloadToast(null), 5000);
+      showDownloadToast(errMsg, 5000);
     } finally {
       setDownloadingBookId(null);
     }

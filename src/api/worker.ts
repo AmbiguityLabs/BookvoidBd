@@ -117,12 +117,14 @@ export async function initUpload(
     body: JSON.stringify(payload),
   }, token);
   const elapsed = Math.round(performance.now() - t0);
-  console.log(`[Upload Timing] /upload/init: ${elapsed}ms (Plan: ${resp.plan.mode})`);
+  if (import.meta.env.DEV) {
+    console.log(`[Upload Timing] /upload/init: ${elapsed}ms (Plan: ${resp.plan.mode})`);
+  }
   return resp;
 }
 
 /**
- * Helper to upload an individual part with isolated 3x retry & exponential backoff
+ * Helper to upload an individual part with isolated 5x retry & exponential backoff
  */
 async function uploadPartWithRetry(
   partIndex: number,
@@ -130,7 +132,7 @@ async function uploadPartWithRetry(
   targetUrl: string,
   onPartProgress: (loaded: number) => void,
   abortSignal?: AbortSignal,
-  maxRetries = 3
+  maxRetries = 5
 ): Promise<string> {
   const proxyUploadUrl = `/api/proxy-upload?targetUrl=${encodeURIComponent(targetUrl)}`;
   let lastError: any = null;
@@ -225,7 +227,9 @@ export async function uploadToHuggingFace(
   // 1. Plan mode === 'exists': Skip uploading entirely
   if (plan.mode === 'exists') {
     if (onProgress) onProgress(100, file.size, file.size);
-    console.log(`[Upload Timing] Part Upload skipped: File already exists on storage.`);
+    if (import.meta.env.DEV) {
+      console.log(`[Upload Timing] Part Upload skipped: File already exists on storage.`);
+    }
     return [];
   }
 
@@ -266,7 +270,9 @@ export async function uploadToHuggingFace(
     });
 
     const elapsed = Math.round(performance.now() - t0);
-    console.log(`[Upload Timing] Single Part Upload: ${elapsed}ms`);
+    if (import.meta.env.DEV) {
+      console.log(`[Upload Timing] Single Part Upload: ${elapsed}ms`);
+    }
     return etags;
   }
 
@@ -309,7 +315,7 @@ export async function uploadToHuggingFace(
             updateOverallProgress();
           },
           abortSignal,
-          3
+          5
         );
 
         etags[i] = etag;
@@ -326,7 +332,9 @@ export async function uploadToHuggingFace(
     await Promise.all(workerPool);
 
     const elapsed = Math.round(performance.now() - t0);
-    console.log(`[Upload Timing] Part Upload (${totalParts} parts, concurrency ${CONCURRENCY}): ${elapsed}ms`);
+    if (import.meta.env.DEV) {
+      console.log(`[Upload Timing] Part Upload (${totalParts} parts, concurrency ${CONCURRENCY}): ${elapsed}ms`);
+    }
     return etags;
   }
 
@@ -347,7 +355,9 @@ export async function completeUpload(
     body: JSON.stringify({ token, etags }),
   }, authToken);
   const elapsed = Math.round(performance.now() - t0);
-  console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
+  if (import.meta.env.DEV) {
+    console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
+  }
   return resp;
 }
 

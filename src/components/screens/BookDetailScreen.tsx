@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import type { Book, BookReview, ReportReason } from '../../types';
 import {
   getReviews,
   addReview,
   getRelatedBooks,
   isBookmarked,
-  toggleBookmark,
+  setBookmark,
   isLiked,
-  toggleLike,
+  setLike,
   submitReport,
   getPublicProfile,
 } from '../../api/supabase';
@@ -15,6 +15,7 @@ import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Rating } from '../ui/Rating';
@@ -22,12 +23,16 @@ import { BookCard } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
-import { PublicProfileModal } from '../ui/PublicProfileModal';
-import { ShareModal } from '../ui/ShareModal';
-import { ImageEditorModal } from '../ui/ImageEditorModal';
 import type { ImageEditorResult } from '../../utils/image';
 import { supabase } from '../../api/supabase';
 import { Crop, Camera, Sparkles, Upload } from 'lucide-react';
+
+const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
+  lazy(() => f().then((m) => ({ default: m[k] })));
+
+const PublicProfileModal = lz(() => import('../ui/PublicProfileModal'), 'PublicProfileModal');
+const ShareModal         = lz(() => import('../ui/ShareModal'), 'ShareModal');
+const ImageEditorModal   = lz(() => import('../ui/ImageEditorModal'), 'ImageEditorModal');
 
 interface BookDetailScreenProps {
   book: Book;
@@ -62,7 +67,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reportSuccess, setReportSuccess] = useState(false);
 
   // Feedback banner
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, showToast] = useToast(3000);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
@@ -91,13 +96,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (!file) return;
 
     if (file.size > 15 * 1024 * 1024) {
-      setToastMessage(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
       return;
     }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setToastMessage(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
       return;
     }
 
@@ -108,7 +111,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const handleCoverApplied = async (result: ImageEditorResult) => {
     if (!user) return;
     setIsUpdatingCover(true);
-    setToastMessage(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা হচ্ছে...' : 'Saving cover photo...');
+    showToast(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা হচ্ছে...' : 'Saving cover photo...');
     try {
       const ext = result.file.name.split('.').pop() || 'webp';
       const coverPath = `${user.id}/cover_${book.id}_${Date.now()}.${ext}`;
@@ -136,15 +139,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       setCurrentCoverUrl(publicUrl);
       book.cover_url = publicUrl;
-      setToastMessage(lang === 'bn' ? 'কভার ফটো সফলভাবে আপডেট করা হয়েছে!' : 'Cover photo updated successfully!');
+      showToast(lang === 'bn' ? 'কভার ফটো সফলভাবে আপডেট করা হয়েছে!' : 'Cover photo updated successfully!');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
       console.error('Failed to update cover on book:', err);
-      setToastMessage(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.');
+      showToast(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.');
     } finally {
       setIsUpdatingCover(false);
       setIsCoverEditorOpen(false);
-      setTimeout(() => setToastMessage(null), 3000);
     }
   };
 
@@ -173,14 +175,19 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       openAuthModal('signin');
       return;
     }
-    const added = await toggleBookmark(user.id, book.id);
-    setBookmarked(added);
-    setToastMessage(
-      added
+    const next = !bookmarked;
+    setBookmarked(next);
+    showToast(
+      next
         ? (lang === 'bn' ? 'বইটি বুকমার্কে সংরক্ষণ করা হয়েছে' : 'Volume saved to bookmarks')
         : (lang === 'bn' ? 'বুকমার্ক সরানো হয়েছে' : 'Removed from bookmarks')
     );
-    setTimeout(() => setToastMessage(null), 3000);
+    try {
+      await setBookmark(user.id, book.id, next);
+    } catch (err) {
+      console.warn('Bookmark update error:', err);
+      setBookmarked(!next); // revert on error
+    }
   };
 
   const handleToggleLike = async () => {
@@ -188,9 +195,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       openAuthModal('signin');
       return;
     }
-    const res = await toggleLike(user.id, book.id);
-    setLiked(res.liked);
-    setLikeCount(res.count);
+    const next = !liked;
+    setLiked(next);
+    setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
+    try {
+      await setLike(user.id, book.id, next);
+    } catch (err) {
+      console.warn('Like update error:', err);
+      setLiked(!next); // revert on error
+      setLikeCount((c) => Math.max(0, c + (!next ? 1 : -1)));
+    }
   };
 
   const handleShare = async () => {
@@ -208,8 +222,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           text: shareText,
           url: shareUrl,
         });
-        setToastMessage(lang === 'bn' ? 'সফলভাবে শেয়ার করা হয়েছে!' : 'Shared successfully!');
-        setTimeout(() => setToastMessage(null), 3000);
+        showToast(lang === 'bn' ? 'সফলভাবে শেয়ার করা হয়েছে!' : 'Shared successfully!');
         return;
       } catch (err: any) {
         if (err?.name === 'AbortError') return; // User closed native sheet
@@ -228,8 +241,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         document.execCommand('copy');
         document.body.removeChild(textArea);
       }
-      setToastMessage(lang === 'bn' ? 'লিংক ক্লিপবোর্ডে কপি করা হয়েছে!' : 'Link copied to clipboard!');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'লিংক ক্লিপবোর্ডে কপি করা হয়েছে!' : 'Link copied to clipboard!');
     } catch {
       // If clipboard is also blocked, open the rich share modal
       setIsShareOpen(true);
@@ -240,20 +252,19 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (isDownloading) return;
 
     if (!user || !token) {
-      setToastMessage(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে লগইন করুন।' : 'Please sign in to download this volume.');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে লগইন করুন।' : 'Please sign in to download this volume.');
       openAuthModal('signin');
       return;
     }
 
     try {
       setIsDownloading(true);
-      setToastMessage(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক প্রস্তুত করা হচ্ছে...' : 'Preparing secure download link...');
+      showToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক প্রস্তুত করা হচ্ছে...' : 'Preparing secure download link...');
 
       const turnstileToken = await getTurnstileToken();
       const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
 
-      setToastMessage(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...');
+      showToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...', 4000);
 
       const a = document.createElement('a');
       a.href = ticketUrl;
@@ -261,16 +272,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-
-      setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       console.error('Download ticket failure:', err);
       let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
       if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
         errMsg = err.detail;
       }
-      setToastMessage(errMsg);
-      setTimeout(() => setToastMessage(null), 5000);
+      showToast(errMsg, 5000);
     } finally {
       setIsDownloading(false);
     }
@@ -286,14 +294,12 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (!cleanReview) return;
 
     if (cleanReview.length < 3) {
-      setToastMessage(lang === 'bn' ? 'রিভিউ অন্তত ৩ অক্ষরের হতে হবে।' : 'Review must be at least 3 characters.');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'রিভিউ অন্তত ৩ অক্ষরের হতে হবে।' : 'Review must be at least 3 characters.');
       return;
     }
 
     if (cleanReview.length > 1000) {
-      setToastMessage(lang === 'bn' ? 'রিভিউ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে।' : 'Review cannot exceed 1000 characters.');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'রিভিউ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে।' : 'Review cannot exceed 1000 characters.');
       return;
     }
 
@@ -308,11 +314,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       );
       setReviews((prev) => [newRev, ...prev.filter((r) => r.id !== newRev.id)]);
       setReviewBody('');
-      setToastMessage(lang === 'bn' ? 'রিভিউ সফলভাবে পোস্ট হয়েছে!' : 'Your review has been published!');
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(lang === 'bn' ? 'রিভিউ সফলভাবে পোস্ট হয়েছে!' : 'Your review has been published!');
     } catch (err: any) {
-      setToastMessage(err?.message || (lang === 'bn' ? 'রিভিউ জমা দেওয়া যায়নি।' : 'Failed to post review.'));
-      setTimeout(() => setToastMessage(null), 4000);
+      showToast(err?.message || (lang === 'bn' ? 'রিভিউ জমা দেওয়া যায়নি।' : 'Failed to post review.'), 4000);
     } finally {
       setSubmittingReview(false);
     }
@@ -781,14 +785,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       </Modal>
 
       {/* Contributor Public Profile Modal */}
-      {book.uploader_id && (
-        <PublicProfileModal
-          uploaderId={book.uploader_id}
-          uploaderNameFallback={uploaderProfile?.display_name}
-          isOpen={isUploaderModalOpen}
-          onClose={() => setIsUploaderModalOpen(false)}
-          onSelectBook={onSelectRelatedBook}
-        />
+      {book.uploader_id && isUploaderModalOpen && (
+        <Suspense fallback={null}>
+          <PublicProfileModal
+            uploaderId={book.uploader_id}
+            uploaderNameFallback={uploaderProfile?.display_name}
+            isOpen={isUploaderModalOpen}
+            onClose={() => setIsUploaderModalOpen(false)}
+            onSelectBook={onSelectRelatedBook}
+          />
+        </Suspense>
       )}
 
       {/* Floating Share Button */}
@@ -808,28 +814,35 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       </button>
 
       {/* Details Share Handler Modal */}
-      <ShareModal
-        book={book}
-        isOpen={isShareOpen}
-        onClose={() => setIsShareOpen(false)}
-        onToast={(msg: string) => {
-          setToastMessage(msg);
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-      />
+      {isShareOpen && (
+        <Suspense fallback={null}>
+          <ShareModal
+            book={book}
+            isOpen={isShareOpen}
+            onClose={() => setIsShareOpen(false)}
+            onToast={(msg: string) => {
+              showToast(msg, 3500);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Cover Photo Editor & Resizer Modal */}
-      <ImageEditorModal
-        isOpen={isCoverEditorOpen}
-        onClose={() => {
-          setIsCoverEditorOpen(false);
-          setCoverFileForEditor(null);
-        }}
-        initialImageFile={coverFileForEditor}
-        initialImageUrl={coverFileForEditor ? undefined : (currentCoverUrl || undefined)}
-        mode="cover"
-        onApply={handleCoverApplied}
-      />
+      {isCoverEditorOpen && (
+        <Suspense fallback={null}>
+          <ImageEditorModal
+            isOpen={isCoverEditorOpen}
+            onClose={() => {
+              setIsCoverEditorOpen(false);
+              setCoverFileForEditor(null);
+            }}
+            initialImageFile={coverFileForEditor}
+            initialImageUrl={coverFileForEditor ? undefined : (currentCoverUrl || undefined)}
+            mode="cover"
+            onApply={handleCoverApplied}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

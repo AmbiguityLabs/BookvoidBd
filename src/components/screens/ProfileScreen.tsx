@@ -20,6 +20,7 @@ import { Textarea } from '../ui/Textarea';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book, ContinueReadingItem } from '../../types';
+import { useToast } from '../../utils/useToast';
 
 interface NotificationItem {
   id: number;
@@ -83,7 +84,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+  const [feedbackToast, showFeedbackToast] = useToast(3000);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -270,7 +271,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     // If outside edit modal, auto-save to storage & user profile directly
     if (!isEditModalOpen && user) {
       try {
-        setFeedbackToast(lang === 'bn' ? 'ব্যানার আপলোড ও অপ্টিমাইজ হচ্ছে...' : 'Optimizing & saving banner...');
+        showFeedbackToast(lang === 'bn' ? 'ব্যানার আপলোড ও অপ্টিমাইজ হচ্ছে...' : 'Optimizing & saving banner...');
         const fileExt = r.file.name.split('.').pop() || 'webp';
         const fileName = `banner_${Date.now()}.${fileExt}`;
         const filePath = `${user.id}/${fileName}`;
@@ -300,12 +301,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         }
 
         await refreshProfile();
-        setFeedbackToast(lang === 'bn' ? 'ব্যানার সফলভাবে আপডেট করা হয়েছে।' : 'Banner updated successfully.');
-        setTimeout(() => setFeedbackToast(null), 3000);
+        showFeedbackToast(lang === 'bn' ? 'ব্যানার সফলভাবে আপডেট করা হয়েছে।' : 'Banner updated successfully.');
       } catch (err: any) {
         console.warn('Banner auto-save error:', err);
-        setFeedbackToast(lang === 'bn' ? 'ব্যানার সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save banner.');
-        setTimeout(() => setFeedbackToast(null), 3000);
+        showFeedbackToast(lang === 'bn' ? 'ব্যানার সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save banner.');
       }
     }
   };
@@ -326,8 +325,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             .eq('id', user.id);
         } catch {}
         await refreshProfile();
-        setFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
-        setTimeout(() => setFeedbackToast(null), 3000);
+        showFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
       } catch (err) {
         console.warn('Remove banner error:', err);
       }
@@ -457,8 +455,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
       await refreshProfile();
       setIsEditModalOpen(false);
-      setFeedbackToast(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
-      setTimeout(() => setFeedbackToast(null), 3000);
+      showFeedbackToast(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
     } catch (err: any) {
       setEditError(err.message || (lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে।' : 'Save failed.'));
     } finally {

@@ -1252,29 +1252,36 @@ export async function getPublicProfile(userId: string): Promise<{
   bio?: string | null;
   created_at: string;
 } | null> {
-  // First attempt public_profiles view
-  const { data, error } = await supabase
-    .from('public_profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
+  try {
+    return await cached(`profile:${userId}`, 300_000, async () => {
+      // First attempt public_profiles view
+      const { data, error } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle();
 
-  if (!error && data) {
-    return data;
+      if (!error && data) {
+        return data;
+      }
+
+      // Fallback to profiles table
+      const { data: pData, error: pError } = await supabase
+        .from('profiles')
+        .select('id, display_name, username, avatar_url, banner_url, preferences, bio, created_at')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (!pError && pData) {
+        return pData;
+      }
+
+      return null;
+    });
+  } catch (err) {
+    console.warn('getPublicProfile error:', err);
+    return null;
   }
-
-  // Fallback to profiles table
-  const { data: pData, error: pError } = await supabase
-    .from('profiles')
-    .select('id, display_name, username, avatar_url, banner_url, preferences, bio, created_at')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (!pError && pData) {
-    return pData;
-  }
-
-  return null;
 }
 
 /**
@@ -1296,6 +1303,24 @@ export async function getPublicUploaderBooks(userId: string): Promise<Book[]> {
 }
 
 /**
+ * Helper to paginate all rows without silent truncation
+ */
+async function fetchAllRows<T>(table: string, cols: string, page = 1000): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += page) {
+    const { data, error } = await supabase
+      .from(table)
+      .select(cols)
+      .order('id')
+      .range(from, from + page - 1);
+    if (error) throw error;
+    out.push(...((data || []) as T[]));
+    if (!data || data.length < page) break;
+  }
+  return out;
+}
+
+/**
  * Export full catalog snapshot for disaster recovery and daily backups
  */
 export async function adminExportCatalogBackup(): Promise<{
@@ -1309,27 +1334,27 @@ export async function adminExportCatalogBackup(): Promise<{
     requests: BookRequest[];
   };
 }> {
-  const [cats, tags, booksRes, reqs] = await Promise.all([
+  const [cats, tags, allBooks, allRequests] = await Promise.all([
     supabase.from('categories').select('*'),
     supabase.from('tags').select('*'),
-    supabase.from('books').select('id, title, author, category, category_id, size_bytes, sha256, status, created_at').limit(1000),
-    supabase.from('book_requests').select('*').limit(500),
+    fetchAllRows<Partial<Book>>('books', 'id, title, author, category, category_id, size_bytes, sha256, status, created_at'),
+    fetchAllRows<BookRequest>('book_requests', '*'),
   ]);
 
   return {
     timestamp: new Date().toISOString(),
     version: '1.0',
     counts: {
-      books: booksRes.data?.length || 0,
+      books: allBooks.length,
       categories: cats.data?.length || 0,
       tags: tags.data?.length || 0,
-      requests: reqs.data?.length || 0,
+      requests: allRequests.length,
     },
     data: {
       categories: (cats.data || []) as Category[],
       tags: (tags.data || []) as Tag[],
-      books: (booksRes.data || []) as Partial<Book>[],
-      requests: (reqs.data || []) as BookRequest[],
+      books: allBooks,
+      requests: allRequests,
     },
   };
 }

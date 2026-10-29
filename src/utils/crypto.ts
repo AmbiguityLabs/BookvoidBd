@@ -41,7 +41,9 @@ export async function computeSHA256(
       });
 
       const elapsed = Math.round(performance.now() - startTime);
-      console.log(`[Upload Timing] SHA-256 Hash (Worker): ${elapsed}ms (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
+      if (import.meta.env.DEV) {
+        console.log(`[Upload Timing] SHA-256 Hash (Worker): ${elapsed}ms (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
+      }
       return hash;
     } catch (workerErr) {
       console.warn('Web Worker hashing failed or was blocked, falling back to main-thread streaming hash-wasm:', workerErr);
@@ -68,7 +70,9 @@ export async function computeSHA256(
 
   const hash = hasher.digest('hex');
   const elapsed = Math.round(performance.now() - startTime);
-  console.log(`[Upload Timing] SHA-256 Hash (Main Thread Stream): ${elapsed}ms`);
+  if (import.meta.env.DEV) {
+    console.log(`[Upload Timing] SHA-256 Hash (Main Thread Stream): ${elapsed}ms`);
+  }
   return hash;
 }
 

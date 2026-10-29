@@ -8,20 +8,20 @@ interface BookCardProps {
   priority?: boolean;
 }
 
+// Curated literary palettes for books without an uploaded cover (module-scoped)
+const BOOK_COVERS = [
+  { bg: 'from-[#1A2E2B] via-[#0F1E1C] to-[#0A1413]', spine: '#26423E', accent: '#D8EDE9', initial: '#8CE0D6' }, // Forest
+  { bg: 'from-[#2B1B17] via-[#1D120F] to-[#120B09]', spine: '#3D2823', accent: '#F5D0C5', initial: '#E09F8C' }, // Terracotta
+  { bg: 'from-[#18212D] via-[#101720] to-[#0A0E14]', spine: '#253245', accent: '#D2E0F5', initial: '#8CB4E0' }, // Navy Slate
+  { bg: 'from-[#241A28] via-[#18111B] to-[#0E0A10]', spine: '#35273B', accent: '#EAD5F0', initial: '#D19CE0' }, // Plum
+  { bg: 'from-[#23201B] via-[#181613] to-[#0F0E0C]', spine: '#36322B', accent: '#EDE6D8', initial: '#D8C59E' }, // Sepia Leather
+];
+
 const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false }) => {
   const { formatNumber, lang } = useI18n();
 
-  // Curated literary palettes for books without an uploaded cover
-  const bookCovers = [
-    { bg: 'from-[#1A2E2B] via-[#0F1E1C] to-[#0A1413]', spine: '#26423E', accent: '#D8EDE9', initial: '#8CE0D6' }, // Forest
-    { bg: 'from-[#2B1B17] via-[#1D120F] to-[#120B09]', spine: '#3D2823', accent: '#F5D0C5', initial: '#E09F8C' }, // Terracotta
-    { bg: 'from-[#18212D] via-[#101720] to-[#0A0E14]', spine: '#253245', accent: '#D2E0F5', initial: '#8CB4E0' }, // Navy Slate
-    { bg: 'from-[#241A28] via-[#18111B] to-[#0E0A10]', spine: '#35273B', accent: '#EAD5F0', initial: '#D19CE0' }, // Plum
-    { bg: 'from-[#23201B] via-[#181613] to-[#0F0E0C]', spine: '#36322B', accent: '#EDE6D8', initial: '#D8C59E' }, // Sepia Leather
-  ];
-
   const titleCode = (book.title.charCodeAt(0) || 0) + (book.title.charCodeAt(book.title.length - 1) || 0);
-  const theme = bookCovers[titleCode % bookCovers.length];
+  const theme = BOOK_COVERS[titleCode % BOOK_COVERS.length];
   const initialLetter = book.title.trim().charAt(0) || 'B';
 
   return (

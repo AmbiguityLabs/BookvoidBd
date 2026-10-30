@@ -24,11 +24,17 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
   const theme = BOOK_COVERS[titleCode % BOOK_COVERS.length];
   const initialLetter = book.title.trim().charAt(0) || 'B';
 
+  const warmDetail = () => {
+    import('../screens/BookDetailScreen');
+  };
+
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={() => onClick(book)}
+      onMouseEnter={warmDetail}
+      onTouchStart={warmDetail}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();

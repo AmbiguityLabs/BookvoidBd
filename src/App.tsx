@@ -103,7 +103,10 @@ function MainApp() {
       if (cleanPath.startsWith('book/')) {
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
-          if (selectedBookRef.current && selectedBookRef.current.id === bookId) {
+          if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
+            if (!selectedBook || String(selectedBook.id) !== String(bookId)) {
+              setSelectedBook(selectedBookRef.current);
+            }
             document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | e-bookBd`;
             return;
           }
@@ -111,6 +114,7 @@ function MainApp() {
           try {
             const fetched = await getBookById(bookId);
             if (fetched) {
+              selectedBookRef.current = fetched;
               setSelectedBook(fetched);
               document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | e-bookBd`;
               return;
@@ -142,6 +146,7 @@ function MainApp() {
         }
 
         setCurrentTab(targetTab);
+        selectedBookRef.current = null;
         setSelectedBook(null);
         document.title = getTabTitle(targetTab);
       }
@@ -161,13 +166,18 @@ function MainApp() {
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
+    selectedBookRef.current = book;
     setSelectedBook(book);
     document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
-    window.location.hash = `#/book/${book.id}`;
+    const targetHash = `#/book/${book.id}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleBackFromBook = () => {
+    selectedBookRef.current = null;
     setSelectedBook(null);
     if (window.history.length > 1) {
       window.history.back();
@@ -178,6 +188,7 @@ function MainApp() {
 
   const handleNavigateToCategory = (cat: string) => {
     setBrowseCategory(cat);
+    selectedBookRef.current = null;
     setSelectedBook(null);
     setCurrentTab('browse');
     window.location.hash = '#/browse';
@@ -190,6 +201,7 @@ function MainApp() {
       return;
     }
 
+    selectedBookRef.current = null;
     setSelectedBook(null);
     if (tab === 'browse') {
       setBrowseCategory('');
@@ -210,7 +222,7 @@ function MainApp() {
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 border-b border-[var(--brand-200)] dark:border-[var(--brand-800)]/30 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)]">
+        <div className="bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 border-b border-[var(--brand-200)] dark:border-[var(--brand-800)]/30 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -221,17 +233,34 @@ function MainApp() {
         onNavigate={handleTabChange}
       />
 
-      {/* Main Content Area */}
+      {/* Main Content Area with instant responsive skeleton fallback */}
       <main className="flex-1 w-full" id="main-content">
-        <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
+        <Suspense
+          fallback={
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8 animate-fade-in">
+              <div className="h-6 w-32 bg-[var(--line)]/50 rounded-lg animate-pulse" />
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
+                <div className="md:col-span-4 max-w-[280px] w-full mx-auto md:mx-0 aspect-[2/3] bg-[var(--surface-subtle)] rounded-2xl border border-[var(--line)] animate-pulse" />
+                <div className="md:col-span-8 flex flex-col gap-4">
+                  <div className="h-8 w-3/4 bg-[var(--line)]/60 rounded-xl animate-pulse" />
+                  <div className="h-5 w-1/2 bg-[var(--line)]/40 rounded-lg animate-pulse" />
+                  <div className="h-24 w-full bg-[var(--line)]/30 rounded-xl animate-pulse mt-4" />
+                </div>
+              </div>
+            </div>
+          }
+        >
           {selectedBook ? (
-            <BookDetailScreen
-              book={selectedBook}
-              onBack={handleBackFromBook}
-              onSelectRelatedBook={handleSelectBook}
-            />
+            <div className="animate-fade-in" key={selectedBook.id}>
+              <BookDetailScreen
+                key={selectedBook.id}
+                book={selectedBook}
+                onBack={handleBackFromBook}
+                onSelectRelatedBook={handleSelectBook}
+              />
+            </div>
           ) : (
-            <>
+            <div className="animate-fade-in" key={currentTab}>
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}
@@ -266,7 +295,7 @@ function MainApp() {
                 <ProfileScreen onSelectBook={handleSelectBook} />
               )}
               {currentTab === 'admin' && <AdminScreen />}
-            </>
+            </div>
           )}
         </Suspense>
       </main>

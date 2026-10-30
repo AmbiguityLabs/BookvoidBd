@@ -153,13 +153,17 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
+    setCurrentCoverUrl(book.cover_url || null);
+    setLikeCount(book.like_count || 0);
+    setBookmarked(false);
+    setLiked(false);
+
     if (user) {
       isBookmarked(user.id, book.id).then(setBookmarked).catch(console.warn);
       isLiked(user.id, book.id).then(setLiked).catch(console.warn);
     }
     getReviews(book.id).then(setReviews).catch(console.warn);
     getRelatedBooks(book.id).then(setRelated).catch(console.warn);
-    setLikeCount(book.like_count);
 
     if (book.uploader_id) {
       getPublicProfile(book.uploader_id)
@@ -168,7 +172,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     } else {
       setUploaderProfile(null);
     }
-  }, [book.id, book.uploader_id, user?.id]);
+  }, [book.id, book.uploader_id, book.cover_url, book.like_count, user?.id]);
 
   const handleToggleBookmark = async () => {
     if (!user) {

@@ -107,44 +107,81 @@
   }
 
   /* Optional Palette Variations */
+  /* Optional Palette Variations */
   [data-palette="indigo"]:not(.dark) {
     --brand: #364FC7;
+    --brand-50: #EDF2FF;
+    --brand-100: #DBE4FF;
+    --brand-200: #BAC8FF;
+    --brand-500: #4C6EF5;
     --brand-600: #364FC7;
     --brand-700: #2B3FA0;
+    --brand-800: #1C2866;
+    --brand-900: #10173B;
     --brand-ink: #FFFFFF;
   }
   [data-palette="crimson"]:not(.dark) {
     --brand: #A61E4D;
+    --brand-50: #FFF0F6;
+    --brand-100: #FFDEEB;
+    --brand-200: #FCC2D7;
+    --brand-500: #C2255C;
     --brand-600: #A61E4D;
     --brand-700: #86163D;
+    --brand-800: #590E28;
+    --brand-900: #330717;
     --brand-ink: #FFFFFF;
   }
   [data-palette="amber"]:not(.dark) {
     --brand: #B45309;
+    --brand-50: #FFFBEB;
+    --brand-100: #FEF3C7;
+    --brand-200: #FDE68A;
+    --brand-500: #D97706;
     --brand-600: #B45309;
     --brand-700: #92400E;
+    --brand-800: #5C2707;
+    --brand-900: #361603;
     --brand-ink: #FFFFFF;
   }
 
   .dark[data-palette="indigo"],
   :root.dark[data-palette="indigo"] {
     --brand: #748FFC;
+    --brand-50: #0D142E;
+    --brand-100: #182352;
+    --brand-200: #25367A;
+    --brand-500: #5C7CFA;
     --brand-600: #748FFC;
     --brand-700: #91A7FF;
+    --brand-800: #B9C7FC;
+    --brand-900: #DEE4FE;
     --brand-ink: #0B132B;
   }
   .dark[data-palette="crimson"],
   :root.dark[data-palette="crimson"] {
     --brand: #F06595;
+    --brand-50: #290815;
+    --brand-100: #4A1028;
+    --brand-200: #731A40;
+    --brand-500: #E64980;
     --brand-600: #F06595;
     --brand-700: #FAA2C1;
+    --brand-800: #FCC7D9;
+    --brand-900: #FEE7EF;
     --brand-ink: #2B0715;
   }
   .dark[data-palette="amber"],
   :root.dark[data-palette="amber"] {
     --brand: #F59F00;
+    --brand-50: #2E1A03;
+    --brand-100: #4D2D06;
+    --brand-200: #78470B;
+    --brand-500: #FAB005;
     --brand-600: #F59F00;
     --brand-700: #FFD43B;
+    --brand-800: #FFE485;
+    --brand-900: #FFF3C4;
     --brand-ink: #261601;
   }
 
@@ -236,44 +273,83 @@
   pointer-events: none;
 }
 
-/* Soft Animations */
+/* High-Performance, Battery-Optimized Animations (Zero CPU Reflow) */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale3d(0.96, 0.96, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.animate-scale-in {
+  animation: scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @keyframes float-gentle {
   0%, 100% {
-    transform: translateY(0px) rotate(0deg);
+    transform: translate3d(0, 0px, 0) rotate(0deg);
   }
   50% {
-    transform: translateY(-5px) rotate(0.8deg);
+    transform: translate3d(0, -4px, 0) rotate(0.6deg);
   }
 }
 
 .animate-float-gentle {
-  animation: float-gentle 6s ease-in-out infinite;
+  animation: float-gentle 5s ease-in-out infinite;
 }
 
 @keyframes pulse-subtle {
   0%, 100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.88;
-    transform: scale(1.02);
+    opacity: 0.85;
   }
 }
 
 .animate-pulse-subtle {
-  animation: pulse-subtle 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: pulse-subtle 2.5s ease-in-out infinite;
 }
 
 /* Tactile Click Feedback */
 .touch-press {
   transform: translateZ(0);
-  will-change: transform;
 }
 
 .touch-press:active {
   transform: scale(0.975);
   transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Accessibility & Battery Savings: respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Custom Minimalist Scrollbars */

@@ -156,16 +156,17 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </button>
 
-          {/* Quick Palette Switcher (Desktop only to prevent mobile header overflow) */}
-          <div className="relative hidden sm:block">
+          {/* Quick Palette Switcher (Mobile & Desktop) */}
+          <div className="relative">
             <button
+              type="button"
               onClick={() => setPaletteMenuOpen(!paletteMenuOpen)}
-              className="p-2 rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
-              aria-label="Change color theme"
-              title="Change theme accent"
+              className="p-1.5 sm:p-2 rounded-xl text-[var(--muted)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-all focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press border border-[var(--line)]/60 bg-[var(--surface)] shadow-2xs"
+              aria-label={lang === 'bn' ? 'কালার প্যালেট পরিবর্তন' : 'Change color theme'}
+              title={lang === 'bn' ? 'কালার প্যালেট' : 'Change color palette'}
             >
               <span
-                className="w-3.5 h-3.5 rounded-full border border-white dark:border-black shadow-xs"
+                className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-2 border-white dark:border-black shadow-xs ring-1 ring-[var(--line)]"
                 style={{ backgroundColor: 'var(--brand)' }}
               />
             </button>
@@ -176,28 +177,36 @@ export const Header: React.FC<HeaderProps> = ({
                   className="fixed inset-0 z-40"
                   onClick={() => setPaletteMenuOpen(false)}
                 />
-                <div className="absolute right-0 top-11 z-50 p-2 bg-[var(--surface)] rounded-xl shadow-lg border border-[var(--line)] flex flex-col gap-1 min-w-[155px] animate-in fade-in zoom-in-95 duration-150">
-                  <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider px-2 py-1">
+                <div className="absolute right-0 top-12 z-50 p-2.5 bg-[var(--surface)] rounded-2xl shadow-elevated border border-[var(--line)] flex flex-col gap-1.5 min-w-[170px] animate-scale-in">
+                  <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider px-2 py-0.5">
                     {lang === 'bn' ? 'ডিজাইন কালার' : 'Theme Accent'}
                   </span>
                   {palettes.map((p) => (
                     <button
                       key={p.id}
+                      type="button"
                       onClick={() => {
                         setPalette(p.id);
                         setPaletteMenuOpen(false);
                       }}
-                      className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors text-left ${
+                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
                         palette === p.id
-                          ? 'bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
-                          : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)]'
+                          ? 'bg-[var(--brand)]/10 text-[var(--brand)] font-bold'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
                       }`}
                     >
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0 shadow-2xs"
-                        style={{ backgroundColor: p.color }}
-                      />
-                      <span>{p.label}</span>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs border border-white/50"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span>{p.label}</span>
+                      </div>
+                      {palette === p.id && (
+                        <svg className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -205,13 +214,13 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Theme toggle (Desktop only to prevent mobile header overflow) */}
-          <div className="hidden sm:flex">
+          {/* Theme toggle (Mobile & Desktop) */}
+          <div className="flex">
             <IconButton
               icon={
                 isDark ? (
                   <svg
-                    className="w-4.5 h-4.5 text-amber-400"
+                    className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-400"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
@@ -225,7 +234,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </svg>
                 ) : (
                   <svg
-                    className="w-4.5 h-4.5 text-[var(--muted)]"
+                    className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[var(--muted)]"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"

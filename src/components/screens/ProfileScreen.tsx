@@ -12,6 +12,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { useTheme } from '../../context/ThemeContext';
 import { supabase, getUserUploadedBooks, getContinueReading } from '../../api/supabase';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -48,6 +49,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   } = useAuth();
 
   const { t, lang, setLang, formatNumber, formatDate } = useI18n();
+  const { palette, setPalette } = useTheme();
 
   // Statistics State
   const [statsLoading, setStatsLoading] = useState(true);
@@ -1098,7 +1100,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 </div>
               </div>
 
-              {/* Row 3: Notifications */}
+              {/* Row 3: Color Palette Accent */}
+              <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+                <div>
+                  <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] block">
+                    {lang === 'bn' ? 'কালার প্যালেট (Color Palette)' : 'Theme Accent Color'}
+                  </span>
+                  <span className="text-[11px] text-[var(--muted)]">
+                    {lang === 'bn' ? 'অ্যাপের প্রধান অ্যাকসেন্ট রঙ নির্ধারণ করুন' : 'Select your favorite brand color theme'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { id: 'teal' as const, label: lang === 'bn' ? 'বনানী টিয়াল' : 'Forest Teal', color: '#0F5E54' },
+                    { id: 'indigo' as const, label: lang === 'bn' ? 'ইন্ডিগো' : 'Royal Indigo', color: '#364FC7' },
+                    { id: 'crimson' as const, label: lang === 'bn' ? 'ক্রিমসন' : 'Wine Crimson', color: '#A61E4D' },
+                    { id: 'amber' as const, label: lang === 'bn' ? 'অ্যাম্বার' : 'Warm Amber', color: '#B45309' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPalette(p.id)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all touch-press ${
+                        palette === p.id
+                          ? 'border-[var(--brand)] bg-[var(--brand)]/10 text-[var(--brand)] shadow-xs scale-102'
+                          : 'border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--brand)]/40 hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shadow-2xs border border-white/50 shrink-0"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Row 4: Notifications */}
               <button
                 type="button"
                 onClick={handleOpenNotifications}

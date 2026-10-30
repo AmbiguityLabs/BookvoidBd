@@ -27,6 +27,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Selected mode: 'system' | 'light' | 'dark'
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('ebookbd_theme');
+      if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
+    }
     return (user?.preferences?.theme as ThemeMode) || 'system';
   });
 
@@ -37,6 +41,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Default palette to e-bookBd master brand ('teal')
   const [palette, setPaletteState] = useState<PaletteTheme>(() => {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('ebookbd_palette');
+      if (saved === 'teal' || saved === 'indigo' || saved === 'crimson' || saved === 'amber') return saved as PaletteTheme;
+    }
     return user?.preferences?.palette || 'teal';
   });
 
@@ -46,9 +54,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (user?.preferences?.theme) {
       setThemeModeState(user.preferences.theme as ThemeMode);
+      try { localStorage.setItem('ebookbd_theme', user.preferences.theme); } catch {}
     }
     if (user?.preferences?.palette) {
       setPaletteState(user.preferences.palette);
+      try { localStorage.setItem('ebookbd_palette', user.preferences.palette); } catch {}
     }
   }, [user?.preferences?.theme, user?.preferences?.palette]);
 
@@ -96,6 +106,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setThemeMode = useCallback((newMode: ThemeMode) => {
     setThemeModeState(newMode);
+    try { localStorage.setItem('ebookbd_theme', newMode); } catch {}
     updatePreferences({ theme: newMode });
   }, [updatePreferences]);
 
@@ -106,6 +117,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setPalette = useCallback((newPalette: PaletteTheme) => {
     setPaletteState(newPalette);
+    try { localStorage.setItem('ebookbd_palette', newPalette); } catch {}
+    const root = document.documentElement;
+    if (newPalette === 'teal') {
+      root.removeAttribute('data-palette');
+    } else {
+      root.setAttribute('data-palette', newPalette);
+    }
     updatePreferences({ palette: newPalette });
   }, [updatePreferences]);
 

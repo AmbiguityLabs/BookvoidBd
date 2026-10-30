@@ -41,7 +41,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
           onClick(book);
         }
       }}
-      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-2xl transition-all duration-200 select-none touch-press"
+      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-2xl transition-transform duration-200 select-none touch-press"
     >
       {/* 2:3 Fixed Aspect Ratio Realistic Physical Book Frame */}
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/50">

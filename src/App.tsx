@@ -9,7 +9,7 @@ import { I18nProvider } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
-import { OfflineBanner } from './components/ui/States';
+import { OfflineBanner, CircularLoader } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -237,8 +237,12 @@ function MainApp() {
       <main className="flex-1 w-full" id="main-content">
         <Suspense
           fallback={
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8 animate-fade-in">
-              <div className="h-6 w-32 bg-[var(--line)]/50 rounded-lg animate-pulse" />
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-6 animate-fade-in">
+              {/* Circular standard loader alongside the skeleton */}
+              <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none">
+                <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+                <span className="text-xs font-medium text-[var(--muted)]">লোড হচ্ছে...</span>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
                 <div className="md:col-span-4 max-w-[280px] w-full mx-auto md:mx-0 aspect-[2/3] bg-[var(--surface-subtle)] rounded-2xl border border-[var(--line)] animate-pulse" />
                 <div className="md:col-span-8 flex flex-col gap-4">

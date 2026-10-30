@@ -205,7 +205,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           {activeTab === 'bookmarks' && (
             <div>
               {loading ? (
-                <BookListSkeleton count={4} />
+                <BookListSkeleton
+                  count={4}
+                  label={lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা লোড হচ্ছে...' : 'Loading bookmarks...'}
+                />
               ) : bookmarks.length === 0 ? (
                 <EmptyState
                   title={t.library.noBookmarks}
@@ -246,7 +249,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               )}
 
               {loading ? (
-                <BookListSkeleton count={3} />
+                <BookListSkeleton
+                  count={3}
+                  label={lang === 'bn' ? 'পড়ার ইতিহাস লোড হচ্ছে...' : 'Loading reading history...'}
+                />
               ) : historyItems.length === 0 ? (
                 <EmptyState
                   title={t.library.noHistory}
@@ -327,7 +333,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               </div>
 
               {loading ? (
-                <BookListSkeleton count={4} />
+                <BookListSkeleton
+                  count={4}
+                  label={lang === 'bn' ? 'আপনার আপলোডসমূহ লোড হচ্ছে...' : 'Loading your contributed volumes...'}
+                />
               ) : myUploads.length === 0 ? (
                 <EmptyState
                   title={lang === 'bn' ? 'কোনো আপলোড পাওয়া যায়নি' : 'No uploads found'}

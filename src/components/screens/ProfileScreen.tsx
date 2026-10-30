@@ -22,6 +22,7 @@ import { ImageEditorModal } from '../ui/ImageEditorModal';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book, ContinueReadingItem } from '../../types';
 import { useToast } from '../../utils/useToast';
+import { CircularLoader } from '../ui/States';
 
 interface NotificationItem {
   id: number;
@@ -911,7 +912,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
             {/* Uploaded List */}
             {uploadsLoading ? (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 animate-fade-in">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] w-fit text-xs text-[var(--muted)] select-none shadow-2xs">
+                  <CircularLoader size="xs" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+                  <span>{lang === 'bn' ? 'আপলোডকৃত বই লোড হচ্ছে...' : 'Loading contributed volumes...'}</span>
+                </div>
                 {[1, 2].map((i) => (
                   <div key={i} className="h-20 rounded-2xl bg-[var(--surface-subtle)] animate-pulse" />
                 ))}

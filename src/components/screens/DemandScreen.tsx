@@ -16,7 +16,7 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, ErrorState } from '../ui/States';
+import { EmptyState, ErrorState, CircularLoader } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 
 interface DemandScreenProps {
@@ -317,19 +317,28 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
       {/* Main Demands List */}
       {loading ? (
-        <div className="flex flex-col gap-3 py-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="p-5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-4 animate-pulse"
-            >
-              <div className="flex flex-col gap-2 flex-1">
-                <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
-                <div className="h-4 bg-[var(--surface-subtle)] rounded w-1/3" />
+        <div className="flex flex-col gap-3.5 py-2 animate-fade-in">
+          {/* Circular standard loader alongside the skeleton items */}
+          <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit text-xs text-[var(--muted)] select-none">
+            <CircularLoader size="sm" strokeWidth={2} className="text-[var(--vote)] shrink-0" />
+            <span className="font-medium">
+              {lang === 'bn' ? 'বইয়ের চাহিদার তালিকা লোড হচ্ছে...' : 'Loading community demands...'}
+            </span>
+          </div>
+          <div className="flex flex-col gap-3">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="p-5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-4 animate-pulse"
+              >
+                <div className="flex flex-col gap-2 flex-1">
+                  <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
+                  <div className="h-4 bg-[var(--surface-subtle)] rounded w-1/3" />
+                </div>
+                <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl" />
               </div>
-              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl" />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       ) : error ? (
         <ErrorState message={error} onRetry={loadRequests} />

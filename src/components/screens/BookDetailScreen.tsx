@@ -23,6 +23,7 @@ import { BookCard } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
+import { CircularLoader } from '../ui/CircularLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import { supabase } from '../../api/supabase';
 import { Crop, Camera, Sparkles, Upload } from 'lucide-react';
@@ -584,7 +585,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               disabled={isDownloading}
               icon={
                 isDownloading ? (
-                  <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <CircularLoader size="sm" strokeWidth={2} color="text-white" />
                 ) : (
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />

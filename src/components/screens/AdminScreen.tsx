@@ -34,7 +34,7 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState } from '../ui/States';
+import { EmptyState, CircularLoader } from '../ui/States';
 
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
 
@@ -473,8 +473,16 @@ export const AdminScreen: React.FC = () => {
 
       {/* Main Tab Content */}
       {loading ? (
-        <div className="py-12 flex justify-center text-sm text-[var(--muted)]">
-          {t.states?.loading || 'Loading...'}
+        <div className="flex flex-col gap-4 py-6 animate-fade-in">
+          <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit text-xs text-[var(--muted)] select-none">
+            <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+            <span className="font-medium">{t.states?.loading || 'তথ্য লোড হচ্ছে...'}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] animate-pulse" />
+            ))}
+          </div>
         </div>
       ) : (
         <>

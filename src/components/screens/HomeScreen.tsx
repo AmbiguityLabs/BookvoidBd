@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
+import { CircularLoader, BookCardSkeleton } from '../ui/States';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -300,8 +301,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {chipsLoading ? (
-            <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar select-none">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shrink-0 text-xs text-[var(--muted)] shadow-2xs">
+                <CircularLoader size="xs" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+                <span className="font-medium">{lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</span>
+              </div>
+              {[1, 2, 3, 4, 5].map((n) => (
                 <div
                   key={n}
                   className="h-10 w-28 rounded-xl bg-[var(--surface)] border border-[var(--line)] animate-pulse shrink-0"
@@ -373,17 +378,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               {latestLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-                  {[1, 2, 3, 4, 5, 6].map((i) => (
-                    <div
-                      key={i}
-                      className="flex flex-col gap-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-2.5 animate-pulse"
-                    >
-                      <div className="w-full aspect-[2/3] bg-[var(--line)]/50 rounded-xl" />
-                      <div className="h-4 bg-[var(--line)]/50 rounded w-4/5" />
-                      <div className="h-3 bg-[var(--line)]/30 rounded w-3/5" />
-                    </div>
-                  ))}
+                <div className="flex flex-col gap-4 animate-fade-in">
+                  {/* Circular standard loader alongside the skeleton book cards */}
+                  <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none">
+                    <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      {lang === 'bn' ? 'নতুন প্রকাশিত বই লোড হচ্ছে...' : 'Loading recent catalog volumes...'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+                    {[1, 2, 3, 4, 5, 6].map((i) => (
+                      <BookCardSkeleton key={i} />
+                    ))}
+                  </div>
                 </div>
               ) : latestError ? (
                 <div className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-2">
@@ -435,13 +442,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
 
                 {classLoading ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    {[1, 2, 3, 4].map((i) => (
-                      <div
-                        key={i}
-                        className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-3 animate-pulse"
-                      />
-                    ))}
+                  <div className="flex flex-col gap-3 animate-fade-in">
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] w-fit text-xs text-[var(--muted)] shadow-2xs select-none">
+                      <CircularLoader size="xs" strokeWidth={2} className="text-amber-500 shrink-0" />
+                      <span className="font-medium">{lang === 'bn' ? 'পাঠ্যক্রমের তালিকা লোড হচ্ছে...' : 'Loading curriculums...'}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[1, 2, 3, 4].map((i) => (
+                        <div
+                          key={i}
+                          className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-3 animate-pulse"
+                        />
+                      ))}
+                    </div>
                   </div>
                 ) : classError ? (
                   <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">

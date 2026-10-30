@@ -2,23 +2,106 @@ import React from 'react';
 import { Button } from './Button';
 import { bn } from '../../i18n/bn';
 
+import { CircularLoader, Spinner, type CircularLoaderProps } from './CircularLoader';
+
+export { CircularLoader, Spinner, type CircularLoaderProps };
+
 /**
- * Skeleton Loader for Book Cards and content
+ * Skeleton Loader for individual Book Cards
  */
-export const BookCardSkeleton: React.FC = () => (
-  <div className="flex flex-col gap-2 animate-pulse w-full">
-    <div className="aspect-[2/3] w-full rounded-xl bg-neutral-200 dark:bg-neutral-800" />
-    <div className="h-4 bg-neutral-200 dark:bg-neutral-800 rounded w-4/5 mt-1" />
-    <div className="h-3 bg-neutral-200 dark:bg-neutral-800 rounded w-1/2" />
-    <div className="h-3 bg-neutral-200 dark:bg-neutral-800 rounded w-1/3" />
+export const BookCardSkeleton: React.FC<{ withSpinner?: boolean }> = ({ withSpinner = false }) => (
+  <div className="flex flex-col gap-2.5 animate-pulse w-full rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-2.5">
+    <div className="aspect-[2/3] w-full rounded-xl bg-[var(--surface-subtle)] relative overflow-hidden flex items-center justify-center">
+      {withSpinner && (
+        <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] opacity-60" />
+      )}
+    </div>
+    <div className="h-4 bg-[var(--line)]/60 rounded-lg w-4/5 mt-1" />
+    <div className="h-3 bg-[var(--line)]/40 rounded-md w-3/5" />
+    <div className="h-3 bg-[var(--line)]/25 rounded-md w-2/5" />
   </div>
 );
 
-export const BookListSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
-  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-    {Array.from({ length: count }).map((_, i) => (
-      <BookCardSkeleton key={i} />
-    ))}
+/**
+ * Skeleton Loader for Book Grid with standard circular loader animation alongside
+ */
+export interface BookListSkeletonProps {
+  count?: number;
+  label?: string;
+  showSpinner?: boolean;
+}
+
+export const BookListSkeleton: React.FC<BookListSkeletonProps> = ({
+  count = 5,
+  label,
+  showSpinner = true,
+}) => (
+  <div className="flex flex-col gap-4 w-full animate-fade-in">
+    {showSpinner && (
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none">
+        <div className="flex items-center gap-2.5">
+          <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)]" />
+          <span className="text-xs font-medium text-[var(--muted)]">
+            {label || bn.states.loading}
+          </span>
+        </div>
+      </div>
+    )}
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+      {Array.from({ length: count }).map((_, i) => (
+        <BookCardSkeleton key={i} />
+      ))}
+    </div>
+  </div>
+);
+
+/**
+ * Wrapper for pairing any skeleton content with the circular standard loader alongside it
+ */
+export interface SkeletonWithLoaderProps {
+  label?: string;
+  sublabel?: string;
+  spinnerSize?: 'xs' | 'sm' | 'md' | 'lg';
+  position?: 'top' | 'inline' | 'center';
+  className?: string;
+  children: React.ReactNode;
+}
+
+export const SkeletonWithLoader: React.FC<SkeletonWithLoaderProps> = ({
+  label,
+  sublabel,
+  spinnerSize = 'sm',
+  position = 'top',
+  className = '',
+  children,
+}) => (
+  <div className={`flex flex-col gap-3.5 w-full ${className}`}>
+    {position === 'top' && (
+      <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none animate-fade-in">
+        <CircularLoader size={spinnerSize} strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+        <div className="flex flex-col">
+          <span className="text-xs font-semibold text-[var(--ink)]">
+            {label || bn.states.loading}
+          </span>
+          {sublabel && (
+            <span className="text-[10px] text-[var(--muted)]">{sublabel}</span>
+          )}
+        </div>
+      </div>
+    )}
+    <div className="relative w-full">
+      {position === 'center' && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none">
+          <div className="p-3.5 rounded-2xl bg-[var(--surface)]/95 backdrop-blur-xs border border-[var(--line)] shadow-elevated flex items-center gap-2.5 animate-fade-in">
+            <CircularLoader size="md" strokeWidth={2} className="text-[var(--brand)]" />
+            <span className="text-xs font-medium text-[var(--ink)]">
+              {label || bn.states.loading}
+            </span>
+          </div>
+        </div>
+      )}
+      {children}
+    </div>
   </div>
 );
 

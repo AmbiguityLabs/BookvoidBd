@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { Book, Category, Tag } from '../../types';
 import { searchBooks, getCategories, getTags } from '../../api/supabase';
 import { BookCard } from '../ui/BookCard';
-import { BookListSkeleton, EmptyState, ErrorState } from '../ui/States';
+import { BookListSkeleton, EmptyState, ErrorState, CircularLoader } from '../ui/States';
 import { Button } from '../ui/Button';
 import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
@@ -291,11 +291,16 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
 
         {/* Sort & Result Count Bar */}
         <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--line)]">
-          <span className="text-xs text-[var(--muted)] font-mono">
-            {loading
-              ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
-              : t.browse.resultsCount(formatNumber(books.length))}
-          </span>
+          <div className="flex items-center gap-2 text-xs text-[var(--muted)] font-mono">
+            {loading && (
+              <CircularLoader size="xs" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
+            )}
+            <span>
+              {loading
+                ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
+                : t.browse.resultsCount(formatNumber(books.length))}
+            </span>
+          </div>
 
           <div className="flex items-center gap-2">
             <label htmlFor="sort-select" className="text-xs text-[var(--muted)] whitespace-nowrap hidden sm:inline">
@@ -322,7 +327,11 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
 
       {/* Main Catalog Book Grid */}
       {loading ? (
-        <BookListSkeleton count={10} />
+        <BookListSkeleton
+          count={10}
+          label={lang === 'bn' ? 'ক্যাটালগ থেকে বই লোড হচ্ছে...' : 'Loading catalog volumes...'}
+          showSpinner={true}
+        />
       ) : error ? (
         <ErrorState message={error} onRetry={() => setCurrentPage(1)} />
       ) : books.length === 0 ? (

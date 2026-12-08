@@ -163,6 +163,26 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const [zoom, setZoom] = useState<number>(1);
   const [sliderZoom, setSliderZoom] = useState<number | null>(null);
   const [rotation, setRotation] = useState<PageRotation>(0);
+  const [pageRotations, setPageRotations] = useState<Record<number, PageRotation>>(() => {
+    try {
+      const raw = localStorage.getItem(`ebookbd_reader_rot_${book.id}`);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      const clean: Record<number, PageRotation> = {};
+      for (const [k, v] of Object.entries(parsed || {})) {
+        const p = parseInt(k, 10);
+        if (p >= 1 && (v === 90 || v === 180 || v === 270)) {
+          clean[p] = v;
+        }
+      }
+      return clean;
+    } catch {
+      return {};
+    }
+  });
+  const [rotateTargetInput, setRotateTargetInput] = useState<string>(() =>
+    String(readUrlPageHint() || readLocalPageHint(book.id) || 1)
+  );
 
   // Refs
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -206,6 +226,23 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       localStorage.setItem('ebookbd_reader_view', viewMode);
     } catch {}
   }, [readerTheme, invertInDark, brightness, viewMode]);
+
+  // Persist per-book page rotations
+  useEffect(() => {
+    try {
+      const key = `ebookbd_reader_rot_${book.id}`;
+      if (Object.keys(pageRotations).length === 0) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, JSON.stringify(pageRotations));
+      }
+    } catch {}
+  }, [book.id, pageRotations]);
+
+  // Keep target page input synced to currentPage when user turns pages
+  useEffect(() => {
+    setRotateTargetInput(String(currentPage));
+  }, [currentPage]);
 
   // Load Supabase bookmark state
   useEffect(() => {
@@ -588,8 +625,29 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   }, []);
 
-  const rotateClockwise = useCallback(() => {
+  const rotatePage = useCallback(
+    (pageNum: number, delta: 90 | 270 = 90) => {
+      const clamped = Math.max(1, Math.min(Math.max(1, numPages), Math.floor(pageNum)));
+      setPageRotations((prev) => {
+        const nextVal = (((prev[clamped] || 0) + delta) % 360) as PageRotation;
+        if (nextVal === 0) {
+          const copy = { ...prev };
+          delete copy[clamped];
+          return copy;
+        }
+        return { ...prev, [clamped]: nextVal };
+      });
+    },
+    [numPages]
+  );
+
+  const rotateAllPages = useCallback(() => {
     setRotation((r) => (((r + 90) % 360) as PageRotation));
+  }, []);
+
+  const resetAllRotations = useCallback(() => {
+    setRotation(0);
+    setPageRotations({});
   }, []);
 
   const commitScrub = useCallback(() => {
@@ -626,7 +684,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         e.preventDefault();
         viewportRef.current?.animateZoomTo(1);
       } else if (e.key.toLowerCase() === 'r' && loadingStage === 'ready') {
-        rotateClockwise();
+        if (e.shiftKey) rotateAllPages();
+        else rotatePage(currentPageRef.current, 90);
       } else if (e.key.toLowerCase() === 't' && loadingStage === 'ready') {
         setIsTocOpen((v) => !v);
         setIsSettingsOpen(false);
@@ -644,7 +703,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     loadingStage,
     viewMode,
     zoom,
-    rotateClockwise,
+    rotatePage,
+    rotateAllPages,
     toggleFullscreen,
   ]);
 
@@ -906,21 +966,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
             <div className={`border-t ${palette.border}`} />
 
-            {/* View Layout + Rotate */}
+            {/* View Layout */}
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className={`text-xs font-medium ${palette.muted}`}>
-                  {lang === 'bn' ? 'পড়ার ধরন' : 'Layout'}
-                </span>
-                <button
-                  type="button"
-                  onClick={rotateClockwise}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${palette.border} ${palette.hoverBg}`}
-                >
-                  <RotateCw className="w-3 h-3" />
-                  <span>{rotation}°</span>
-                </button>
-              </div>
+              <span className={`text-xs font-medium ${palette.muted}`}>
+                {lang === 'bn' ? 'পড়ার ধরন' : 'Layout'}
+              </span>
               <div className={`grid grid-cols-2 gap-1 p-1 rounded-lg border ${palette.border}`}>
                 <button
                   type="button"
@@ -948,6 +998,86 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Per-Page & All-Pages Rotation */}
+            {(() => {
+              const parsedTarget = parseInt(rotateTargetInput, 10);
+              const targetPage =
+                Number.isFinite(parsedTarget) && parsedTarget >= 1
+                  ? Math.min(Math.max(1, numPages), parsedTarget)
+                  : currentPage;
+              const targetEffRot = (((rotation + (pageRotations[targetPage] || 0)) % 360) as PageRotation);
+              const hasAnyRotation = rotation !== 0 || Object.keys(pageRotations).length > 0;
+              return (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className={`font-medium ${palette.muted}`}>
+                      {lang === 'bn' ? 'পৃষ্ঠা ঘোরান' : 'Rotate page'}
+                    </span>
+                    {hasAnyRotation && (
+                      <button
+                        type="button"
+                        onClick={resetAllRotations}
+                        className="text-[11px] font-medium text-[var(--brand)] hover:underline cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="sr-only" htmlFor="rotate-page-input">
+                      {lang === 'bn' ? 'পৃষ্ঠা নম্বর' : 'Page number'}
+                    </label>
+                    <input
+                      id="rotate-page-input"
+                      type="number"
+                      min={1}
+                      max={Math.max(1, numPages)}
+                      value={rotateTargetInput}
+                      onChange={(e) => setRotateTargetInput(e.target.value)}
+                      className={`w-16 px-2 py-1.5 rounded-lg border bg-transparent text-xs font-mono tabular-nums text-center focus:outline-hidden focus:border-[var(--brand)] ${palette.border}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        rotatePage(targetPage, 270);
+                        if (targetPage !== currentPage) goToPage(targetPage, false);
+                      }}
+                      title={lang === 'bn' ? 'বামে ৯০°' : 'Rotate left 90°'}
+                      aria-label={lang === 'bn' ? 'বামে ঘোরান' : 'Rotate left'}
+                      className={`w-9 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        rotatePage(targetPage, 90);
+                        if (targetPage !== currentPage) goToPage(targetPage, false);
+                      }}
+                      title={lang === 'bn' ? 'ডানে ৯০°' : 'Rotate right 90°'}
+                      aria-label={lang === 'bn' ? 'ডানে ঘোরান' : 'Rotate right'}
+                      className={`flex-1 h-8 px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-mono tabular-nums font-medium cursor-pointer ${
+                        targetEffRot !== 0
+                          ? 'border-[var(--brand)] text-[var(--brand)]'
+                          : `${palette.border} ${palette.hoverBg}`
+                      }`}
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>{targetEffRot}°</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={rotateAllPages}
+                      title={lang === 'bn' ? 'সব পৃষ্ঠা ঘোরান' : 'Rotate all pages'}
+                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer shrink-0 ${palette.border} ${palette.hoverBg}`}
+                    >
+                      {lang === 'bn' ? 'সব' : 'All'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Zoom & Fit */}
             <div className="flex flex-col gap-2">
@@ -1222,6 +1352,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           fitMode={fitMode}
           zoom={zoom}
           rotation={rotation}
+          pageRotations={pageRotations}
           theme={readerTheme}
           invertInDark={invertInDark}
           brightness={brightness}

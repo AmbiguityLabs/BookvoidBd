@@ -57,6 +57,7 @@ interface ReaderViewportProps {
   fitMode: FitMode;
   zoom: number;
   rotation: PageRotation;
+  pageRotations: Record<number, PageRotation>;
   theme: ReaderTheme;
   invertInDark: boolean;
   brightness: number;
@@ -125,6 +126,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       fitMode,
       zoom,
       rotation,
+      pageRotations,
       theme,
       invertInDark,
       brightness,
@@ -229,13 +231,28 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       setContainerSize((prev) => (Math.abs(prev.h - h) > 4 ? { ...prev, h } : prev));
     }, [fitMode, viewMode]);
 
-    // Effective default aspect ratio considering rotation
-    const rotatedDefaultAspect =
-      rotation % 180 === 0
-        ? defaultAspectRatio
-        : defaultAspectRatio > 0
-        ? 1 / defaultAspectRatio
-        : 0.707;
+    const pageRotationsRef = useRef<Record<number, PageRotation>>(pageRotations);
+    pageRotationsRef.current = pageRotations;
+
+    const getEffectiveRotation = useCallback(
+      (pageNum: number): PageRotation =>
+        (((rotation + (pageRotations[pageNum] || 0)) % 360) as PageRotation),
+      [rotation, pageRotations]
+    );
+
+    const getDefaultAspectForRot = useCallback(
+      (rot: PageRotation): number =>
+        rot % 180 === 0
+          ? defaultAspectRatio
+          : defaultAspectRatio > 0
+          ? 1 / defaultAspectRatio
+          : 0.707,
+      [defaultAspectRatio]
+    );
+
+    // Effective default aspect ratio considering current page's rotation for Fit Page
+    const currentPageRot = getEffectiveRotation(currentPage);
+    const rotatedDefaultAspect = getDefaultAspectForRot(currentPageRot);
 
     // Document geometry (single source of truth for layout, centering, virtualization, and scroll math)
     const padX = containerSize.w < 640 ? 10 : 28;
@@ -252,13 +269,14 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const stageWidth = Math.max(containerSize.w, pageWidth + padX * 2);
     const pageLeft = Math.floor((stageWidth - pageWidth) / 2);
 
-    // Cumulative vertical layout for Scroll mode
+    // Cumulative vertical layout for Scroll mode (respects individual rotated pages)
     const layout = useMemo(() => {
       const tops = new Float64Array(numPages + 1);
       const heights = new Float64Array(numPages + 1);
       let cursor = padTop;
       for (let p = 1; p <= numPages; p++) {
-        const ratio = aspectMap[`${p}:${rotation}`] ?? rotatedDefaultAspect;
+        const pRot = getEffectiveRotation(p);
+        const ratio = aspectMap[`${p}:${pRot}`] ?? getDefaultAspectForRot(pRot);
         const h = Math.max(120, Math.floor(pageWidth * ratio));
         tops[p] = cursor;
         heights[p] = h;
@@ -267,7 +285,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       const pagesBlockHeight = Math.max(1, cursor - padTop);
       const scrollStageHeight = Math.max(containerSize.h, cursor + padBottom);
       return { tops, heights, pagesBlockHeight, scrollStageHeight };
-    }, [numPages, pageWidth, aspectMap, rotation, rotatedDefaultAspect, containerSize.h]);
+    }, [numPages, pageWidth, aspectMap, getEffectiveRotation, getDefaultAspectForRot, containerSize.h]);
 
     // Geometry snapshot ref for handoff calculations
     const geomRef = useRef({
@@ -281,9 +299,10 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     // Single-page vertical position
     const singlePageHeight = useMemo(() => {
-      const ratio = aspectMap[`${currentPage}:${rotation}`] ?? rotatedDefaultAspect;
+      const pRot = getEffectiveRotation(currentPage);
+      const ratio = aspectMap[`${currentPage}:${pRot}`] ?? getDefaultAspectForRot(pRot);
       return Math.max(120, Math.floor(pageWidth * ratio));
-    }, [aspectMap, currentPage, rotation, rotatedDefaultAspect, pageWidth]);
+    }, [aspectMap, currentPage, getEffectiveRotation, getDefaultAspectForRot, pageWidth]);
     const singleStageHeight = Math.max(containerSize.h, padTop + singlePageHeight + padBottom);
     const singlePageTop = Math.max(padTop, Math.floor((singleStageHeight - singlePageHeight) / 2));
 
@@ -579,8 +598,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     // Record measured per-page aspect ratio without jumping the visible page
     const handleMeasureAspect = useCallback(
       (pageNum: number, ratio: number) => {
-        const key = `${pageNum}:${rotation}`;
-        const prev = aspectMapRef.current[key] ?? rotatedDefaultAspect;
+        const pRot = (((rotation + (pageRotationsRef.current[pageNum] || 0)) % 360) as PageRotation);
+        const key = `${pageNum}:${pRot}`;
+        const prev = aspectMapRef.current[key] ?? getDefaultAspectForRot(pRot);
         if (Math.abs(prev - ratio) <= 0.004) return;
 
         const container = containerRef.current;
@@ -595,7 +615,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
         setAspectMap((curr) => ({ ...curr, [key]: ratio }));
       },
-      [rotation, rotatedDefaultAspect]
+      [rotation, getDefaultAspectForRot]
     );
 
     // Virtual scroll window & O(log N) current page detection
@@ -912,7 +932,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   width={pageWidth}
                   height={layout.heights[p]}
                   renderWidth={renderWidth}
-                  rotation={rotation}
+                  rotation={getEffectiveRotation(p)}
                   theme={theme}
                   invertInDark={invertInDark}
                   brightness={brightness}
@@ -933,7 +953,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               width={pageWidth}
               height={singlePageHeight}
               renderWidth={renderWidth}
-              rotation={rotation}
+              rotation={getEffectiveRotation(currentPage)}
               theme={theme}
               invertInDark={invertInDark}
               brightness={brightness}

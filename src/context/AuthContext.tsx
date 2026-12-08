@@ -8,6 +8,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
 import { invalidate, invalidateUserCaches } from '../api/cache';
+import { clearAllPdfTickets } from '../api/worker';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
 interface AuthContextType {
@@ -137,6 +138,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (!session?.user) {
           invalidateUserCaches();
+          clearAllPdfTickets();
           currentUidRef.current = null;
           setSupabaseUser(null);
           setUser(null);
@@ -153,6 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (currentUidRef.current && currentUidRef.current !== session.user.id) {
           invalidateUserCaches();
+          clearAllPdfTickets();
         }
         currentUidRef.current = session.user.id;
         setSupabaseUser(session.user);
@@ -294,6 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Sign out error:', err);
     } finally {
       invalidateUserCaches();
+      clearAllPdfTickets();
       currentUidRef.current = null;
       setSupabaseUser(null);
       setUser(null);

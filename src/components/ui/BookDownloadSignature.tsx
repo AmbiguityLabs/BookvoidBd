@@ -2,22 +2,32 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 
+export type DownloadSignatureStage =
+  | 'verifying'
+  | 'issuing'
+  | 'cached'
+  | 'streaming'
+  | 'saving'
+  | 'done';
+
 export interface BookDownloadSignatureProps {
   book: Pick<Book, 'title' | 'author' | 'cover_url'>;
   signerName: string;
-  /** Real processing/download progress from 0 to 1 */
+  /** Real backend/stream progress from 0 to 1 */
   targetProgress: number;
+  stage: DownloadSignatureStage;
   statusLabel: string;
   loadedBytes?: number;
   totalBytes?: number | null;
+  fromCache?: boolean;
   onCancel?: () => void;
 }
 
-const INKPOT_MOUTH = { x: 292, y: 74 };
-const INKPOT_INK_DEPTH = { x: 292, y: 83 };
+const INKPOT_MOUTH = { x: 296, y: 58 };
+const INKPOT_INK_DEPTH = { x: 296, y: 67 };
 const SIGNATURE_PATH =
-  'M 156 95 C 160 79, 167 78, 169 92 C 171 100, 177 82, 183 87 C 187 90, 186 97, 193 91 C 199 85, 206 78, 210 89 C 213 96, 221 86, 227 83 C 231 81, 234 86, 238 84';
-const FLOURISH_PATH = 'M 156 103 Q 197 98 238 101';
+  'M 146 66 C 150 52, 156 51, 158 63 C 160 70, 166 54, 171 58 C 175 61, 174 67, 181 62 C 187 56, 193 51, 197 60 C 200 66, 208 57, 214 55 C 218 53, 221 57, 225 56';
+const FLOURISH_PATH = 'M 146 73 Q 186 68 225 71';
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -28,17 +38,19 @@ function clamp01(v: number): number {
 }
 
 /**
- * Live Progress-Driven Ex-Libris Inkwell & Dip-Pen Signature Stage
- * Geometrically tracks the real signature SVG path via getPointAtLength()
- * in sync with real verification, ticket issuance, and PDF download bytes.
+ * Ex-Libris Authorization Folio & Live Ink Signature Dock
+ * Grounded on a single editorial baseline (y=96), geometrically driven by real
+ * verification, signed ticket reuse, and ReadableStream byte progress.
  */
 export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
   book,
   signerName,
   targetProgress,
+  stage,
   statusLabel,
   loadedBytes = 0,
   totalBytes = null,
+  fromCache = false,
   onCancel,
 }) => {
   const { lang, formatNumber, formatFileSize } = useI18n();
@@ -46,31 +58,28 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
   const sigPathRef = useRef<SVGPathElement | null>(null);
   const flourishPathRef = useRef<SVGPathElement | null>(null);
 
-  const [sigLen, setSigLen] = useState(140);
-  const [flourishLen, setFlourishLen] = useState(84);
-  const [displayProgress, setDisplayProgress] = useState(0);
-  const targetRef = useRef(targetProgress);
+  const [sigLen, setSigLen] = useState(132);
+  const [flourishLen, setFlourishLen] = useState(80);
+  const [displayProgress, setDisplayProgress] = useState(() => clamp01(targetProgress));
+  const targetRef = useRef(clamp01(targetProgress));
   targetRef.current = clamp01(targetProgress);
 
   useEffect(() => {
     if (sigPathRef.current) {
-      setSigLen(sigPathRef.current.getTotalLength() || 140);
+      setSigLen(sigPathRef.current.getTotalLength() || 132);
     }
     if (flourishPathRef.current) {
-      setFlourishLen(flourishPathRef.current.getTotalLength() || 84);
+      setFlourishLen(flourishPathRef.current.getTotalLength() || 80);
     }
   }, []);
 
-  // Smooth 60fps follower strictly tracking real targetProgress without artificial delays
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
       setDisplayProgress((prev) => {
         const target = targetRef.current;
         const diff = target - prev;
-        if (Math.abs(diff) < 0.0025) {
-          return target;
-        }
+        if (Math.abs(diff) < 0.002) return target;
         return prev + diff * 0.28;
       });
       rafId = requestAnimationFrame(tick);
@@ -79,72 +88,74 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // Compute exact world coordinates for the nib tip (0,0), ink stroke, ripple, and seal
   const p = clamp01(displayProgress);
-  let nibX = 292;
-  let nibY = 54;
-  let nibAngle = 28;
-  let sigDrawRatio = 0;
-  let flourishDrawRatio = 0;
-  let inkBeadVisible = false;
-  let inkRippleRatio = 0; // 0..1 when dipping into inkpot
-
   const sigPath = sigPathRef.current;
   const flourishPath = flourishPathRef.current;
 
-  const startPt = sigPath ? sigPath.getPointAtLength(0) : { x: 156, y: 95 };
-  const endSigPt = sigPath ? sigPath.getPointAtLength(sigLen) : { x: 238, y: 84 };
-  const startFlourishPt = flourishPath ? flourishPath.getPointAtLength(0) : { x: 156, y: 103 };
-  const endFlourishPt = flourishPath ? flourishPath.getPointAtLength(flourishLen) : { x: 238, y: 101 };
+  const startPt = sigPath ? sigPath.getPointAtLength(0) : { x: 146, y: 66 };
+  const endSigPt = sigPath ? sigPath.getPointAtLength(sigLen) : { x: 225, y: 56 };
+  const startFlourishPt = flourishPath ? flourishPath.getPointAtLength(0) : { x: 146, y: 73 };
+  const endFlourishPt = flourishPath ? flourishPath.getPointAtLength(flourishLen) : { x: 225, y: 71 };
 
-  if (p < 0.14) {
-    // Phase 1: Lower pen straight into the inkwell mouth (দোয়াত)
-    const t = clamp01(p / 0.14);
+  let nibX = INKPOT_MOUTH.x;
+  let nibY = 44;
+  let nibAngle = 24;
+  let sigDrawRatio = 0;
+  let flourishDrawRatio = 0;
+  let inkBeadVisible = false;
+  let inkRippleRatio = 0;
+
+  if (stage === 'verifying' && p < 0.14) {
+    // Calmly poised above inkwell while Turnstile verifies
+    nibX = INKPOT_MOUTH.x;
+    nibY = lerp(42, 48, clamp01(p / 0.12));
+    nibAngle = 22;
+  } else if (!fromCache && p < 0.18) {
+    // Issuing ticket: dip cleanly into the inkpot ("দোয়াত")
+    const t = clamp01(p / 0.18);
     if (t < 0.55) {
       const dipT = t / 0.55;
       nibX = INKPOT_MOUTH.x;
-      nibY = lerp(54, INKPOT_INK_DEPTH.y, dipT);
-      nibAngle = lerp(24, 18, dipT);
-      if (dipT > 0.45) {
-        inkRippleRatio = (dipT - 0.45) / 0.55;
-      }
+      nibY = lerp(48, INKPOT_INK_DEPTH.y, dipT);
+      nibAngle = lerp(22, 16, dipT);
+      if (dipT > 0.4) inkRippleRatio = (dipT - 0.4) / 0.6;
     } else {
       const liftT = (t - 0.55) / 0.45;
       nibX = INKPOT_INK_DEPTH.x;
-      nibY = lerp(INKPOT_INK_DEPTH.y, 60, liftT);
-      nibAngle = lerp(18, 28, liftT);
+      nibY = lerp(INKPOT_INK_DEPTH.y, 46, liftT);
+      nibAngle = lerp(16, 28, liftT);
       inkBeadVisible = true;
       inkRippleRatio = 1;
     }
-  } else if (p < 0.26) {
-    // Phase 2: Carry ink smoothly from inkpot to the start of signature on our book
-    const t = clamp01((p - 0.14) / 0.12);
-    const arcLift = Math.sin(t * Math.PI) * 14;
+  } else if (!fromCache && p < 0.27) {
+    // Carry ink from inkwell to Ex-Libris signature start
+    const t = clamp01((p - 0.18) / 0.09);
+    const arcLift = Math.sin(t * Math.PI) * 10;
     nibX = lerp(INKPOT_MOUTH.x, startPt.x, t);
-    nibY = lerp(60, startPt.y, t) - arcLift;
-    nibAngle = lerp(28, 34, t);
+    nibY = lerp(46, startPt.y, t) - arcLift;
+    nibAngle = lerp(28, 33, t);
     inkBeadVisible = true;
   } else if (p < 0.90) {
-    // Phase 3: Trace the exact calligraphic signature path point-by-point
-    const t = clamp01((p - 0.26) / 0.64);
+    // Trace signature strictly in proportion to actual streamed PDF bytes
+    const startWindow = fromCache ? 0.15 : 0.27;
+    const t = clamp01((p - startWindow) / (0.90 - startWindow));
     sigDrawRatio = t;
     if (sigPath) {
       const dist = sigLen * t;
       const pt = sigPath.getPointAtLength(dist);
-      const prevPt = sigPath.getPointAtLength(Math.max(0, dist - 2.5));
+      const prevPt = sigPath.getPointAtLength(Math.max(0, dist - 2));
       const dx = pt.x - prevPt.x;
       const dy = pt.y - prevPt.y;
       nibX = pt.x;
       nibY = pt.y;
-      nibAngle = 33 + Math.max(-6, Math.min(6, dy * 1.4 - dx * 0.2));
+      nibAngle = 32 + Math.max(-5, Math.min(5, dy * 1.2 - dx * 0.2));
     } else {
       nibX = lerp(startPt.x, endSigPt.x, t);
       nibY = lerp(startPt.y, endSigPt.y, t);
-      nibAngle = 33;
+      nibAngle = 32;
     }
     inkBeadVisible = true;
   } else if (p < 0.97) {
-    // Phase 4: Draw underline flourish smoothly
     sigDrawRatio = 1;
     const t = clamp01((p - 0.90) / 0.07);
     flourishDrawRatio = t;
@@ -156,190 +167,141 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
       nibX = lerp(startFlourishPt.x, endFlourishPt.x, t);
       nibY = lerp(startFlourishPt.y, endFlourishPt.y, t);
     }
-    nibAngle = 34;
+    nibAngle = 33;
     inkBeadVisible = true;
   } else {
-    // Phase 5: Lift pen calmly aside & lock ownership seal
     sigDrawRatio = 1;
     flourishDrawRatio = 1;
     const t = clamp01((p - 0.97) / 0.03);
-    nibX = lerp(endFlourishPt.x, 266, t);
-    nibY = lerp(endFlourishPt.y, 72, t);
-    nibAngle = lerp(34, 24, t);
+    nibX = lerp(endFlourishPt.x, 254, t);
+    nibY = lerp(endFlourishPt.y, 58, t);
+    nibAngle = lerp(33, 22, t);
   }
 
-  const sealVisible = p >= 0.95;
+  const sealVisible = p >= 0.96 || stage === 'done';
   const percentDisplay = Math.round(p * 100);
+  const monogram = (book.title || 'ব').trim().charAt(0);
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="w-full folio-leaf folio-blend border border-[var(--line)]/75 p-4 sm:p-5 flex flex-col gap-3 animate-fade-in"
+      className="w-full folio-leaf folio-blend border border-[var(--line)]/75 px-4 py-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 animate-fade-in"
     >
-      {/* Inline Scholarly Open-Book + Inkpot + Dip-Pen Scene */}
-      <div className="w-full max-w-[420px] mx-auto">
+      {/* Left: Grounded Editorial Folio + Inkwell SVG */}
+      <div className="w-full max-w-[310px] sm:w-[270px] mx-auto sm:mx-0 shrink-0">
         <svg
-          viewBox="0 0 340 162"
+          viewBox="0 0 340 112"
           className="w-full h-auto overflow-visible select-none"
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id="bookDeskCover" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="var(--brand)" />
-              <stop offset="100%" stopColor="var(--brand-800)" />
+            <linearGradient id="folioNibMetal" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#EED48A" />
+              <stop offset="55%" stopColor="#C39A43" />
+              <stop offset="100%" stopColor="#7C591A" />
             </linearGradient>
-            <linearGradient id="nibMetal" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#F0D78C" />
-              <stop offset="55%" stopColor="#C89E46" />
-              <stop offset="100%" stopColor="#8A641E" />
+            <linearGradient id="folioPenShaft" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#1A2421" />
+              <stop offset="45%" stopColor="#2F423C" />
+              <stop offset="100%" stopColor="#101816" />
             </linearGradient>
-            <linearGradient id="penWood" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#1E2926" />
-              <stop offset="45%" stopColor="#324640" />
-              <stop offset="100%" stopColor="#121A18" />
-            </linearGradient>
-            <clipPath id="miniCoverClip">
-              <rect x="27" y="29" width="32" height="46" rx="2" />
-            </clipPath>
           </defs>
 
-          {/* Subtle desk shadow beneath book */}
-          <ellipse cx="136" cy="151" rx="124" ry="6.5" fill="rgba(0,0,0,0.14)" />
+          {/* Grounded Desk Baseline */}
+          <line x1="8" y1="96" x2="332" y2="96" stroke="var(--line)" strokeWidth="1" />
 
-          {/* Hardcover Cloth Book Binding ("আমাদের বই") */}
+          {/* Hardcover Open Book Folio Seated on Baseline (y=96) */}
           <rect
-            x="12"
+            x="16"
             y="14"
-            width="248"
-            height="136"
-            rx="5"
-            fill="url(#bookDeskCover)"
+            width="234"
+            height="82"
+            rx="3"
+            fill="var(--brand-800)"
             stroke="var(--brand-900)"
-            strokeWidth="1.1"
+            strokeWidth="0.9"
           />
-          <rect x="131" y="14" width="10" height="136" fill="var(--brand-900)" opacity="0.45" />
+          <rect x="129" y="14" width="8" height="82" fill="var(--brand-900)" opacity="0.4" />
 
-          {/* Left Page (Actual Book Cover & Title) */}
+          {/* Left Page */}
           <path
-            d="M 19 20 L 134 23 L 134 142 L 19 139 Z"
+            d="M 21 18 L 132 20 L 132 92 L 21 90 Z"
             fill="var(--surface)"
             stroke="var(--line)"
-            strokeWidth="0.8"
+            strokeWidth="0.7"
           />
-          <path
-            d="M 19 139 L 134 142 L 134 145 L 17 142 Z"
-            fill="var(--surface-subtle)"
-            stroke="var(--line)"
-            strokeWidth="0.6"
-          />
-
-          {/* Book Cover Thumbnail or Cloth Monogram on Left Page */}
-          {book.cover_url ? (
-            <g clipPath="url(#miniCoverClip)">
-              <image
-                href={book.cover_url}
-                x="27"
-                y="29"
-                width="32"
-                height="46"
-                preserveAspectRatio="xMidYMid slice"
-              />
-            </g>
-          ) : (
-            <g>
-              <rect x="27" y="29" width="32" height="46" rx="2" fill="var(--brand-800)" />
-              <rect x="30" y="32" width="26" height="40" rx="1" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="0.7" />
-              <text x="43" y="56" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="700" className="font-display">
-                {(book.title || 'ব').trim().charAt(0)}
-              </text>
-            </g>
-          )}
-          <rect x="27" y="29" width="32" height="46" rx="2" fill="none" stroke="var(--line)" strokeWidth="0.7" />
-
-          {/* Book Title & Author next to thumbnail */}
-          <text x="65" y="42" fill="var(--ink)" fontSize="8.2" fontWeight="700" className="font-display">
-            {(book.title || '').slice(0, 14)}
-            {(book.title?.length || 0) > 14 ? '…' : ''}
-          </text>
-          <text x="65" y="54" fill="var(--muted)" fontSize="6.6">
-            {(book.author || '').slice(0, 16)}
-          </text>
-          <line x1="65" y1="63" x2="118" y2="63" stroke="var(--brand)" strokeOpacity="0.45" strokeWidth="1" />
-          <line x1="27" y1="88" x2="122" y2="88" stroke="var(--line)" strokeWidth="0.8" />
-          <line x1="27" y1="98" x2="116" y2="98" stroke="var(--line)" strokeWidth="0.8" opacity="0.75" />
-          <line x1="27" y1="108" x2="120" y2="108" stroke="var(--line)" strokeWidth="0.8" opacity="0.65" />
-          <line x1="27" y1="118" x2="105" y2="118" stroke="var(--line)" strokeWidth="0.8" opacity="0.55" />
-
-          {/* Spine Ribbon */}
-          <path d="M 134 142 L 134 156 L 137.5 152 L 141 156 L 141 142 Z" fill="var(--vote)" />
-
-          {/* Right Page (Ex-Libris / স্বত্বাধিকার স্বাক্ষর Folio) */}
-          <path
-            d="M 138 23 L 253 20 L 253 139 L 138 142 Z"
-            fill="var(--surface)"
-            stroke="var(--line)"
-            strokeWidth="0.8"
-          />
-          <path
-            d="M 138 142 L 253 139 L 255 142 L 138 145 Z"
-            fill="var(--surface-subtle)"
-            stroke="var(--line)"
-            strokeWidth="0.6"
-          />
-
-          {/* Ex-Libris Inner Frame */}
+          {/* Subtle Archival Monogram Stamp & Ruled Lines */}
           <rect
-            x="147"
-            y="29"
-            width="97"
-            height="103"
-            rx="2"
-            fill="none"
+            x="30"
+            y="27"
+            width="24"
+            height="34"
+            rx="1.5"
+            fill="var(--brand-50)"
             stroke="var(--brand)"
-            strokeOpacity="0.3"
-            strokeWidth="0.85"
+            strokeOpacity="0.35"
+            strokeWidth="0.75"
           />
           <text
-            x="195.5"
-            y="41"
+            x="42"
+            y="48"
             textAnchor="middle"
             fill="var(--brand)"
-            fontSize="6.4"
+            fontSize="12"
             fontWeight="700"
-            letterSpacing="0.9"
+            className="font-display"
           >
-            {lang === 'bn' ? 'স্বত্বাধিকার · EX LIBRIS' : 'EX LIBRIS · RIGHTS'}
+            {monogram}
           </text>
-          <line x1="162" y1="47" x2="229" y2="47" stroke="var(--line)" strokeWidth="0.7" />
+          <line x1="62" y1="33" x2="120" y2="33" stroke="var(--ink)" strokeOpacity="0.45" strokeWidth="1.2" />
+          <line x1="62" y1="42" x2="110" y2="42" stroke="var(--line)" strokeWidth="0.9" />
+          <line x1="62" y1="50" x2="104" y2="50" stroke="var(--line)" strokeWidth="0.9" />
+          <line x1="30" y1="71" x2="120" y2="71" stroke="var(--line)" strokeWidth="0.75" opacity="0.8" />
+          <line x1="30" y1="79" x2="112" y2="79" stroke="var(--line)" strokeWidth="0.75" opacity="0.65" />
 
-          {/* Signer Name */}
+          {/* Right Page: Ex-Libris Authorization Signature */}
+          <path
+            d="M 134 20 L 245 18 L 245 90 L 134 92 Z"
+            fill="var(--surface)"
+            stroke="var(--line)"
+            strokeWidth="0.7"
+          />
           <text
-            x="195.5"
-            y="62"
+            x="189.5"
+            y="30"
+            textAnchor="middle"
+            fill="var(--brand)"
+            fontSize="5.8"
+            fontWeight="700"
+            letterSpacing="0.8"
+          >
+            {lang === 'bn' ? 'স্বত্বাধিকার · EX LIBRIS' : 'EX LIBRIS'}
+          </text>
+          <line x1="152" y1="34" x2="227" y2="34" stroke="var(--line)" strokeWidth="0.65" />
+
+          <text
+            x="189.5"
+            y="45"
             textAnchor="middle"
             fill="var(--ink)"
-            fontSize="8.4"
+            fontSize="7.8"
             fontWeight="600"
             className="font-display"
           >
             {(signerName || 'Reader').slice(0, 18)}
           </text>
-          <line x1="158" y1="69" x2="233" y2="69" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
 
           {/* Signature Baseline */}
-          <line x1="154" y1="108" x2="237" y2="108" stroke="var(--muted)" strokeOpacity="0.45" strokeWidth="0.75" />
-          <text x="155" y="118" fill="var(--text-muted)" fontSize="5.8">
-            {lang === 'bn' ? 'পাঠকের স্বাক্ষর' : 'Authorized Signatory'}
-          </text>
+          <line x1="145" y1="78" x2="229" y2="78" stroke="var(--muted)" strokeOpacity="0.4" strokeWidth="0.7" />
 
-          {/* Live Ink Signature Path (Stroke strictly follows real progress) */}
+          {/* Live Calligraphic Ink Stroke */}
           <path
             ref={sigPathRef}
             d={SIGNATURE_PATH}
             fill="none"
             stroke="var(--brand)"
-            strokeWidth="2.1"
+            strokeWidth="1.9"
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray={sigLen}
@@ -350,125 +312,97 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             d={FLOURISH_PATH}
             fill="none"
             stroke="var(--brand)"
-            strokeWidth="1.2"
+            strokeWidth="1.15"
             strokeLinecap="round"
             opacity="0.85"
             strokeDasharray={flourishLen}
             strokeDashoffset={flourishLen * (1 - flourishDrawRatio)}
           />
 
-          {/* Wet Ink Glint right where nib touches paper */}
+          {/* Wet Ink Glint */}
           {sigDrawRatio > 0 && sigDrawRatio < 1 && (
-            <circle cx={nibX} cy={nibY} r="1.9" fill="var(--brand)" opacity="0.85" />
+            <circle cx={nibX} cy={nibY} r="1.7" fill="var(--brand)" opacity="0.85" />
           )}
 
-          {/* Authoritative Seal Stamp (Appears only once 100% done) */}
+          {/* Authoritative Seal */}
           <g
-            transform={`translate(226, 121) scale(${sealVisible ? 1 : 0.85})`}
+            transform={`translate(232, 80) scale(${sealVisible ? 1 : 0.85})`}
             style={{
               opacity: sealVisible ? 1 : 0,
               transition: 'opacity 180ms ease-out, transform 180ms ease-out',
             }}
           >
-            <circle cx="0" cy="0" r="10.5" fill="var(--brand-50)" stroke="var(--brand)" strokeWidth="1" />
-            <circle cx="0" cy="0" r="7.8" fill="none" stroke="var(--brand)" strokeWidth="0.55" strokeDasharray="1.6 1.2" />
+            <circle cx="0" cy="0" r="7.5" fill="var(--brand-50)" stroke="var(--brand)" strokeWidth="0.9" />
             <path
-              d="M -3.2 0.3 L -0.8 2.6 L 3.8 -2.2"
+              d="M -2.5 0.2 L -0.7 2 L 2.9 -1.8"
               fill="none"
               stroke="var(--brand)"
-              strokeWidth="1.4"
+              strokeWidth="1.25"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </g>
 
-          {/* Faceted Glass Inkpot / Doat ("দোয়াত") — Collar center at (292, 74) */}
-          <g transform="translate(272, 62)">
-            <ellipse cx="20" cy="48" rx="18" ry="4" fill="rgba(0,0,0,0.16)" />
-            {/* Glass Bottle Body */}
+          {/* Glass Inkwell ("দোয়াত") Seated Firmly on Desk Baseline (y=96) */}
+          <g transform="translate(276, 48)">
             <path
-              d="M 6 20 L 12 14 L 28 14 L 34 20 L 36 42 C 36 45, 33.5 47, 30 47 L 10 47 C 6.5 47, 4 45, 4 42 Z"
+              d="M 6 18 L 12 13 L 28 13 L 34 18 L 36 43 C 36 46, 34 48, 30 48 L 10 48 C 6 48, 4 46, 4 43 Z"
               fill="var(--surface)"
-              fillOpacity="0.92"
+              fillOpacity="0.94"
               stroke="var(--line)"
-              strokeWidth="1"
+              strokeWidth="0.95"
             />
-            {/* Archival Ink Reservoir Inside */}
             <path
-              d="M 6.5 24 C 13 22.5, 27 25.5, 33.5 24 L 34.5 41.5 C 34.5 43.5, 32.5 45, 30 45 L 10 45 C 7.5 45, 5.5 43.5, 5.5 41.5 Z"
+              d="M 6.5 22 C 13 20.5, 27 23.5, 33.5 22 L 34.5 42.5 C 34.5 44.5, 32.5 46, 30 46 L 10 46 C 7.5 46, 5.5 44.5, 5.5 42.5 Z"
               fill="var(--brand)"
-              opacity="0.9"
+              opacity="0.88"
             />
-            {/* Glass Specular Highlight */}
-            <line x1="9.5" y1="22" x2="8.5" y2="41" stroke="rgba(255,255,255,0.45)" strokeWidth="1.2" strokeLinecap="round" />
-            {/* Brass Collar & Inkwell Opening */}
-            <rect x="13" y="9" width="14" height="5.5" rx="1" fill="url(#nibMetal)" stroke="#705116" strokeWidth="0.65" />
-            <ellipse cx="20" cy="12" rx="6.2" ry="2.2" fill="var(--brand-950)" />
-            {/* Live Ink Dip Ripple when pen enters */}
+            <rect x="13.5" y="8" width="13" height="5" rx="0.9" fill="url(#folioNibMetal)" stroke="#705116" strokeWidth="0.6" />
+            <ellipse cx="20" cy="10.5" rx="5.8" ry="1.9" fill="var(--brand-950)" />
             {inkRippleRatio > 0 && inkRippleRatio < 1 && (
               <ellipse
                 cx="20"
-                cy="12"
-                rx={6 + inkRippleRatio * 8}
-                ry={2 + inkRippleRatio * 2.8}
+                cy="10.5"
+                rx={5.5 + inkRippleRatio * 7}
+                ry={1.8 + inkRippleRatio * 2.4}
                 fill="none"
                 stroke="var(--brand)"
-                strokeWidth="1"
+                strokeWidth="0.95"
                 opacity={1 - inkRippleRatio}
               />
             )}
           </g>
 
-          {/* Precision Dip Pen — Sharp Nib Tip is EXACTLY at local (0, 0) */}
+          {/* Dip Pen (Nib Tip Strictly at Local 0,0) */}
           <g transform={`translate(${nibX.toFixed(2)}, ${nibY.toFixed(2)}) rotate(${nibAngle.toFixed(2)})`}>
-            {/* Pen Tapered Wooden Shaft */}
             <path
-              d="M -2.3 -16 L -1.3 -62 Q 0 -64.5 1.3 -62 L 2.3 -16 Z"
-              fill="url(#penWood)"
+              d="M -2 -14 L -1.1 -52 Q 0 -54 1.1 -52 L 2 -14 Z"
+              fill="url(#folioPenShaft)"
               stroke="#0F1513"
-              strokeWidth="0.5"
+              strokeWidth="0.45"
             />
-            {/* Brass Ferrule Collar */}
-            <rect x="-2.5" y="-16.5" width="5" height="3.5" rx="0.6" fill="url(#nibMetal)" />
-            {/* Split Gold Nib */}
+            <rect x="-2.2" y="-14.5" width="4.4" height="3" rx="0.5" fill="url(#folioNibMetal)" />
             <path
-              d="M 0 0 L -3 -8.5 L -2.2 -13 L 2.2 -13 L 3 -8.5 Z"
-              fill="url(#nibMetal)"
+              d="M 0 0 L -2.7 -7.8 L -2 -11.5 L 2 -11.5 L 2.7 -7.8 Z"
+              fill="url(#folioNibMetal)"
               stroke="#6E5015"
-              strokeWidth="0.5"
+              strokeWidth="0.45"
             />
-            {/* Nib Slit & Breather Hole */}
-            <line x1="0" y1="0" x2="0" y2="-7.8" stroke="#18181B" strokeWidth="0.55" />
-            <circle cx="0" cy="-8.2" r="0.65" fill="#18181B" />
-            {/* Wet Ink Bead on Tip */}
-            {inkBeadVisible && <circle cx="0" cy="0" r="1.45" fill="var(--brand)" />}
+            <line x1="0" y1="0" x2="0" y2="-7" stroke="#18181B" strokeWidth="0.5" />
+            {inkBeadVisible && <circle cx="0" cy="0" r="1.35" fill="var(--brand)" />}
           </g>
         </svg>
       </div>
 
-      {/* Real Processing Progress Bar & Live Status */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-3 text-xs">
-          <span className="font-medium text-[var(--ink)] truncate">{statusLabel}</span>
-          <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-            {totalBytes && totalBytes > 0 ? (
-              <span className="text-[var(--muted)]">
-                {formatFileSize(loadedBytes)} / {formatFileSize(totalBytes)}
-              </span>
-            ) : loadedBytes > 0 ? (
-              <span className="text-[var(--muted)]">{formatFileSize(loadedBytes)}</span>
-            ) : null}
-            <span className="font-semibold text-[var(--brand)]">{formatNumber(percentDisplay)}%</span>
-            {onCancel && p < 0.96 && (
-              <button
-                type="button"
-                onClick={onCancel}
-                className="text-[var(--muted)] hover:text-[var(--danger)] font-medium underline-offset-2 hover:underline cursor-pointer"
-              >
-                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
-              </button>
-            )}
-          </div>
+      {/* Right: Live Backend Phase & Byte Progress Column */}
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] truncate">
+            {statusLabel}
+          </span>
+          <span className="text-xs sm:text-sm font-bold text-[var(--brand)] tabular-nums shrink-0">
+            {formatNumber(percentDisplay)}%
+          </span>
         </div>
 
         <div className="h-1 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
@@ -476,6 +410,28 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             className="h-full bg-[var(--brand)] rounded-full transition-[width] duration-100 ease-out"
             style={{ width: `${percentDisplay}%` }}
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--muted)] tabular-nums">
+          <span>
+            {totalBytes && totalBytes > 0
+              ? `${formatFileSize(loadedBytes)} / ${formatFileSize(totalBytes)}`
+              : loadedBytes > 0
+              ? formatFileSize(loadedBytes)
+              : fromCache
+              ? lang === 'bn' ? 'সংরক্ষিত টিকেট ব্যবহৃত' : 'Cached ticket active'
+              : lang === 'bn' ? 'সার্ভার সংযোগ' : 'Server handshake'}
+          </span>
+
+          {onCancel && p < 0.96 && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="text-[var(--muted)] hover:text-[var(--danger)] font-semibold underline-offset-2 hover:underline cursor-pointer shrink-0"
+            >
+              {lang === 'bn' ? 'বাতিল করুন' : 'Cancel'}
+            </button>
+          )}
         </div>
       </div>
     </div>

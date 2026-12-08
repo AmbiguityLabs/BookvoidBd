@@ -20,6 +20,7 @@ import {
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
+import { getMyQuota, type UserQuota } from '../../api/worker';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -52,6 +53,7 @@ export interface ProfileScreenProps {
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) => {
   const {
     user,
+    token,
     role,
     isAdminOrMod,
     signOut,
@@ -71,6 +73,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [requestCount, setRequestCount] = useState<number | null>(null);
   const [pendingBooksCount, setPendingBooksCount] = useState<number>(0);
   const [readingCount, setReadingCount] = useState<number>(0);
+  const [dailyQuota, setDailyQuota] = useState<UserQuota | null>(null);
 
   // Uploaded Books
   const [uploadedBooks, setUploadedBooks] = useState<Book[]>([]);
@@ -177,6 +180,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   useEffect(() => {
     fetchStatsSummary();
   }, [fetchStatsSummary]);
+
+  useEffect(() => {
+    if (!uid || !token) {
+      setDailyQuota(null);
+      return;
+    }
+    let active = true;
+    getMyQuota(token, uid)
+      .then((q) => {
+        if (active) setDailyQuota(q);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [uid, token]);
 
   useEffect(() => {
     fetchUploadedBooks();
@@ -730,9 +749,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             aria-label="User Statistics"
             className="flex flex-col gap-3.5"
           >
-            <h2 className="text-base font-bold font-display text-[var(--ink)] px-0.5">
-              {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity'}
-            </h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+              <h2 className="text-base font-bold font-display text-[var(--ink)]">
+                {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity'}
+              </h2>
+              {dailyQuota && !dailyQuota.unlimited && (
+                <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-[var(--text-muted)] tabular-nums">
+                  {dailyQuota.downloads.limit !== null && (
+                    <span>
+                      {lang === 'bn'
+                        ? `আজকের ডাউনলোড: ${formatNumber(dailyQuota.downloads.used)}/${formatNumber(dailyQuota.downloads.limit)}`
+                        : `Downloads today: ${dailyQuota.downloads.used}/${dailyQuota.downloads.limit}`}
+                    </span>
+                  )}
+                  {dailyQuota.downloads.limit !== null && dailyQuota.uploads.limit !== null && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  {dailyQuota.uploads.limit !== null && (
+                    <span>
+                      {lang === 'bn'
+                        ? `আপলোড: ${formatNumber(dailyQuota.uploads.used)}/${formatNumber(dailyQuota.uploads.limit)}`
+                        : `Uploads: ${dailyQuota.uploads.used}/${dailyQuota.uploads.limit}`}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {/* Stat 1: Uploads */}

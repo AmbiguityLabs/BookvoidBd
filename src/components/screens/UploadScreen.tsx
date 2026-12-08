@@ -11,7 +11,13 @@ import {
   uploadToHuggingFace,
   completeUpload,
   adminApproveBook,
+  getAppConfig,
+  getMyQuota,
+  recordQuotaUsage,
+  type WorkerAppConfig,
+  type UserQuota,
 } from '../../api/worker';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { getCategories, supabase } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -86,6 +92,32 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
 
+  // Worker /app/config & /me/quota state
+  const [appConfig, setAppConfig] = useState<WorkerAppConfig | null>(null);
+  const [quota, setQuota] = useState<UserQuota | null>(null);
+
+  const maxUploadMb = appConfig?.max_upload_mb ?? 250;
+  const maxUploadBytes = maxUploadMb * 1024 * 1024;
+  const isBanned = Boolean(quota?.banned);
+  const isPendingFull = Boolean(
+    quota && !quota.unlimited && quota.pending.limit !== null && quota.pending.count >= quota.pending.limit
+  );
+  const isDailyUploadFull = Boolean(
+    quota && !quota.unlimited && quota.uploads.limit !== null && quota.uploads.used >= quota.uploads.limit
+  );
+
+  const uploadBlockedReason = isBanned
+    ? lang === 'bn' ? 'আপনার অ্যাকাউন্ট সীমিত করা হয়েছে, আপলোড করা যাবে না।' : 'Your account is restricted from uploading.'
+    : isPendingFull && quota?.pending.limit !== null
+    ? lang === 'bn'
+      ? `অনুমোদনের অপেক্ষায় ${formatNumber(quota!.pending.count)}/${formatNumber(quota!.pending.limit!)}টি বই রয়েছে। অনুমোদন হলে আবার আপলোড করতে পারবেন।`
+      : `You have ${quota!.pending.count}/${quota!.pending.limit} pending books awaiting review.`
+    : isDailyUploadFull && quota?.uploads.limit !== null
+    ? lang === 'bn'
+      ? `আজকের আপলোড সীমা শেষ (${formatNumber(quota!.uploads.used)}/${formatNumber(quota!.uploads.limit!)})। আগামীকাল আবার চেষ্টা করুন।`
+      : `Daily upload limit reached (${quota!.uploads.used}/${quota!.uploads.limit}).`
+    : null;
+
   const handleCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
@@ -112,15 +144,37 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   useEffect(() => {
+    let active = true;
     getCategories()
       .then((cats) => {
+        if (!active) return;
         setCategories(cats);
         if (cats.length > 0 && !category) {
           setCategory(cats[0].name);
         }
       })
       .catch(console.warn);
-  }, []);
+
+    getAppConfig()
+      .then((cfg) => {
+        if (active) setAppConfig(cfg);
+      })
+      .catch(() => {});
+
+    if (user?.id && token) {
+      getMyQuota(token, user.id)
+        .then((q) => {
+          if (active) setQuota(q);
+        })
+        .catch(() => {});
+    } else {
+      setQuota(null);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id, token]);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
@@ -137,10 +191,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       return;
     }
 
-    if (selected.size > 1024 * 1024 * 1024) {
+    if (selected.size > maxUploadBytes) {
       setFormErrors((prev) => ({
         ...prev,
-        file: t.upload?.sizeExceeded(1024) || 'File exceeds the 1 GB maximum limit.',
+        file:
+          t.upload?.sizeExceeded?.(maxUploadMb) ||
+          (lang === 'bn'
+            ? `ফাইলের আকার সর্বোচ্চ ${formatNumber(maxUploadMb)} MB হতে পারবে।`
+            : `File exceeds the ${maxUploadMb} MB maximum limit.`),
       }));
       return;
     }
@@ -182,11 +240,45 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setUploadedBytes(0);
   };
 
+  const persistCoverForBook = async (bookId: string): Promise<void> => {
+    if (!coverResult || !user) return;
+    try {
+      const ext = coverResult.file.name.split('.').pop() || 'webp';
+      const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
+      const { error: storageErr } = await supabase.storage
+        .from('avatars')
+        .upload(coverPath, coverResult.file, {
+          upsert: true,
+          cacheControl: '31536000',
+          contentType: coverResult.file.type,
+        });
+
+      if (!storageErr) {
+        const { data: urlData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(coverPath);
+        if (urlData?.publicUrl) {
+          await supabase
+            .from('books')
+            .update({ cover_url: urlData.publicUrl })
+            .eq('id', bookId);
+        }
+      }
+    } catch (covErr) {
+      console.warn('Cover photo upload notice:', covErr);
+    }
+  };
+
   const handleStartUpload = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!token) {
+    if (!token || !user) {
       openAuthModal('signin');
+      return;
+    }
+
+    if (uploadBlockedReason) {
+      setUploadError(uploadBlockedReason);
       return;
     }
 
@@ -214,6 +306,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
     if (!category.trim()) errors.category = lang === 'bn' ? 'ক্যাটাগরি নির্বাচন করুন' : 'Category is required';
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
+    else if (file.size > maxUploadBytes) {
+      errors.file =
+        t.upload?.sizeExceeded?.(maxUploadMb) ||
+        (lang === 'bn'
+          ? `ফাইলের আকার সর্বোচ্চ ${formatNumber(maxUploadMb)} MB হতে পারবে।`
+          : `File exceeds the ${maxUploadMb} MB maximum limit.`);
+    }
     if (!rightsConfirmed) errors.rights = lang === 'bn' ? 'অধিকার নিশ্চিতকরণ আবশ্যক' : 'Confirmation is required';
 
     if (Object.keys(errors).length > 0) {
@@ -236,6 +335,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     const catId = selectedCatObj?.id;
 
     try {
+      const cfg = appConfig || (await getAppConfig());
+
       let currentSha256 = sha256;
       let currentHead = headBase64;
       if (!currentSha256) {
@@ -248,28 +349,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         setHeadBase64(currentHead);
       }
 
-      // Upload Cover Photo if selected
-      let coverPublicUrl: string | undefined = undefined;
-      if (coverResult && user) {
-        try {
-          const ext = coverResult.file.name.split('.').pop() || 'webp';
-          const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
-          const { error: storageErr } = await supabase.storage
-            .from('avatars')
-            .upload(coverPath, coverResult.file, { upsert: true, cacheControl: '31536000', contentType: coverResult.file.type });
-
-          if (!storageErr) {
-            const { data: urlData } = supabase.storage
-              .from('avatars')
-              .getPublicUrl(coverPath);
-            coverPublicUrl = urlData.publicUrl;
-          }
-        } catch (covErr) {
-          console.warn('Cover photo upload notice:', covErr);
-        }
+      // Request Turnstile ONLY when Worker config enables turnstile_upload
+      let turnstileToken: string | undefined;
+      if (cfg.turnstile_upload && cfg.turnstile_sitekey) {
+        turnstileToken = await getTurnstileToken('upload', {
+          sitekey: cfg.turnstile_sitekey,
+          signal: abortControllerRef.current.signal,
+        });
       }
 
-      // Initialize session
+      // Initialize upload session BEFORE uploading cover image so 409/415/429 leaves zero orphaned covers
       let initResp;
       try {
         initResp = await initUpload(
@@ -284,7 +373,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             category: category.trim(),
             category_id: catId,
             description: description.trim() || undefined,
-            cover_url: coverPublicUrl,
+            turnstile: turnstileToken,
           },
           token
         );
@@ -336,41 +425,39 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       setPendingEtags(etags);
 
-      // Finalize
+      // Finalize registration cleanly (no blind automatic retry loops)
       setPhase('finalizing');
-      let completeResp: UploadCompleteResponse;
-      try {
-        completeResp = await completeUpload(initResp.token, etags, token);
-      } catch (completeErr: any) {
-        if (completeErr?.status === 502) {
-          await new Promise((r) => setTimeout(r, 2000));
-          completeResp = await completeUpload(initResp.token, etags, token);
-        } else {
-          throw completeErr;
-        }
-      }
-
+      const completeResp = await completeUpload(initResp.token, etags, token);
       setCompletedResult(completeResp);
 
-      if (completeResp.book_id && coverPublicUrl) {
-        try {
-          await supabase
-            .from('books')
-            .update({ cover_url: coverPublicUrl })
-            .eq('id', completeResp.book_id);
-        } catch (covUpdErr) {
-          console.warn('Cover url link notice:', covUpdErr);
-        }
+      if (completeResp.book_id) {
+        await persistCoverForBook(completeResp.book_id);
       }
 
+      let approvedNow = false;
       if (isAdminOrMod && autoApproveAsAdmin && completeResp.book_id) {
         try {
           await adminApproveBook(completeResp.book_id, token);
+          approvedNow = true;
           setIsAutoApproved(true);
         } catch (approveErr) {
           console.warn('Auto-approval error:', approveErr);
         }
       }
+
+      recordQuotaUsage(user.id, 'upload');
+      setQuota((prev) =>
+        prev
+          ? {
+              ...prev,
+              uploads: { ...prev.uploads, used: prev.uploads.used + 1 },
+              pending: {
+                ...prev.pending,
+                count: approvedNow ? prev.pending.count : prev.pending.count + 1,
+              },
+            }
+          : prev
+      );
 
       setUploadPercent(100);
       setStep('completed');
@@ -400,13 +487,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const handleRetryComplete = async () => {
-    if (!pendingSessionToken || !token) return;
+    if (!pendingSessionToken || !token || !user) return;
     setUploadError(null);
     setStep('uploading');
     setPhase('finalizing');
     try {
       const completeResp = await completeUpload(pendingSessionToken, pendingEtags, token);
       setCompletedResult(completeResp);
+
+      if (completeResp.book_id) {
+        await persistCoverForBook(completeResp.book_id);
+      }
 
       if (isAdminOrMod && autoApproveAsAdmin && completeResp.book_id) {
         try {
@@ -417,6 +508,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         }
       }
 
+      recordQuotaUsage(user.id, 'upload');
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
@@ -451,12 +543,60 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
-      {/* Header */}
-      <div className="border-b border-[var(--line)] pb-4">
+      {/* Header & Real Backend Allowance Strip */}
+      <div className="border-b border-[var(--line)] pb-4 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
           {t.upload?.title || 'Upload Book'}
         </h1>
+
+        {user && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)] tabular-nums">
+            <span>
+              {lang === 'bn'
+                ? `সর্বোচ্চ: ${formatNumber(maxUploadMb)} MB`
+                : `Max: ${maxUploadMb} MB`}
+            </span>
+            {quota && !quota.unlimited && quota.uploads.limit !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {lang === 'bn'
+                    ? `আজকের আপলোড: ${formatNumber(quota.uploads.used)}/${formatNumber(quota.uploads.limit)}`
+                    : `Today: ${quota.uploads.used}/${quota.uploads.limit}`}
+                </span>
+              </>
+            )}
+            {quota && !quota.unlimited && quota.pending.limit !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className={isPendingFull ? 'text-[var(--danger)] font-medium' : ''}>
+                  {lang === 'bn'
+                    ? `অপেক্ষমাণ: ${formatNumber(quota.pending.count)}/${formatNumber(quota.pending.limit)}`
+                    : `Pending: ${quota.pending.count}/${quota.pending.limit}`}
+                </span>
+              </>
+            )}
+            {quota?.unlimited && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[var(--brand)] font-medium">
+                  {lang === 'bn' ? 'সীমাহীন অধিকার' : 'Unlimited quota'}
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Preflight Allowance Blocker Notice */}
+      {user && uploadBlockedReason && step === 'form' && (
+        <div
+          role="alert"
+          className="folio-slice-sm bg-[var(--danger-bg)] border border-[var(--danger)]/25 px-4 py-3 text-xs sm:text-sm text-[var(--danger)] font-medium"
+        >
+          {uploadBlockedReason}
+        </div>
+      )}
 
       {/* Guest Auth Gate: User must have an account to upload books */}
       {!user ? (
@@ -552,8 +692,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <p className="text-sm font-medium text-[var(--ink)]">
                   {t.upload?.selectFile || 'Select a PDF File'}
                 </p>
-                <p className="text-xs text-[var(--muted)] mt-1">
-                  {t.upload?.fileRequirements || 'PDF files only, up to 1 GB in size'}
+                <p className="text-xs text-[var(--muted)] mt-1 tabular-nums">
+                  {lang === 'bn'
+                    ? `শুধুমাত্র PDF ফাইল, সর্বোচ্চ ${formatNumber(maxUploadMb)} MB`
+                    : `PDF files only, up to ${maxUploadMb} MB`}
                 </p>
               </div>
             )}
@@ -763,7 +905,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <Button type="button" variant="ghost" size="md" onClick={handleReset}>
               {lang === 'bn' ? 'রিসেট' : 'Reset'}
             </Button>
-            <Button type="submit" variant="primary" size="md" loading={isHashing} disabled={!user || isHashing}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              loading={isHashing}
+              disabled={!user || isHashing || Boolean(uploadBlockedReason)}
+            >
               {!user
                 ? (lang === 'bn' ? 'প্রথমে লগইন করুন' : 'Sign In to Upload')
                 : (t.upload?.uploadBtn || 'Submit for Moderation')}
@@ -772,45 +920,72 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         </form>
       )}
 
-      {/* Step 2: Upload Progress */}
+      {/* Step 2: 3-Phase Archival Upload Progress Track */}
       {step === 'uploading' && (
-        <div className="p-8 sm:p-12 folio-slice-lg folio-blend flex flex-col gap-7 text-center">
-          <div className="flex flex-col items-center gap-3">
-            <div className="p-6 rounded-full folio-halo">
-              <BookOpeningLoader size="lg" />
+        <div className="p-6 sm:p-10 folio-leaf folio-blend border border-[var(--line)]/75 flex flex-col gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className="p-4 rounded-full folio-halo shrink-0 mx-auto sm:mx-0">
+              <BookOpeningLoader size="md" />
             </div>
-            {file && (
-              <p className="text-sm font-bold text-[var(--ink)] mt-1 max-w-sm truncate font-display">
-                {file.name}
-              </p>
-            )}
+
+            <div className="flex-1 min-w-0 flex flex-col gap-2.5 text-center sm:text-left">
+              {file && (
+                <p className="text-base font-bold text-[var(--ink)] truncate font-display">
+                  {title.trim() || file.name}
+                </p>
+              )}
+
+              {/* 3 Real Backend Phase Indicators (Unboxed typography) */}
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs">
+                <span className={phase === 'preparing' ? 'text-[var(--brand)] font-semibold' : 'text-[var(--ok)] font-medium'}>
+                  {lang === 'bn' ? '০১. যাচাই ও অনুমতি' : '01. Verify'}
+                </span>
+                <span aria-hidden="true" className="text-[var(--line)]">/</span>
+                <span
+                  className={
+                    phase === 'transferring'
+                      ? 'text-[var(--brand)] font-semibold'
+                      : phase === 'finalizing'
+                      ? 'text-[var(--ok)] font-medium'
+                      : 'text-[var(--text-muted)]'
+                  }
+                >
+                  {lang === 'bn' ? '০২. ফাইল প্রেরণ' : '02. Transfer'}
+                </span>
+                <span aria-hidden="true" className="text-[var(--line)]">/</span>
+                <span className={phase === 'finalizing' ? 'text-[var(--brand)] font-semibold' : 'text-[var(--text-muted)]'}>
+                  {lang === 'bn' ? '০৩. চূড়ান্ত নিবন্ধন' : '03. Register'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Real Percentage Progress Bar */}
-          <div className="flex flex-col gap-2 max-w-md mx-auto w-full">
-            <div className="w-full bg-[var(--surface-subtle)] rounded-full h-2.5 overflow-hidden border border-[var(--line)]">
+          {/* Real Percentage & Byte Transfer Bar */}
+          <div className="flex flex-col gap-2">
+            <div className="w-full bg-[var(--surface-subtle)] rounded-full h-1.5 overflow-hidden">
               <div
-                className="h-full rounded-full bg-[var(--brand)] transition-all duration-200 ease-out"
+                className="h-full rounded-full bg-[var(--brand)] transition-[width] duration-150 ease-out"
                 style={{ width: `${Math.max(2, uploadPercent)}%` }}
               />
             </div>
 
-            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums px-0.5">
-              <span className="font-bold text-[var(--ink)] text-sm">
+            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums">
+              <span className="font-bold text-[var(--brand)]">
                 {formatNumber(uploadPercent)}%
               </span>
-              {totalBytes > 0 && uploadedBytes > 0 && (
-                <span className="font-medium text-[var(--muted)]">
+              {totalBytes > 0 && (
+                <span>
                   {formatFileSize(uploadedBytes)} / {formatFileSize(totalBytes)}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={handleCancelUpload}
+                className="text-[var(--muted)] hover:text-[var(--danger)] font-semibold underline-offset-2 hover:underline cursor-pointer"
+              >
+                {t.upload?.cancel || 'Cancel'}
+              </button>
             </div>
-          </div>
-
-          <div className="pt-1">
-            <Button variant="ghost" size="sm" onClick={handleCancelUpload}>
-              {t.upload?.cancel || 'Cancel'}
-            </Button>
           </div>
         </div>
       )}

@@ -14,8 +14,14 @@ import {
   supabase,
 } from '../../api/supabase';
 import { emitBooksChanged, invalidate } from '../../api/cache';
-import { requestPdfTicket, WorkerApiError } from '../../api/worker';
-import { getTurnstileToken } from '../../utils/turnstile';
+import {
+  acquirePdfTicket,
+  getMyQuota,
+  invalidatePdfTicket,
+  peekCachedPdfTicket,
+  WorkerApiError,
+  type UserQuota,
+} from '../../api/worker';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useToast } from '../../utils/useToast';
@@ -28,7 +34,7 @@ import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import type { ImageEditorResult } from '../../utils/image';
 import { Crop, Camera, Upload } from 'lucide-react';
-import { BookDownloadSignature } from '../ui/BookDownloadSignature';
+import { BookDownloadSignature, type DownloadSignatureStage } from '../ui/BookDownloadSignature';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -74,14 +80,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
 
-  // Feedback banner & live download signature state
+  // Feedback banner, quota & live download signature state
   const [toastMessage, showToast] = useToast(3000);
+  const [quota, setQuota] = useState<UserQuota | null>(null);
+  const [cachedTicketSec, setCachedTicketSec] = useState<number>(0);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadState, setDownloadState] = useState<{
     progress: number;
+    stage: DownloadSignatureStage;
     statusLabel: string;
     loadedBytes: number;
     totalBytes: number | null;
+    fromCache: boolean;
   } | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const downloadHideTimerRef = useRef<number | null>(null);
@@ -194,6 +204,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (user) {
       isBookmarked(user.id, initialBook.id).then((v) => active && setBookmarked(v)).catch(console.warn);
       isLiked(user.id, initialBook.id).then((v) => active && setLiked(v)).catch(console.warn);
+      const hit = peekCachedPdfTicket(user.id, initialBook.id, 'download');
+      setCachedTicketSec(hit ? hit.remainingSec : 0);
+      if (token) {
+        getMyQuota(token, user.id)
+          .then((q) => {
+            if (active) setQuota(q);
+          })
+          .catch(() => {});
+      }
+    } else {
+      setQuota(null);
+      setCachedTicketSec(0);
     }
 
     getReviews(initialBook.id, { limit: REVIEWS_PAGE_SIZE + 1, offset: 0 })
@@ -221,7 +243,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         window.clearTimeout(downloadHideTimerRef.current);
       }
     };
-  }, [initialBook.id, initialBook.uploader_id, initialBook.cover_url, initialBook.like_count, initialBook.description, user?.id]);
+  }, [initialBook.id, initialBook.uploader_id, initialBook.cover_url, initialBook.like_count, initialBook.description, user?.id, token]);
 
   const handleLoadMoreReviews = async () => {
     if (reviewsLoadingMore || !reviewsHasMore) return;
@@ -321,12 +343,31 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setIsDownloading(false);
   };
 
+  const downloadQuotaExhausted = Boolean(
+    quota &&
+      !quota.unlimited &&
+      quota.downloads.limit !== null &&
+      quota.downloads.used >= quota.downloads.limit &&
+      cachedTicketSec <= 0
+  );
+  const isAccountRestricted = Boolean(quota?.banned);
+
   const handleDownload = async () => {
     if (isDownloading) return;
 
     if (!user || !token) {
       showToast(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে প্রবেশ করুন।' : 'Please sign in to download this volume.');
       openAuthModal('signin');
+      return;
+    }
+
+    if (isAccountRestricted) {
+      showToast(lang === 'bn' ? 'আপনার অ্যাকাউন্টটি সীমিত করা হয়েছে।' : 'Your account is currently restricted.', 4000);
+      return;
+    }
+
+    if (downloadQuotaExhausted) {
+      showToast(lang === 'bn' ? 'আজকের ডাউনলোড সীমা শেষ হয়ে গেছে, আগামীকাল আবার চেষ্টা করুন।' : 'Daily download allowance reached for today.', 4500);
       return;
     }
 
@@ -338,43 +379,117 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     const controller = new AbortController();
     downloadAbortRef.current = controller;
 
+    const existingTicket = peekCachedPdfTicket(user.id, book.id, 'download');
+    const initialFromCache = Boolean(existingTicket);
+
     try {
       setIsDownloading(true);
       setDownloadState({
-        progress: 0.08,
-        statusLabel: lang === 'bn' ? 'নিরাপত্তা যাচাই ও কালি প্রস্তুত হচ্ছে…' : 'Verifying security…',
+        progress: initialFromCache ? 0.18 : 0.06,
+        stage: initialFromCache ? 'cached' : 'verifying',
+        statusLabel: initialFromCache
+          ? lang === 'bn' ? 'সংরক্ষিত টিকেট থেকে ফাইল প্রস্তুত হচ্ছে…' : 'Resuming authorized ticket…'
+          : lang === 'bn' ? 'নিরাপত্তা যাচাই চলছে…' : 'Verifying security…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
+        fromCache: initialFromCache,
       });
 
-      const turnstileToken = await getTurnstileToken();
-      if (controller.signal.aborted) return;
-
-      setDownloadState({
-        progress: 0.22,
-        statusLabel: lang === 'bn' ? 'অনুমোদিত কপি প্রস্তুত হচ্ছে…' : 'Preparing authorized copy…',
-        loadedBytes: 0,
-        totalBytes: book.size_bytes || null,
+      let ticket = await acquirePdfTicket({
+        bookId: book.id,
+        scope: 'download',
+        authToken: token,
+        userId: user.id,
+        signal: controller.signal,
+        onStageChange: (stage) => {
+          if (controller.signal.aborted) return;
+          if (stage === 'cached') {
+            setDownloadState((prev) => ({
+              progress: 0.22,
+              stage: 'cached',
+              statusLabel: lang === 'bn' ? 'সংরক্ষিত টিকেট ব্যবহৃত হচ্ছে…' : 'Using cached ticket…',
+              loadedBytes: prev?.loadedBytes || 0,
+              totalBytes: book.size_bytes || null,
+              fromCache: true,
+            }));
+          } else if (stage === 'verifying') {
+            setDownloadState((prev) => ({
+              progress: 0.08,
+              stage: 'verifying',
+              statusLabel: lang === 'bn' ? 'নিরাপত্তা যাচাই চলছে…' : 'Verifying request…',
+              loadedBytes: prev?.loadedBytes || 0,
+              totalBytes: book.size_bytes || null,
+              fromCache: false,
+            }));
+          } else if (stage === 'issuing') {
+            setDownloadState((prev) => ({
+              progress: 0.20,
+              stage: 'issuing',
+              statusLabel: lang === 'bn' ? 'দোয়াতে কালি নিয়ে টিকেট প্রস্তুত হচ্ছে…' : 'Issuing signed ticket…',
+              loadedBytes: prev?.loadedBytes || 0,
+              totalBytes: book.size_bytes || null,
+              fromCache: false,
+            }));
+          }
+        },
       });
 
-      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       if (controller.signal.aborted) return;
+
+      // Sync cached ticket state & quota UI immediately
+      const freshRemain = Math.max(0, ticket.exp - Math.floor(Date.now() / 1000));
+      setCachedTicketSec(freshRemain);
+      getMyQuota(token, user.id).then((q) => q && setQuota(q)).catch(() => {});
 
       const filename = `${book.title || 'book'}.pdf`;
       const canStreamInMemory = !book.size_bytes || book.size_bytes <= 85 * 1024 * 1024;
       let savedDirectly = false;
 
       if (canStreamInMemory) {
-        try {
+        const streamFile = async (ticketUrl: string, canRecoverExpired: boolean): Promise<boolean> => {
           setDownloadState({
-            progress: 0.28,
-            statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+            progress: ticket.fromCache ? 0.25 : 0.28,
+            stage: 'streaming',
+            statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ফাইল সংরক্ষণ চলছে…' : 'Signing & downloading…',
             loadedBytes: 0,
             totalBytes: book.size_bytes || null,
+            fromCache: ticket.fromCache,
           });
 
           const res = await fetch(ticketUrl, { signal: controller.signal });
-          if (res.ok && res.body) {
+
+          // If cached ticket expired or IP changed, invalidate once & re-issue cleanly (never loop)
+          if ((res.status === 403 || res.status === 410) && canRecoverExpired) {
+            invalidatePdfTicket(user.id, book.id, 'download');
+            setCachedTicketSec(0);
+            ticket = await acquirePdfTicket({
+              bookId: book.id,
+              scope: 'download',
+              authToken: token,
+              userId: user.id,
+              forceNew: true,
+              signal: controller.signal,
+            });
+            setCachedTicketSec(Math.max(0, ticket.exp - Math.floor(Date.now() / 1000)));
+            return streamFile(ticket.url, false);
+          }
+
+          if (!res.ok) {
+            let errDetail = '';
+            try {
+              const j = await res.json();
+              errDetail = j?.detail || '';
+            } catch {
+              // ignore non-json
+            }
+            if (res.status === 403 || res.status === 410) {
+              invalidatePdfTicket(user.id, book.id, 'download');
+              setCachedTicketSec(0);
+            }
+            throw new WorkerApiError(res.status, errDetail || `ডাউনলোড ব্যর্থ হয়েছে (${res.status})`);
+          }
+
+          if (res.body) {
             const headerLen = Number(res.headers.get('content-length') || 0);
             const expectedTotal = headerLen > 0 ? headerLen : book.size_bytes || 0;
             const reader = res.body.getReader();
@@ -397,15 +512,17 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 1 - Math.exp(-received / (1024 * 1024));
                   setDownloadState({
                     progress: 0.28 + 0.68 * frac,
-                    statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+                    stage: 'streaming',
+                    statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ফাইল সংরক্ষণ চলছে…' : 'Signing & downloading…',
                     loadedBytes: received,
                     totalBytes: expectedTotal > 0 ? expectedTotal : null,
+                    fromCache: ticket.fromCache,
                   });
                 }
               }
             }
 
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted) return false;
 
             const blob = new Blob(chunks, {
               type: res.headers.get('content-type') || 'application/pdf',
@@ -413,43 +530,57 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             const blobUrl = URL.createObjectURL(blob);
             triggerBrowserSave(blobUrl, filename);
             window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-            savedDirectly = true;
 
             setDownloadState({
               progress: 1,
+              stage: 'done',
               statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
               loadedBytes: received,
               totalBytes: expectedTotal > 0 ? expectedTotal : received,
+              fromCache: ticket.fromCache,
             });
-          } else if (res.ok) {
-            const blob = await res.blob();
-            if (controller.signal.aborted) return;
-            const blobUrl = URL.createObjectURL(blob);
-            triggerBrowserSave(blobUrl, filename);
-            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-            savedDirectly = true;
-            setDownloadState({
-              progress: 1,
-              statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
-              loadedBytes: blob.size,
-              totalBytes: blob.size,
-            });
+            return true;
           }
+
+          const blob = await res.blob();
+          if (controller.signal.aborted) return false;
+          const blobUrl = URL.createObjectURL(blob);
+          triggerBrowserSave(blobUrl, filename);
+          window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+          setDownloadState({
+            progress: 1,
+            stage: 'done',
+            statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
+            loadedBytes: blob.size,
+            totalBytes: blob.size,
+            fromCache: ticket.fromCache,
+          });
+          return true;
+        };
+
+        try {
+          savedDirectly = await streamFile(ticket.url, ticket.fromCache);
         } catch (streamErr: any) {
-          if (streamErr?.name === 'AbortError' || controller.signal.aborted) {
+          if (
+            streamErr?.name === 'AbortError' ||
+            controller.signal.aborted ||
+            streamErr instanceof WorkerApiError
+          ) {
             throw streamErr;
           }
-          // CORS-restricted storage URL: fall back cleanly to native anchor download
+          // Browser stream/CORS restriction fallback to direct download link
         }
       }
 
       if (!savedDirectly) {
-        triggerBrowserSave(ticketUrl, filename);
+        triggerBrowserSave(ticket.url, filename);
         setDownloadState({
           progress: 1,
+          stage: 'done',
           statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ডাউনলোড শুরু' : 'Authorized · Download started',
           loadedBytes: book.size_bytes || 0,
           totalBytes: book.size_bytes || null,
+          fromCache: ticket.fromCache,
         });
       }
 
@@ -736,7 +867,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               size="lg"
               variant="primary"
               onClick={handleDownload}
-              disabled={isDownloading}
+              disabled={isDownloading || isAccountRestricted || downloadQuotaExhausted}
               aria-busy={isDownloading}
               className={isDownloading ? 'ink-btn-active' : ''}
               icon={
@@ -747,21 +878,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   stroke="currentColor"
                   aria-hidden="true"
                 >
-                  {/* Open Book Spread */}
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeWidth="1.65"
                     d="M3 18l6.5-1.5L16 18V7.5L9.5 6 3 7.5V18zM9.5 6v10.5"
                   />
-                  {/* Ink signature stroke on page */}
                   <path
                     className="ink-btn-stroke"
                     strokeLinecap="round"
                     strokeWidth="1.5"
                     d="M11 13.5c1-.9 1.6-.9 2 0 .3.6.9-.5 1.5-.2"
                   />
-                  {/* Angled Dip-Pen Nib */}
                   <g className="ink-btn-nib">
                     <path
                       strokeLinecap="round"
@@ -773,7 +901,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 </svg>
               }
             >
-              {t.book.downloadPdf}
+              {cachedTicketSec > 0 && !isDownloading
+                ? lang === 'bn' ? 'সংরক্ষিত টিকেটে ডাউনলোড' : 'Save Authorized Copy'
+                : t.book.downloadPdf}
             </Button>
 
             <IconButton
@@ -839,15 +969,52 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </Button>
           </div>
 
-          {/* Live Inline Book & Inkpot Signature Desk (Driven by real processing & download bytes) */}
+          {/* Unboxed Backend Quota & Ticket Availability Line */}
+          {user && (isAccountRestricted || downloadQuotaExhausted || cachedTicketSec > 0 || (quota && !quota.unlimited && quota.downloads.limit !== null)) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums -mt-3">
+              {isAccountRestricted ? (
+                <span className="text-[var(--danger)] font-medium">
+                  {lang === 'bn' ? 'অ্যাকাউন্ট সীমিত · ডাউনলোড বন্ধ' : 'Account restricted'}
+                </span>
+              ) : downloadQuotaExhausted && quota?.downloads.limit !== null ? (
+                <span className="text-[var(--danger)] font-medium">
+                  {lang === 'bn'
+                    ? `আজকের ডাউনলোড সীমা পূর্ণ (${formatNumber(quota!.downloads.used)}/${formatNumber(quota!.downloads.limit!)})`
+                    : `Daily limit reached (${quota!.downloads.used}/${quota!.downloads.limit})`}
+                </span>
+              ) : (
+                <>
+                  {cachedTicketSec > 0 && (
+                    <span className="text-[var(--brand)] font-medium">
+                      {lang === 'bn'
+                        ? `অনুমোদিত টিকেট সক্রিয় (~${formatNumber(Math.max(1, Math.ceil(cachedTicketSec / 60)))} মি.) · পুনরায় যাচাই লাগবে না`
+                        : `Active ticket (~${Math.max(1, Math.ceil(cachedTicketSec / 60))}m) · no re-verification needed`}
+                    </span>
+                  )}
+                  {quota && !quota.unlimited && quota.downloads.limit !== null && (
+                    <span className="text-[var(--text-muted)]">
+                      {cachedTicketSec > 0 && <span aria-hidden="true" className="mr-3">·</span>}
+                      {lang === 'bn'
+                        ? `আজকের অবশিষ্ট ডাউনলোড: ${formatNumber(Math.max(0, quota.downloads.limit - quota.downloads.used))}/${formatNumber(quota.downloads.limit)}`
+                        : `Daily allowance left: ${Math.max(0, quota.downloads.limit - quota.downloads.used)}/${quota.downloads.limit}`}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Live Inline Ex-Libris Authorization Folio */}
           {downloadState && (
             <BookDownloadSignature
               book={{ ...book, cover_url: currentCoverUrl }}
               signerName={user?.display_name || user?.username || (lang === 'bn' ? 'পাঠক' : 'Reader')}
               targetProgress={downloadState.progress}
+              stage={downloadState.stage}
               statusLabel={downloadState.statusLabel}
               loadedBytes={downloadState.loadedBytes}
               totalBytes={downloadState.totalBytes}
+              fromCache={downloadState.fromCache}
               onCancel={isDownloading ? handleCancelDownload : undefined}
             />
           )}

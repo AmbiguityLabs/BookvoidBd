@@ -7,6 +7,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
+import { invalidate, invalidateUserCaches } from '../api/cache';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
 interface AuthContextType {
@@ -135,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!mounted) return;
 
         if (!session?.user) {
+          invalidateUserCaches();
           currentUidRef.current = null;
           setSupabaseUser(null);
           setUser(null);
@@ -149,6 +151,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        if (currentUidRef.current && currentUidRef.current !== session.user.id) {
+          invalidateUserCaches();
+        }
         currentUidRef.current = session.user.id;
         setSupabaseUser(session.user);
 
@@ -272,6 +277,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Sign out error:', err);
     } finally {
+      invalidateUserCaches();
       currentUidRef.current = null;
       setSupabaseUser(null);
       setUser(null);
@@ -304,6 +310,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
 
+      invalidate(`profile:${user.id}`);
+      invalidate(`u:${user.id}:profile`);
+
       setUser(prev => prev ? {
         ...prev,
         display_name: details.display_name?.trim() || prev.display_name,
@@ -318,6 +327,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshProfile = useCallback(async () => {
     if (user?.id) {
+      invalidate(`profile:${user.id}`);
+      invalidate(`u:${user.id}:profile`);
       await loadProfile(user.id, user.email);
     }
   }, [user, loadProfile]);

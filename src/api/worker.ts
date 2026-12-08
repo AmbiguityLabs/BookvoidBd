@@ -5,6 +5,7 @@
  */
 
 import { WORKER_BASE_URL } from './config';
+import { invalidate, invalidateCatalogCaches } from './cache';
 import type { UploadInitResponse, UploadCompleteResponse, UploadPlanSingle, UploadPlanMulti } from '../types';
 
 export class WorkerApiError extends Error {
@@ -382,6 +383,7 @@ export async function completeUpload(
   if (import.meta.env.DEV) {
     console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
   }
+  invalidateCatalogCaches(true);
   return resp;
 }
 
@@ -389,20 +391,26 @@ export async function completeUpload(
  * Admin / Moderator: Approve book
  */
 export async function adminApproveBook(bookId: string, token: string): Promise<{ ok: boolean; book_id: string; status: string }> {
-  return request('/admin/approve', {
+  const res = await request<{ ok: boolean; book_id: string; status: string }>('/admin/approve', {
     method: 'POST',
     body: JSON.stringify({ book_id: bookId }),
   }, token);
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  return res;
 }
 
 /**
  * Admin / Moderator: Reject book
  */
 export async function adminRejectBook(bookId: string, reason: string, token: string): Promise<{ ok: boolean; book_id: string; status: string }> {
-  return request('/admin/reject', {
+  const res = await request<{ ok: boolean; book_id: string; status: string }>('/admin/reject', {
     method: 'POST',
     body: JSON.stringify({ book_id: bookId, reason }),
   }, token);
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  return res;
 }
 
 export interface PdfTicketResponse {

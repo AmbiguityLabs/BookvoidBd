@@ -130,13 +130,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           category: selectedCategory,
           tag: selectedTag || undefined,
           sort: sortBy,
-          limit: PAGE_SIZE,
+          limit: PAGE_SIZE + 1,
           offset,
         });
 
         if (active) {
-          setBooks(results);
-          setHasMore(results.length === PAGE_SIZE);
+          setBooks(results.slice(0, PAGE_SIZE));
+          setHasMore(results.length > PAGE_SIZE);
         }
       } catch (err: any) {
         if (active) {
@@ -183,16 +183,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Page Title & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--line)] pb-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
-            {t.nav.browse}
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--muted)]">
-            {lang === 'bn'
-              ? 'বিষয়, লেখক বা শিরোনাম অনুযায়ী পূর্ণ সংগ্রহশালা অনুসন্ধান করুন'
-              : 'Search the full catalog by title, author, category, or topic'}
-          </p>
-        </div>
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+          {t.nav.browse}
+        </h1>
 
         <div className="relative w-full md:w-[400px] shrink-0">
           <input
@@ -448,7 +441,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           ) : books.length === 0 ? (
             <EmptyState
               title={t.browse.noResults}
-              description={t.browse.noResultsAction}
+              description={t.browse.noResultsAction || undefined}
               actionLabel={t.browse.clearFilters}
               onAction={handleClearFilters}
             />

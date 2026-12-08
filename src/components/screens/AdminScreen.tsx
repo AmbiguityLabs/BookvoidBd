@@ -23,6 +23,7 @@ import {
   adminUpdateSiteSetting,
   searchBooks,
   adminExportCatalogBackup,
+  adminResolveReport,
 } from '../../api/supabase';
 import { invalidate } from '../../api/cache';
 import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
@@ -34,10 +35,13 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
+import { Pagination } from '../ui/Pagination';
 import { EmptyState } from '../ui/States';
 import { BookCoverVisual } from '../ui/BookCard';
 
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
+
+const ADMIN_PAGE_SIZE = 20;
 
 export const AdminScreen: React.FC = () => {
   const { user, token, isAdminOrMod, openAuthModal } = useAuth();
@@ -50,11 +54,15 @@ export const AdminScreen: React.FC = () => {
 
   // Approvals state
   const [pendingBooks, setPendingBooks] = useState<Book[]>([]);
+  const [approvalsPage, setApprovalsPage] = useState(1);
+  const [approvalsHasMore, setApprovalsHasMore] = useState(false);
   const [rejectingBook, setRejectingBook] = useState<Book | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
   // Requests state
   const [bookRequests, setBookRequests] = useState<BookRequest[]>([]);
+  const [requestsPage, setRequestsPage] = useState(1);
+  const [requestsHasMore, setRequestsHasMore] = useState(false);
   const [fulfillingReq, setFulfillingReq] = useState<BookRequest | null>(null);
   const [rejectingReq, setRejectingReq] = useState<BookRequest | null>(null);
   const [reqRejectReason, setReqRejectReason] = useState('');
@@ -72,9 +80,15 @@ export const AdminScreen: React.FC = () => {
 
   // Users & Settings state
   const [usersList, setUsersList] = useState<Profile[]>([]);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersHasMore, setUsersHasMore] = useState(false);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
+  const [reportsPage, setReportsPage] = useState(1);
+  const [reportsHasMore, setReportsHasMore] = useState(false);
   const [actionInProgress, setActionInProgress] = useState(false);
 
   const showToast = (msg: string) => {
@@ -106,21 +120,44 @@ export const AdminScreen: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedUserQuery(userSearchQuery);
+      setUsersPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [userSearchQuery]);
+
   const loadData = async (tab: AdminTab) => {
     setLoading(true);
     try {
       if (tab === 'approvals') {
-        const books = await getPendingBooks();
-        setPendingBooks(books);
+        const offset = (approvalsPage - 1) * ADMIN_PAGE_SIZE;
+        const books = await getPendingBooks({ limit: ADMIN_PAGE_SIZE + 1, offset });
+        setPendingBooks(books.slice(0, ADMIN_PAGE_SIZE));
+        setApprovalsHasMore(books.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'requests') {
-        const reqs = await getTopRequests({ status: 'open', sort: 'votes' });
-        setBookRequests(reqs);
+        const offset = (requestsPage - 1) * ADMIN_PAGE_SIZE;
+        const reqs = await getTopRequests({
+          status: 'open',
+          sort: 'votes',
+          limit: ADMIN_PAGE_SIZE + 1,
+          offset,
+        });
+        setBookRequests(reqs.slice(0, ADMIN_PAGE_SIZE));
+        setRequestsHasMore(reqs.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'categories') {
         const cats = await adminGetAllCategories();
         setCategories(cats);
       } else if (tab === 'users') {
-        const users = await adminGetAllUsers();
-        setUsersList(users);
+        const offset = (usersPage - 1) * ADMIN_PAGE_SIZE;
+        const users = await adminGetAllUsers({
+          limit: ADMIN_PAGE_SIZE + 1,
+          offset,
+          q: debouncedUserQuery,
+        });
+        setUsersList(users.slice(0, ADMIN_PAGE_SIZE));
+        setUsersHasMore(users.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'settings') {
         const [settingsData, statsData] = await Promise.all([
           getSiteSettings(),
@@ -129,8 +166,10 @@ export const AdminScreen: React.FC = () => {
         setSettings(settingsData);
         setStats(statsData);
       } else if (tab === 'reports') {
-        const reps = await getReports();
-        setReports(reps);
+        const offset = (reportsPage - 1) * ADMIN_PAGE_SIZE;
+        const reps = await getReports({ limit: ADMIN_PAGE_SIZE + 1, offset });
+        setReports(reps.slice(0, ADMIN_PAGE_SIZE));
+        setReportsHasMore(reps.length > ADMIN_PAGE_SIZE);
       }
     } catch (err: any) {
       console.error('Admin data fetch error:', err);
@@ -144,7 +183,7 @@ export const AdminScreen: React.FC = () => {
     if (isAdminOrMod) {
       loadData(activeTab);
     }
-  }, [activeTab, isAdminOrMod]);
+  }, [activeTab, isAdminOrMod, approvalsPage, requestsPage, usersPage, reportsPage, debouncedUserQuery]);
 
   // Actions: Approvals
   const handleApprove = async (book: Book) => {
@@ -339,15 +378,10 @@ export const AdminScreen: React.FC = () => {
           </svg>
         </div>
         <h2 className="text-xl font-bold text-[var(--ink)] font-serif">
-          {lang === 'bn' ? 'লগইন আবশ্যক' : 'Authentication Required'}
+          {lang === 'bn' ? 'লগইন আবশ্যক' : 'Sign In Required'}
         </h2>
-        <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed max-w-md">
-          {lang === 'bn'
-            ? 'অ্যাডমিন প্যানেলটি সুরক্ষিত। অনুগ্রহ করে অনুমোদিত স্টাফ অ্যাকাউন্টে সাইন ইন করুন।'
-            : 'The moderation console is locked. Please sign in with editorial credentials.'}
-        </p>
         <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
-          {lang === 'bn' ? 'লগইন করুন' : 'Sign In as Staff'}
+          {lang === 'bn' ? 'লগইন করুন' : 'Sign In'}
         </Button>
       </div>
     );
@@ -362,13 +396,8 @@ export const AdminScreen: React.FC = () => {
           </svg>
         </div>
         <h2 className="text-xl font-bold text-[var(--ink)] font-serif">
-          {lang === 'bn' ? 'প্রবেশাধিকার সংরক্ষিত' : 'Staff Access Restricted'}
+          {lang === 'bn' ? 'প্রবেশাধিকার সংরক্ষিত' : 'Staff Access Only'}
         </h2>
-        <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed max-w-md">
-          {lang === 'bn'
-            ? 'এই অ্যাকাউন্টটিতে অ্যাডমিন বা মডারেটর ক্ষমতা নেই। আপনার স্বাভাবিক লাইব্রেরি ব্যবহার চালিয়ে যান।'
-            : 'Your account does not have editorial permissions. You can return to the main library.'}
-        </p>
         <Button variant="secondary" size="md" onClick={() => { window.location.hash = '#/'; }}>
           {lang === 'bn' ? 'হোমে ফিরে যান' : 'Return to Home'}
         </Button>
@@ -392,14 +421,9 @@ export const AdminScreen: React.FC = () => {
 
       {/* Header & Tabs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
-            {t.admin?.title || 'Editorial & Moderation'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-            {t.admin?.subtitle || 'Review incoming submissions, address reports, and manage catalog structure'}
-          </p>
-        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
+          {t.admin?.title || 'Moderation'}
+        </h1>
 
         {/* Tab switcher */}
         <div className="flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl overflow-x-auto max-w-full select-none">
@@ -486,8 +510,7 @@ export const AdminScreen: React.FC = () => {
             <div className="flex flex-col gap-4">
               {pendingBooks.length === 0 ? (
                 <EmptyState
-                  title={t.admin?.noPending || 'Queue is clear!'}
-                  description={lang === 'bn' ? 'বর্তমানে পর্যালোচনার জন্য কোনো বই অবশিষ্ট নেই।' : 'No submissions awaiting moderation.'}
+                  title={t.admin?.noPending || 'Queue is clear'}
                 />
               ) : (
                 <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
@@ -550,6 +573,19 @@ export const AdminScreen: React.FC = () => {
                   ))}
                 </div>
               )}
+
+              {(approvalsPage > 1 || approvalsHasMore) && (
+                <Pagination
+                  currentPage={approvalsPage}
+                  hasNextPage={approvalsHasMore}
+                  hasPrevPage={approvalsPage > 1}
+                  onPageChange={(p) => {
+                    setApprovalsPage(p);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  itemsPerPage={ADMIN_PAGE_SIZE}
+                />
+              )}
             </div>
           )}
 
@@ -559,7 +595,6 @@ export const AdminScreen: React.FC = () => {
               {bookRequests.length === 0 ? (
                 <EmptyState
                   title={lang === 'bn' ? 'কোনো বইয়ের চাহিদা নেই' : 'No active requests'}
-                  description={lang === 'bn' ? 'ব্যবহারকারীদের পক্ষ থেকে এই মুহূর্তে কোনো উন্মুক্ত অনুরোধ নেই।' : 'All requested books have been addressed.'}
                 />
               ) : (
                 <div className="flex flex-col gap-3">
@@ -593,7 +628,7 @@ export const AdminScreen: React.FC = () => {
                             setBookSearchQuery(req.title);
                           }}
                         >
-                          {lang === 'bn' ? 'বই লিঙ্ক করুন' : 'Link Catalog Book'}
+                          {lang === 'bn' ? 'বই লিঙ্ক করুন' : 'Link Book'}
                         </Button>
                         <Button
                           size="sm"
@@ -609,6 +644,19 @@ export const AdminScreen: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              )}
+
+              {(requestsPage > 1 || requestsHasMore) && (
+                <Pagination
+                  currentPage={requestsPage}
+                  hasNextPage={requestsHasMore}
+                  hasPrevPage={requestsPage > 1}
+                  onPageChange={(p) => {
+                    setRequestsPage(p);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  itemsPerPage={ADMIN_PAGE_SIZE}
+                />
               )}
             </div>
           )}
@@ -727,67 +775,94 @@ export const AdminScreen: React.FC = () => {
 
           {/* TAB 4: Users Management */}
           {activeTab === 'users' && (
-            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
-              <div className="px-5 py-3.5 border-b border-[var(--line)] font-bold text-sm font-serif">
-                {lang === 'bn' ? `নিবন্ধিত পাঠকবৃন্দ (${usersList.length})` : `Registered Readers (${usersList.length})`}
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-[var(--bg)] text-[var(--muted)]">
-                    <tr>
-                      <th className="p-3.5">{lang === 'bn' ? 'ব্যবহারকারী' : 'Reader'}</th>
-                      <th className="p-3.5">{lang === 'bn' ? 'রোল' : 'Role'}</th>
-                      <th className="p-3.5">{lang === 'bn' ? 'স্ট্যাটাস' : 'Status'}</th>
-                      <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--line)]">
-                    {usersList.map((u) => (
-                      <tr key={u.id} className="hover:bg-[var(--bg)] transition-colors">
-                        <td className="p-3.5">
-                          <span className="font-semibold block text-[var(--ink)]">
-                            {u.display_name}
-                          </span>
-                          <span className="text-xs text-[var(--muted)] font-mono">
-                            @{u.username}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          <span className="font-semibold uppercase text-xs">
-                            {u.role === 'admin'
-                              ? (t.profile?.adminBadge || 'Admin')
-                              : u.role === 'moderator'
-                              ? (t.profile?.moderatorBadge || 'Curator')
-                              : (t.profile?.userBadge || 'Reader')}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          {u.banned ? (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
-                              {lang === 'bn' ? 'ব্যানড' : 'Banned'}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
-                              {lang === 'bn' ? 'স্বাভাবিক' : 'Active'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-right">
-                          {u.id !== user?.id && (
-                            <Button
-                              size="sm"
-                              variant={u.banned ? 'secondary' : 'danger'}
-                              onClick={() => handleToggleUserBan(u)}
-                            >
-                              {u.banned ? (lang === 'bn' ? 'আনব্যান' : 'Unban') : (lang === 'bn' ? 'ব্যান করুন' : 'Ban')}
-                            </Button>
-                          )}
-                        </td>
+            <div className="flex flex-col gap-4">
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
+                <div className="px-5 py-3.5 border-b border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span className="font-bold text-sm font-serif">
+                    {lang === 'bn' ? 'নিবন্ধিত পাঠক' : 'Readers'}
+                  </span>
+                  <div className="w-full sm:w-64">
+                    <input
+                      type="search"
+                      value={userSearchQuery}
+                      onChange={(e) => setUserSearchQuery(e.target.value)}
+                      placeholder={lang === 'bn' ? 'পাঠক খুঁজুন...' : 'Search readers...'}
+                      aria-label="Search readers"
+                      className="w-full px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)]"
+                    />
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-[var(--bg)] text-[var(--muted)]">
+                      <tr>
+                        <th className="p-3.5">{lang === 'bn' ? 'ব্যবহারকারী' : 'Reader'}</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'রোল' : 'Role'}</th>
+                        <th className="p-3.5">{lang === 'bn' ? 'স্ট্যাটাস' : 'Status'}</th>
+                        <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--line)]">
+                      {usersList.map((u) => (
+                        <tr key={u.id} className="hover:bg-[var(--bg)] transition-colors">
+                          <td className="p-3.5">
+                            <span className="font-semibold block text-[var(--ink)]">
+                              {u.display_name}
+                            </span>
+                            <span className="text-xs text-[var(--muted)] font-mono">
+                              @{u.username}
+                            </span>
+                          </td>
+                          <td className="p-3.5">
+                            <span className="font-semibold uppercase text-xs">
+                              {u.role === 'admin'
+                                ? (t.profile?.adminBadge || 'Admin')
+                                : u.role === 'moderator'
+                                ? (t.profile?.moderatorBadge || 'Curator')
+                                : (t.profile?.userBadge || 'Reader')}
+                            </span>
+                          </td>
+                          <td className="p-3.5">
+                            {u.banned ? (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                                {lang === 'bn' ? 'ব্যানড' : 'Banned'}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                                {lang === 'bn' ? 'স্বাভাবিক' : 'Active'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-right">
+                            {u.id !== user?.id && (
+                              <Button
+                                size="sm"
+                                variant={u.banned ? 'secondary' : 'danger'}
+                                onClick={() => handleToggleUserBan(u)}
+                              >
+                                {u.banned ? (lang === 'bn' ? 'আনব্যান' : 'Unban') : (lang === 'bn' ? 'ব্যান করুন' : 'Ban')}
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
+
+              {(usersPage > 1 || usersHasMore) && (
+                <Pagination
+                  currentPage={usersPage}
+                  hasNextPage={usersHasMore}
+                  hasPrevPage={usersPage > 1}
+                  onPageChange={(p) => {
+                    setUsersPage(p);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  itemsPerPage={ADMIN_PAGE_SIZE}
+                />
+              )}
             </div>
           )}
 
@@ -843,14 +918,9 @@ export const AdminScreen: React.FC = () => {
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
-                      <div>
-                        <span className="text-sm font-semibold block text-[var(--ink)]">
-                          {lang === 'bn' ? 'নিবন্ধন উন্মুক্ত' : 'Public Registration'}
-                        </span>
-                        <span className="text-xs text-[var(--muted)]">
-                          {lang === 'bn' ? 'নতুন পাঠক একাউন্ট খুলতে পারবে' : 'Allow new reader signups'}
-                        </span>
-                      </div>
+                      <span className="text-sm font-semibold text-[var(--ink)]">
+                        {lang === 'bn' ? 'নিবন্ধন' : 'Public Registration'}
+                      </span>
                       <Button
                         size="sm"
                         variant={settings.registration_open ? 'primary' : 'secondary'}
@@ -861,14 +931,9 @@ export const AdminScreen: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
-                      <div>
-                        <span className="text-sm font-semibold block text-[var(--ink)]">
-                          {lang === 'bn' ? 'বই আপলোড সক্রিয়' : 'Community Uploads'}
-                        </span>
-                        <span className="text-xs text-[var(--muted)]">
-                          {lang === 'bn' ? 'পাঠকদের বই আপলোড করার অনুমতি' : 'Allow readers to contribute PDFs'}
-                        </span>
-                      </div>
+                      <span className="text-sm font-semibold text-[var(--ink)]">
+                        {lang === 'bn' ? 'বই আপলোড' : 'Community Uploads'}
+                      </span>
                       <Button
                         size="sm"
                         variant={settings.uploads_enabled ? 'primary' : 'secondary'}
@@ -879,14 +944,9 @@ export const AdminScreen: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
-                      <div>
-                        <span className="text-sm font-semibold block text-[var(--ink)]">
-                          {lang === 'bn' ? 'রিভিউ ও রেটিং সক্রিয়' : 'Reviews & Ratings'}
-                        </span>
-                        <span className="text-xs text-[var(--muted)]">
-                          {lang === 'bn' ? 'পাঠকদের রিভিউ লেখার সুবিধা' : 'Allow readers to submit ratings'}
-                        </span>
-                      </div>
+                      <span className="text-sm font-semibold text-[var(--ink)]">
+                        {lang === 'bn' ? 'রিভিউ ও রেটিং' : 'Reviews & Ratings'}
+                      </span>
                       <Button
                         size="sm"
                         variant={settings.reviews_enabled ? 'primary' : 'secondary'}
@@ -897,14 +957,9 @@ export const AdminScreen: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
-                      <div>
-                        <span className="text-sm font-semibold block text-[var(--ink)]">
-                          {lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode'}
-                        </span>
-                        <span className="text-xs text-[var(--muted)]">
-                          {lang === 'bn' ? 'সাইট সাময়িক রক্ষণাবেক্ষণে নেওয়া' : 'Take catalog offline for maintenance'}
-                        </span>
-                      </div>
+                      <span className="text-sm font-semibold text-[var(--ink)]">
+                        {lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode'}
+                      </span>
                       <Button
                         size="sm"
                         variant={settings.maintenance_mode ? 'danger' : 'secondary'}
@@ -917,16 +972,9 @@ export const AdminScreen: React.FC = () => {
                     {/* Catalog Backup Export */}
                     <div className="sm:col-span-2 mt-2 pt-5 border-t border-[var(--line)]">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)]">
-                        <div className="flex flex-col gap-1">
-                          <span className="text-sm font-bold font-display text-[var(--ink)]">
-                            {lang === 'bn' ? 'ক্যাটালগ ডাটাবেস ব্যাকআপ' : 'Catalog Metadata Backup'}
-                          </span>
-                          <p className="text-xs text-[var(--muted)] leading-relaxed max-w-xl">
-                            {lang === 'bn'
-                              ? 'অফলাইন আর্কাইভিংয়ের জন্য পূর্ণ ক্যাটালগ (বই, ক্যাটাগরি, ট্যাগ ও রিকোয়েস্ট) JSON ফরম্যাটে ডাউনলোড করুন।'
-                              : 'Download a full JSON export of catalog metadata, categories, tags, and book requests for archival backup.'}
-                          </p>
-                        </div>
+                        <span className="text-sm font-bold font-display text-[var(--ink)]">
+                          {lang === 'bn' ? 'ক্যাটালগ ব্যাকআপ' : 'Catalog Backup'}
+                        </span>
                         <Button
                           size="sm"
                           variant="primary"
@@ -934,7 +982,7 @@ export const AdminScreen: React.FC = () => {
                           onClick={handleDownloadBackup}
                           className="shrink-0"
                         >
-                          {lang === 'bn' ? 'ব্যাকআপ ডাউনলোড (JSON)' : 'Download Backup (JSON)'}
+                          {lang === 'bn' ? 'ডাউনলোড (JSON)' : 'Download JSON'}
                         </Button>
                       </div>
                     </div>
@@ -950,7 +998,6 @@ export const AdminScreen: React.FC = () => {
               {reports.length === 0 ? (
                 <EmptyState
                   title={t.admin?.noReports || 'No open reports'}
-                  description={lang === 'bn' ? 'পাঠকদের পক্ষ থেকে কোনো সক্রিয় অভিযোগ বা সমস্যা নথিভুক্ত হয়নি।' : 'All user flags have been resolved.'}
                 />
               ) : (
                 <div className="flex flex-col gap-3">
@@ -965,21 +1012,28 @@ export const AdminScreen: React.FC = () => {
                             {rep.reason}
                           </span>
                           <span className="text-xs text-[var(--muted)]">
-                            Target: {rep.target_type} ({rep.target_id})
+                            {rep.target_type} ({rep.target_id})
                           </span>
                         </div>
-                        <p className="text-sm text-[var(--ink)] mt-1">
-                          {rep.details || (lang === 'bn' ? 'কোনো বিবরণ নেই।' : 'No additional details provided.')}
-                        </p>
+                        {rep.details && (
+                          <p className="text-sm text-[var(--ink)] mt-1">
+                            {rep.details}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => {
-                            setReports((prev) => prev.filter((r) => r.id !== rep.id));
-                            showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
+                          onClick={async () => {
+                            try {
+                              await adminResolveReport(rep.id, 'resolved');
+                              setReports((prev) => prev.filter((r) => r.id !== rep.id));
+                              showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
+                            } catch (err: any) {
+                              showError(err?.message || (lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন ব্যর্থ হয়েছে।' : 'Failed to resolve report.'));
+                            }
                           }}
                         >
                           {t.admin?.resolve || 'Resolve'}
@@ -988,6 +1042,19 @@ export const AdminScreen: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              )}
+
+              {(reportsPage > 1 || reportsHasMore) && (
+                <Pagination
+                  currentPage={reportsPage}
+                  hasNextPage={reportsHasMore}
+                  hasPrevPage={reportsPage > 1}
+                  onPageChange={(p) => {
+                    setReportsPage(p);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  itemsPerPage={ADMIN_PAGE_SIZE}
+                />
               )}
             </div>
           )}

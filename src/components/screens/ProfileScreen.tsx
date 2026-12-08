@@ -13,16 +13,26 @@ import { Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
-import { supabase, getUserUploadedBooks, getContinueReading } from '../../api/supabase';
+import {
+  supabase,
+  getUserUploadedBooks,
+  getUserStatsSummary,
+  getUserNotifications,
+  markAllNotificationsRead,
+} from '../../api/supabase';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
+import { Pagination } from '../ui/Pagination';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book } from '../../types';
 import { useToast } from '../../utils/useToast';
+
+const UPLOADS_PAGE_SIZE = 10;
+const NOTIFS_PAGE_SIZE = 15;
 
 interface NotificationItem {
   id: number;
@@ -64,8 +74,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   // Uploaded Books
   const [uploadedBooks, setUploadedBooks] = useState<Book[]>([]);
   const [activeUploadFilter, setActiveUploadFilter] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
+  const [uploadsPage, setUploadsPage] = useState(1);
+  const [uploadsHasMore, setUploadsHasMore] = useState(false);
   const [uploadsLoading, setUploadsLoading] = useState(false);
-  const [uploadsError, setUploadsError] = useState<string | null>(null);
   const uploadsSectionRef = useRef<HTMLDivElement>(null);
 
   // Notifications Modal
@@ -73,6 +84,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifsLoading, setNotifsLoading] = useState(false);
+  const [notifsHasMore, setNotifsHasMore] = useState(false);
+  const [notifsLoadingMore, setNotifsLoadingMore] = useState(false);
 
   // Edit Profile Modal & Media
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -105,8 +118,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const langRef = useRef(lang);
   langRef.current = lang;
 
-  // Fetch all user statistics and content
-  const fetchProfileData = useCallback(async () => {
+  // Fetch cached user statistics summary
+  const fetchStatsSummary = useCallback(async () => {
     if (!uid) {
       setStatsLoading(false);
       return;
@@ -117,38 +130,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
     try {
       const isStaff = userRole === 'admin' || userRole === 'moderator';
-      const [uploadsRes, bookmarksRes, requestsRes, notifsRes, readingRes, staffRes] = await Promise.all([
-        supabase.from('books').select('*', { count: 'exact', head: true }).eq('uploader_id', uid),
-        supabase.from('bookmarks').select('*', { count: 'exact', head: true }).eq('user_id', uid),
-        supabase.from('book_requests').select('*', { count: 'exact', head: true }).eq('requester_id', uid),
-        supabase.from('notifications').select('*', { count: 'exact', head: true }).eq('user_id', uid).eq('is_read', false),
-        supabase.from('reading_progress').select('*', { count: 'exact', head: true }).eq('user_id', uid),
-        isStaff
-          ? supabase.from('books').select('*', { count: 'exact', head: true }).eq('status', 'pending')
-          : Promise.resolve({ count: 0, error: null }),
-      ]);
-
-      setUploadCount(uploadsRes.count ?? 0);
-      setBookmarkCount(bookmarksRes.count ?? 0);
-      setRequestCount(requestsRes.count ?? 0);
-      setUnreadCount(notifsRes.count ?? 0);
-      setReadingCount(readingRes.count ?? 0);
-
-      if (isStaff && staffRes.count !== null && staffRes.count !== undefined) {
-        setPendingBooksCount(staffRes.count);
-      }
-
-      // Fetch uploaded books
-      setUploadsLoading(true);
-      setUploadsError(null);
-      try {
-        const booksData = await getUserUploadedBooks(uid);
-        setUploadedBooks(booksData);
-      } catch (e: any) {
-        console.warn('Could not load user uploads:', e);
-        setUploadsError(langRef.current === 'bn' ? 'আপলোডকৃত বই লোড করা যায়নি।' : 'Could not load your uploaded books.');
-      } finally {
-        setUploadsLoading(false);
+      const summary = await getUserStatsSummary(uid, isStaff);
+      setUploadCount(summary.uploadCount);
+      setBookmarkCount(summary.bookmarkCount);
+      setRequestCount(summary.requestCount);
+      setUnreadCount(summary.unreadNotifCount);
+      setReadingCount(summary.readingCount);
+      if (isStaff) {
+        setPendingBooksCount(summary.pendingBooksCount);
       }
     } catch (err: any) {
       console.error('Error fetching profile data:', err);
@@ -158,13 +147,48 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   }, [uid, userRole]);
 
-  useEffect(() => {
-    fetchProfileData();
+  // Fetch paginated uploaded books (filtered on server via activeUploadFilter)
+  const fetchUploadedBooks = useCallback(async () => {
+    if (!uid) {
+      setUploadedBooks([]);
+      setUploadsHasMore(false);
+      setUploadsLoading(false);
+      return;
+    }
 
-    const handleBooksChanged = () => fetchProfileData();
+    setUploadsLoading(true);
+    try {
+      const offset = (uploadsPage - 1) * UPLOADS_PAGE_SIZE;
+      const rows = await getUserUploadedBooks(uid, {
+        limit: UPLOADS_PAGE_SIZE + 1,
+        offset,
+        status: activeUploadFilter === 'all' ? undefined : activeUploadFilter,
+      });
+      setUploadedBooks(rows.slice(0, UPLOADS_PAGE_SIZE));
+      setUploadsHasMore(rows.length > UPLOADS_PAGE_SIZE);
+    } catch (e: any) {
+      console.warn('Could not load user uploads:', e);
+    } finally {
+      setUploadsLoading(false);
+    }
+  }, [uid, activeUploadFilter, uploadsPage]);
+
+  useEffect(() => {
+    fetchStatsSummary();
+  }, [fetchStatsSummary]);
+
+  useEffect(() => {
+    fetchUploadedBooks();
+  }, [fetchUploadedBooks]);
+
+  useEffect(() => {
+    const handleBooksChanged = () => {
+      fetchStatsSummary();
+      fetchUploadedBooks();
+    };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
     return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
-  }, [fetchProfileData]);
+  }, [fetchStatsSummary, fetchUploadedBooks]);
 
   // Sync edit form with user details
   useEffect(() => {
@@ -178,36 +202,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   }, [user]);
 
-  // Load notifications
-  const loadNotifications = async () => {
+  // Load paginated notifications
+  const loadNotifications = async (offset = 0, append = false) => {
     if (!user) return;
-    setNotifsLoading(true);
+    if (append) setNotifsLoadingMore(true);
+    else setNotifsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(30);
-
-      if (error) throw error;
-      setNotifications((data || []) as NotificationItem[]);
+      const rows = await getUserNotifications(user.id, {
+        limit: NOTIFS_PAGE_SIZE + 1,
+        offset,
+      });
+      const pageItems = rows.slice(0, NOTIFS_PAGE_SIZE) as NotificationItem[];
+      setNotifsHasMore(rows.length > NOTIFS_PAGE_SIZE);
+      setNotifications((prev) => (append ? [...prev, ...pageItems] : pageItems));
     } catch (err) {
       console.error('Error loading notifications:', err);
     } finally {
       setNotifsLoading(false);
+      setNotifsLoadingMore(false);
     }
   };
 
   const handleOpenNotifications = () => {
     setIsNotifModalOpen(true);
-    loadNotifications();
+    loadNotifications(0, false);
   };
 
   const handleMarkAllNotificationsRead = async () => {
     if (!user || notifications.length === 0) return;
     try {
-      await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id);
+      await markAllNotificationsRead(user.id);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
     } catch (err) {
@@ -471,16 +495,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     user?.username?.trim()?.charAt(0) ||
     'ব';
 
-  const approvedUploads = uploadedBooks.filter((b) => b.status === 'approved');
-  const pendingUploads = uploadedBooks.filter((b) => b.status === 'pending');
-  const rejectedUploads = uploadedBooks.filter((b) => b.status === 'rejected');
-
-  const filteredUploads = uploadedBooks.filter((b) => {
-    if (activeUploadFilter === 'approved') return b.status === 'approved';
-    if (activeUploadFilter === 'pending') return b.status === 'pending';
-    if (activeUploadFilter === 'rejected') return b.status === 'rejected';
-    return true;
-  });
+  const handleFilterChange = (nextFilter: 'all' | 'approved' | 'pending' | 'rejected') => {
+    setActiveUploadFilter(nextFilter);
+    setUploadsPage(1);
+  };
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
@@ -502,16 +520,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display tracking-tight">
-              {lang === 'bn' ? 'পাঠক প্রোফাইলে স্বাগতম' : 'Welcome to Your Profile'}
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed max-w-xs mx-auto">
-              {lang === 'bn'
-                ? 'বই সংরক্ষণ, বইয়ের চাহিদা প্রদান এবং নিজস্ব বই আপলোড ট্র্যাক করতে লগইন করুন।'
-                : 'Sign in to save books, submit requests, and track your library submissions.'}
-            </p>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display tracking-tight">
+            {lang === 'bn' ? 'প্রোফাইল দেখতে লগইন করুন' : 'Sign in to view profile'}
+          </h1>
           <div className="w-full max-w-xs pt-1">
             <Button
               variant="primary"
@@ -651,13 +662,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     @{user.username}
                   </span>
 
-                  {user.bio ? (
+                  {user.bio && (
                     <p className="text-xs sm:text-sm text-[var(--muted)] mt-2 leading-relaxed max-w-lg italic">
                       „{user.bio}“
-                    </p>
-                  ) : (
-                    <p className="text-xs text-[var(--text-muted)] mt-1.5 italic">
-                      {lang === 'bn' ? 'প্রিয় সাহিত্য উদ্ধৃতি যোগ করতে প্রোফাইল সম্পাদনা করুন।' : 'Add a bio or literary quote in Edit Profile.'}
                     </p>
                   )}
                 </div>
@@ -693,14 +700,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                   </svg>
                 </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors">
-                    {lang === 'bn' ? 'সম্পাদকীয় ও মডারেশন প্যানেল' : 'Editorial & Moderation Gateway'}
-                  </span>
-                  <span className="text-xs text-neutral-400 truncate">
-                    {lang === 'bn' ? 'বইয়ের অনুমোদন ও ক্যাটাগরি ব্যবস্থাপনা' : 'Moderate catalog submissions and taxonomy'}
-                  </span>
-                </div>
+                <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
+                  {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Panel'}
+                </span>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -728,7 +730,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <button
                 type="button"
                 onClick={() => {
-                  setActiveUploadFilter('all');
+                  handleFilterChange('all');
                   uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
                 }}
                 className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
@@ -804,16 +806,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           >
             {/* Header row */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
-                  {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'} ({formatNumber(uploadedBooks.length)})
-                </h2>
-                <p className="text-xs text-[var(--muted)] mt-0.5">
-                  {lang === 'bn'
-                    ? 'আপনার আপলোড করা বইয়ের অনুমোদনের অবস্থা ও পাঠকদের পড়ার সংখ্যা।'
-                    : 'Track review status, reader downloads, and reach of your uploaded books.'}
-                </p>
-              </div>
+              <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
+                {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'} ({formatNumber(uploadCount ?? uploadedBooks.length)})
+              </h2>
 
               <a
                 href="#/upload"
@@ -833,50 +828,50 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             >
               <button
                 type="button"
-                onClick={() => setActiveUploadFilter('all')}
+                onClick={() => handleFilterChange('all')}
                 className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'all'
                     ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {lang === 'bn' ? 'সব' : 'All'} ({formatNumber(uploadedBooks.length)})
+                {lang === 'bn' ? 'সব' : 'All'} ({formatNumber(uploadCount ?? uploadedBooks.length)})
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveUploadFilter('approved')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                onClick={() => handleFilterChange('approved')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'approved'
                     ? 'bg-[var(--surface)] text-[var(--ok)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {lang === 'bn' ? 'অনুমোদিত' : 'Approved'} ({formatNumber(approvedUploads.length)})
+                {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveUploadFilter('pending')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                onClick={() => handleFilterChange('pending')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'pending'
                     ? 'bg-[var(--surface)] text-amber-700 dark:text-amber-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'} ({formatNumber(pendingUploads.length)})
+                {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveUploadFilter('rejected')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                onClick={() => handleFilterChange('rejected')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'rejected'
                     ? 'bg-[var(--surface)] text-[var(--danger)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'} ({formatNumber(rejectedUploads.length)})
+                {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
               </button>
             </div>
 
@@ -887,105 +882,120 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <div key={i} className="h-20 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
                 ))}
               </div>
-            ) : filteredUploads.length === 0 ? (
+            ) : uploadedBooks.length === 0 ? (
               <div className="p-8 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] text-center flex flex-col items-center gap-2">
                 <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm">
                   {activeUploadFilter === 'all'
-                    ? (lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any books yet.')
-                    : (lang === 'bn' ? 'এই ফিল্টারে কোনো বই পাওয়া যায়নি।' : 'No books in this category.')}
+                    ? (lang === 'bn' ? 'কোনো আপলোড নেই।' : 'No uploads yet.')
+                    : (lang === 'bn' ? 'এই ফিল্টারে কোনো বই নেই।' : 'No matching uploads.')}
                 </p>
                 {activeUploadFilter === 'all' && (
                   <a
                     href="#/upload"
                     className="text-xs font-bold text-[var(--brand)] hover:underline mt-1"
                   >
-                    {lang === 'bn' ? 'প্রথম বইটি আপলোড করুন →' : 'Upload your first volume →'}
+                    {lang === 'bn' ? 'বই আপলোড করুন →' : 'Upload a book →'}
                   </a>
                 )}
               </div>
             ) : (
-              <div className="rounded-xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
-                {filteredUploads.map((b) => (
-                  <div
-                    key={b.id}
-                    className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 hover:bg-[var(--surface-subtle)]/40 transition-colors"
-                  >
-                    <div className="flex items-start gap-3.5 min-w-0">
-                      {/* Thumbnail */}
-                      <div className="w-11 aspect-[2/3] rounded-md overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
-                        <BookCoverVisual book={b} size="sm" />
+              <div className="flex flex-col gap-4">
+                <div className="rounded-xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                  {uploadedBooks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 hover:bg-[var(--surface-subtle)]/40 transition-colors"
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        {/* Thumbnail */}
+                        <div className="w-11 aspect-[2/3] rounded-md overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                          <BookCoverVisual book={b} size="sm" />
+                        </div>
+
+                        <div className="flex flex-col min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
+                            {b.category && <span className="text-[var(--brand)] font-medium">{b.category}</span>}
+                            {b.category && <span aria-hidden="true">·</span>}
+                            {b.status === 'approved' && (
+                              <span className="font-semibold text-[var(--ok)]">
+                                {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
+                              </span>
+                            )}
+                            {b.status === 'pending' && (
+                              <span className="font-semibold text-amber-700 dark:text-amber-400">
+                                {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
+                              </span>
+                            )}
+                            {b.status === 'rejected' && (
+                              <span className="font-semibold text-[var(--danger)]">
+                                {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] truncate mt-0.5">
+                            {b.title}
+                          </h3>
+
+                          <div className="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--muted)] tabular-nums flex-wrap">
+                            {b.author && <span className="truncate max-w-[200px]">{b.author}</span>}
+                            {b.author && <span aria-hidden="true">·</span>}
+                            <span className="text-[var(--text-muted)]">{formatDate(b.created_at)}</span>
+                            {b.status === 'approved' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[var(--text-muted)]">
+                                  {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Rejection notice */}
+                          {b.status === 'rejected' && b.reject_reason && (
+                            <div className="mt-2 p-2.5 rounded-lg bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
+                              <span className="font-bold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
+                              <span>{b.reject_reason}</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
-                          {b.category && <span className="text-[var(--brand)] font-medium">{b.category}</span>}
-                          {b.category && <span aria-hidden="true">·</span>}
-                          {b.status === 'approved' && (
-                            <span className="font-semibold text-[var(--ok)]">
-                              {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
-                            </span>
-                          )}
-                          {b.status === 'pending' && (
-                            <span className="font-semibold text-amber-700 dark:text-amber-400">
-                              {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
-                            </span>
-                          )}
-                          {b.status === 'rejected' && (
-                            <span className="font-semibold text-[var(--danger)]">
-                              {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
-                            </span>
-                          )}
-                        </div>
-
-                        <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] truncate mt-0.5">
-                          {b.title}
-                        </h3>
-
-                        <div className="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--muted)] tabular-nums flex-wrap">
-                          {b.author && <span className="truncate max-w-[200px]">{b.author}</span>}
-                          {b.author && <span aria-hidden="true">·</span>}
-                          <span className="text-[var(--text-muted)]">{formatDate(b.created_at)}</span>
-                          {b.status === 'approved' && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-[var(--text-muted)]">
-                                {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                              </span>
-                            </>
-                          )}
-                        </div>
-
-                        {/* Rejection notice */}
-                        {b.status === 'rejected' && b.reject_reason && (
-                          <div className="mt-2 p-2.5 rounded-lg bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
-                            <span className="font-bold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
-                            <span>{b.reject_reason}</span>
-                          </div>
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                        {b.status === 'approved' && onSelectBook && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => onSelectBook(b)}
+                          >
+                            <span>{lang === 'bn' ? 'বইটি পড়ুন' : 'Read Book'}</span>
+                          </Button>
+                        )}
+                        {b.status === 'rejected' && (
+                          <a
+                            href="#/upload"
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
+                          >
+                            {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
+                          </a>
                         )}
                       </div>
                     </div>
+                  ))}
+                </div>
 
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                      {b.status === 'approved' && onSelectBook && (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => onSelectBook(b)}
-                        >
-                          <span>{lang === 'bn' ? 'বইটি পড়ুন' : 'Read Book'}</span>
-                        </Button>
-                      )}
-                      {b.status === 'rejected' && (
-                        <a
-                          href="#/upload"
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
-                        >
-                          {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                {(uploadsPage > 1 || uploadsHasMore) && (
+                  <Pagination
+                    currentPage={uploadsPage}
+                    hasNextPage={uploadsHasMore}
+                    hasPrevPage={uploadsPage > 1}
+                    onPageChange={(p) => {
+                      setUploadsPage(p);
+                      uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    itemsPerPage={UPLOADS_PAGE_SIZE}
+                  />
+                )}
               </div>
             )}
           </section>
@@ -1069,14 +1079,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
               {/* Row 3: Color Palette Accent */}
               <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
-                <div>
-                  <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] block">
-                    {lang === 'bn' ? 'কালার প্যালেট (Color Palette)' : 'Theme Accent Color'}
-                  </span>
-                  <span className="text-[11px] text-[var(--muted)]">
-                    {lang === 'bn' ? 'অ্যাপের প্রধান অ্যাকসেন্ট রঙ নির্ধারণ করুন' : 'Select your favorite brand color theme'}
-                  </span>
-                </div>
+                <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                  {lang === 'bn' ? 'অ্যাকসেন্ট রঙ' : 'Accent Color'}
+                </span>
 
                 <div className="flex items-center gap-2 flex-wrap">
                   {[
@@ -1199,38 +1204,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <div className="flex flex-col gap-2.5 p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)]">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink)]">
-                {lang === 'bn' ? 'প্রোফাইল ব্যানার (৩:১ প্যানোরামিক অনুপাত)' : 'Profile Banner (3:1 Panoramic)'}
+                {lang === 'bn' ? 'ব্যানার' : 'Banner'}
               </span>
               {activeBanner && (
                 <button
                   type="button"
                   onClick={handleRemoveBanner}
-                  className="text-[11px] text-[var(--danger)] hover:underline flex items-center gap-1 font-medium"
+                  className="text-[11px] text-[var(--danger)] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
-                  <span>{lang === 'bn' ? 'ডিফল্ট ফিরিয়ে আনুন' : 'Remove Banner'}</span>
+                  <span>{lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}</span>
                 </button>
               )}
             </div>
 
             <div className="relative w-full h-24 rounded-xl overflow-hidden border border-[var(--line)] bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E]">
-              {activeBanner ? (
+              {activeBanner && (
                 <img
                   src={activeBanner}
                   alt="Banner Preview"
                   className="w-full h-full object-cover"
                 />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-white/70 text-xs font-mono">
-                  {lang === 'bn' ? 'ডিফল্ট লাইব্রেরি গ্র্যাডিয়েন্ট' : 'Default Emerald Gradient'}
-                </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-[var(--muted)]">
-                {lang === 'bn' ? 'JPG, PNG বা WebP' : 'JPG, PNG or WebP'}
-              </span>
+            <div className="flex justify-end pt-1">
               <Button
                 type="button"
                 variant="secondary"
@@ -1238,13 +1236,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 onClick={() => bannerFileInputRef.current?.click()}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'ব্যানার আপলোড করুন' : 'Upload Banner'}</span>
+                <span>{lang === 'bn' ? 'ব্যানার আপলোড' : 'Upload Banner'}</span>
               </Button>
             </div>
           </div>
 
           <Input
-            label={lang === 'bn' ? 'পূর্ণ প্রদর্শন নাম' : 'Display Name'}
+            label={lang === 'bn' ? 'নাম' : 'Display Name'}
             value={editDisplayName}
             onChange={(e) => setEditDisplayName(e.target.value)}
             required
@@ -1252,21 +1250,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           />
 
           <Input
-            label={lang === 'bn' ? 'ইউজারনেম (@)' : 'Username'}
+            label={lang === 'bn' ? 'ইউজারনেম' : 'Username'}
             value={editUsername}
             onChange={(e) => setEditUsername(e.target.value.toLowerCase())}
             required
             maxLength={30}
-            hint={lang === 'bn' ? 'ছোট ইংরেজি অক্ষর, সংখ্যা ও _' : 'Lowercase letters, numbers, and _'}
           />
 
           <Textarea
-            label={lang === 'bn' ? 'বায়ো / প্রিয় সাহিত্য উদ্ধৃতি' : 'Bio'}
+            label={lang === 'bn' ? 'বায়ো' : 'Bio'}
             value={editBio}
             onChange={(e) => setEditBio(e.target.value)}
             maxLength={500}
             rows={3}
-            placeholder={lang === 'bn' ? 'নিজের সম্পর্কে লিখুন...' : 'Short bio...'}
           />
 
           <div className="flex justify-end gap-3 pt-3 border-t border-[var(--line)]">
@@ -1369,6 +1365,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   )}
                 </div>
               ))}
+
+              {notifsHasMore && (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={notifsLoadingMore}
+                    onClick={() => loadNotifications(notifications.length, true)}
+                  >
+                    {lang === 'bn' ? 'আরো দেখুন' : 'Load more'}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>

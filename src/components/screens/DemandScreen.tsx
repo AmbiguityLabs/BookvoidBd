@@ -18,6 +18,7 @@ import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
+import { useToast } from '../../utils/useToast';
 
 interface DemandScreenProps {
   onSelectBook?: (book: Book) => void;
@@ -48,12 +49,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const [newNote, setNewNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4000);
-  };
+  const [toastMsg, showToast] = useToast(4000);
 
   const loadRequests = async () => {
     setLoading(true);
@@ -231,15 +227,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       )}
 
       {/* Screen Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
-        <div className="flex flex-col gap-1.5 max-w-xl">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
-            {t.demand.title}
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
-            {t.demand.subtitle}
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+          {t.demand.title}
+        </h1>
 
         <Button
           variant="primary"
@@ -263,8 +254,11 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         {/* Status Filter Segmented Control */}
         <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-xl">
           <button
-            onClick={() => setStatusFilter('open')}
-            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all ${
+            onClick={() => {
+              setStatusFilter('open');
+              setCurrentPage(1);
+            }}
+            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
               statusFilter === 'open'
                 ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -273,8 +267,11 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             {t.demand.activeDemands}
           </button>
           <button
-            onClick={() => setStatusFilter('fulfilled')}
-            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all ${
+            onClick={() => {
+              setStatusFilter('fulfilled');
+              setCurrentPage(1);
+            }}
+            className={`min-h-[38px] px-3.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
               statusFilter === 'fulfilled'
                 ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -289,7 +286,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
           {categories.length > 0 && (
             <select
               value={selectedCategory || ''}
-              onChange={(e) => setSelectedCategory(e.target.value ? parseInt(e.target.value, 10) : undefined)}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value ? parseInt(e.target.value, 10) : undefined);
+                setCurrentPage(1);
+              }}
               aria-label="Category filter"
               className="min-h-[38px] px-3 py-1 text-xs rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
             >
@@ -304,7 +304,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
           <select
             value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value as any)}
+            onChange={(e) => {
+              setSortOrder(e.target.value as any);
+              setCurrentPage(1);
+            }}
             aria-label="Sort order"
             className="min-h-[38px] px-3 py-1 text-xs rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
           >
@@ -336,7 +339,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       ) : requests.length === 0 ? (
         <EmptyState
           title={statusFilter === 'open' ? t.demand.emptyTitle : (lang === 'bn' ? 'কোনো বই এখনো যোগ হয়নি' : 'No fulfilled requests yet')}
-          description={t.demand.emptyDesc}
+          description={t.demand.emptyDesc || undefined}
           actionLabel={t.demand.newRequestBtn}
           onAction={() => {
             if (!user) openAuthModal('signin');
@@ -454,7 +457,6 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             label={t.demand.bookTitle}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder={lang === 'bn' ? 'যেমন: পথের পাঁচালী, চাঁদের পাহাড়' : 'e.g. Gitanjali, The Discovery of India'}
             required
             autoFocus
           />
@@ -463,7 +465,6 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             label={t.demand.author}
             value={newAuthor}
             onChange={(e) => setNewAuthor(e.target.value)}
-            placeholder={lang === 'bn' ? 'যেমন: বিভূতিভূষণ বন্দ্যোপাধ্যায়' : 'e.g. Rabindranath Tagore'}
           />
 
           <Select
@@ -471,7 +472,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             value={newCatId}
             onChange={(e) => setNewCatId(e.target.value)}
             options={[
-              { value: '', label: lang === 'bn' ? 'কোনো বিভাগ নির্দিষ্ট নয়' : 'No specific category' },
+              { value: '', label: lang === 'bn' ? 'নির্বাচন করুন' : 'Select' },
               ...categories.map((c) => ({
                 value: String(c.id),
                 label: c.name,
@@ -483,7 +484,6 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             label={t.demand.extraNoteOptional}
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
-            placeholder={lang === 'bn' ? 'প্রকাশনী, নির্দিষ্ট অনুবাদ বা সংস্করণ থাকলে লিখুন...' : 'Edition, translator, or specific publisher details...'}
             rows={3}
           />
 

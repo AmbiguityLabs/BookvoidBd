@@ -100,7 +100,7 @@ export const SkeletonWithLoader: React.FC<SkeletonWithLoaderProps> = ({
  */
 interface EmptyStateProps {
   title?: string;
-  description: string;
+  description?: string;
   actionText?: string;
   actionLabel?: string;
   onAction?: () => void;
@@ -141,9 +141,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <h3 className="text-base font-display font-bold text-[var(--ink)]">
       {title}
     </h3>
-    <p className="text-sm text-[var(--muted)] mt-1 max-w-sm">
-      {description}
-    </p>
+    {description && (
+      <p className="text-sm text-[var(--muted)] mt-1 max-w-sm">
+        {description}
+      </p>
+    )}
     {btnLabel && onAction && (
       <div className="mt-4">
         <Button variant="secondary" size="sm" onClick={onAction}>

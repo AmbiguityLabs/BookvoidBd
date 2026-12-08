@@ -176,19 +176,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
               </svg>
             </div>
-            <div>
-              <h2 id="share-modal-title" className="text-base sm:text-lg font-bold font-display tracking-tight text-[var(--ink)]">
-                {lang === 'bn' ? 'বইটি শেয়ার করুন' : 'Share Book'}
-              </h2>
-              <p className="text-xs text-[var(--muted)]">
-                {lang === 'bn' ? 'বন্ধুদের সাথে বইয়ের লিংক শেয়ার করুন' : 'Spread the joy of reading with friends'}
-              </p>
-            </div>
+            <h2 id="share-modal-title" className="text-base sm:text-lg font-bold font-display tracking-tight text-[var(--ink)]">
+              {lang === 'bn' ? 'শেয়ার করুন' : 'Share'}
+            </h2>
           </div>
 
           <button
@@ -238,40 +233,32 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
             </svg>
-            <span>{lang === 'bn' ? 'ডিভাইসের সব অ্যাপে এক ক্লিকে শেয়ার' : 'Share via Device Sheet (All Apps)'}</span>
+            <span>{lang === 'bn' ? 'অ্যাপে শেয়ার করুন' : 'Share via...'}</span>
           </button>
         )}
 
         {/* Platform Share Shortcuts Grid */}
-        <div className="flex flex-col gap-2">
-          <span className="text-xs font-semibold text-[var(--muted)]">
-            {lang === 'bn' ? 'সরাসরি প্ল্যাটফর্মে পাঠান' : 'Direct Platform Share'}
-          </span>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {shareChannels.map((channel) => (
-              <button
-                key={channel.name}
-                type="button"
-                onClick={channel.action}
-                className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
-                title={channel.name}
-              >
-                <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-colors`}>
-                  {channel.icon}
-                </div>
-                <span className="text-[11px] font-medium text-[var(--ink)] truncate max-w-full">
-                  {channel.name}
-                </span>
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          {shareChannels.map((channel) => (
+            <button
+              key={channel.name}
+              type="button"
+              onClick={channel.action}
+              className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
+              title={channel.name}
+            >
+              <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-colors`}>
+                {channel.icon}
+              </div>
+              <span className="text-[11px] font-medium text-[var(--ink)] truncate max-w-full">
+                {channel.name}
+              </span>
+            </button>
+          ))}
         </div>
 
         {/* Copy Link Strip */}
         <div className="flex flex-col gap-1.5 pt-1">
-          <label className="text-xs font-semibold text-[var(--muted)]">
-            {lang === 'bn' ? 'সরাসরি লিংক' : 'Direct Link'}
-          </label>
           <div className="flex items-center gap-2">
             <input
               type="text"

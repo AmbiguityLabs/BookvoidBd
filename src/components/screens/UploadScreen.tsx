@@ -453,11 +453,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       {/* Header */}
       <div className="border-b border-[var(--line)] pb-4">
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
-          {t.upload?.title || 'Contribute a Volume'}
+          {t.upload?.title || 'Upload Book'}
         </h1>
-        <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
-          {t.upload?.subtitle || 'Upload a PDF and share knowledge with the community'}
-        </p>
       </div>
 
       {/* Guest Auth Gate: User must have an account to upload books */}
@@ -473,16 +470,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               />
             </svg>
           </div>
-          <div className="max-w-md">
-            <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] font-display">
-              {lang === 'bn' ? 'বই আপলোড করতে লগইন বা প্রোফাইল তৈরি করুন' : 'Sign In Required to Contribute'}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed">
-              {lang === 'bn'
-                ? 'ই-বুকবিডিতে নতুন বই আপলোড করতে এবং আপলোডকৃত বইগুলোর অনুমোদনের অবস্থা নিজের প্রোফাইলে দেখতে লগইন থাকা আবশ্যক।'
-                : 'To upload books to the library and track your submissions through moderation, you must have an active profile.'}
-            </p>
-          </div>
+          <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] font-display">
+            {lang === 'bn' ? 'বই আপলোড করতে লগইন করুন' : 'Sign in to upload'}
+          </h2>
           <div className="pt-2 w-full max-w-xs">
             <Button
               variant="primary"
@@ -581,16 +571,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <div className="w-8 h-8 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
                   <ImageIcon className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
-                    {lang === 'bn' ? 'বইয়ের কভার ছবি (Cover Photo)' : 'Book Cover Photo'}
-                  </h3>
-                  <p className="text-[11px] text-[var(--muted)]">
-                    {lang === 'bn'
-                      ? 'মিনি এডিটরে ২:৩ বুক অনুপাতে ক্রপ ও পিক্সেল সাইজ (৬০০×৯০০) নির্ধারণ করুন'
-                      : 'Crop to 2:3 aspect ratio & resize pixel dimensions (600×900 px)'}
-                  </p>
-                </div>
+                <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
+                  {lang === 'bn' ? 'বইয়ের কভার ছবি' : 'Book Cover'}
+                </h3>
               </div>
 
               {coverResult && (
@@ -635,15 +618,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </div>
 
                 <div className="flex-1 flex flex-col justify-between py-1 text-center sm:text-left">
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--brand)] tabular-nums">
-                      {coverResult.width} × {coverResult.height} px · {coverResult.file.type.replace('image/', '').toUpperCase()} · {formatFileSize(coverResult.file.size)}
-                    </div>
-                    <p className="text-xs text-[var(--muted)] mt-1 font-medium">
-                      {lang === 'bn'
-                        ? 'কভার ছবি প্রস্তুত — ২:৩ অনুপাতে ক্রপ করা হয়েছে।'
-                        : 'Cover photo ready — cropped to 2:3 ratio.'}
-                    </p>
+                  <div className="text-xs font-semibold text-[var(--brand)] tabular-nums">
+                    {coverResult.width} × {coverResult.height} px · {coverResult.file.type.replace('image/', '').toUpperCase()} · {formatFileSize(coverResult.file.size)}
                   </div>
 
                   <div className="flex items-center gap-2 mt-3 justify-center sm:justify-start">
@@ -685,12 +661,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   </div>
                   <div>
                     <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                      {lang === 'bn' ? 'কভার ছবি আপলোড ও ক্রপ করুন' : 'Upload & Crop Book Cover'}
+                      {lang === 'bn' ? 'কভার ছবি আপলোড' : 'Upload Cover'}
                     </p>
                     <p className="text-[11px] text-[var(--muted)]">
-                      {lang === 'bn'
-                        ? 'প্রস্তাবিত: ৬০০ × ৯০০ px (২:৩ অনুপাত) · JPG, PNG বা WebP'
-                        : 'Recommended: 600 × 900 px (2:3 aspect ratio) · JPG, PNG or WebP'}
+                      {lang === 'bn' ? '২:৩ অনুপাত (৬০০×৯০০)' : '2:3 ratio (600×900)'}
                     </p>
                   </div>
                 </div>
@@ -924,16 +898,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </svg>
           </div>
 
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
-              {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।' : 'This book is already in the library.')}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1">
-              {lang === 'bn'
-                ? 'একই বই ইতোমধ্যে আমাদের লাইব্রেরিতে সংরক্ষিত রয়েছে। নতুন করে আপলোড করার প্রয়োজন নেই।'
-                : 'This book is already available in our library collection. There is no need to upload it again.'}
-            </p>
-          </div>
+          <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
+            {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে আছে।' : 'Already in catalog.')}
+          </h2>
 
           {duplicateBook && (
             <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-4 text-left">
@@ -977,16 +944,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           <div className="w-10 h-10 rounded-full bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center mx-auto font-bold">
             !
           </div>
-          <div>
-            <h3 className="text-base font-bold text-[var(--danger)] font-display">
-              {uploadError || (lang === 'bn' ? 'বই আপলোড করতে সমস্যা হয়েছে' : 'Upload Failed')}
-            </h3>
-            <p className="text-xs text-[var(--muted)] mt-1 max-w-md mx-auto">
-              {lang === 'bn'
-                ? 'অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।'
-                : 'Please check your connection and try again.'}
-            </p>
-          </div>
+          <h3 className="text-base font-bold text-[var(--danger)] font-display">
+            {uploadError || (lang === 'bn' ? 'আপলোড ব্যর্থ হয়েছে' : 'Upload Failed')}
+          </h3>
           <div className="flex justify-center gap-3 pt-2">
             {pendingSessionToken && (
               <Button variant="primary" size="sm" onClick={handleRetryComplete}>

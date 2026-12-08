@@ -1,11 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { Book, Category, BookRequest } from '../../types';
-import { supabase, getCategories } from '../../api/supabase';
-import { cached } from '../../api/cache';
-import { useAuth } from '../../context/AuthContext';
+import { getCategories, getRecentlyAddedBooks, getTopRequests } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
-import { Modal } from '../ui/Modal';
 import { BookCardSkeleton } from '../ui/States';
 
 interface HomeScreenProps {
@@ -14,32 +11,14 @@ interface HomeScreenProps {
   onNavigateToBrowse: () => void;
 }
 
-interface NotificationItem {
-  id: number;
-  kind: string;
-  title: string;
-  body: string | null;
-  link: string | null;
-  is_read: boolean;
-  created_at: string;
-}
-
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectBook,
   onNavigateToCategory,
   onNavigateToBrowse,
 }) => {
-  const { user } = useAuth();
-  const uid = user?.id;
-  const { t, formatNumber, formatDate, lang } = useI18n();
+  const { t, formatNumber, lang } = useI18n();
   const langRef = useRef(lang);
   langRef.current = lang;
-
-  // Notifications State
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [notifsLoading, setNotifsLoading] = useState<boolean>(false);
 
   // Category Shelves
   const [chips, setChips] = useState<Category[]>([]);
@@ -60,65 +39,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [classBooks, setClassBooks] = useState<Category[]>([]);
   const [classLoading, setClassLoading] = useState<boolean>(true);
   const [classError, setClassError] = useState<string | null>(null);
-
-  const fetchUnreadCount = useCallback(async () => {
-    if (!uid) {
-      setUnreadCount(0);
-      return;
-    }
-    try {
-      const { count, error } = await supabase
-        .from('notifications')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', uid)
-        .eq('is_read', false);
-
-      if (!error && count !== null) {
-        setUnreadCount(count);
-      }
-    } catch (err) {
-      console.warn('Unread notifications fetch exception:', err);
-    }
-  }, [uid]);
-
-  useEffect(() => {
-    fetchUnreadCount();
-  }, [fetchUnreadCount]);
-
-  const loadNotifications = async () => {
-    if (!user) return;
-    setNotifsLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(30);
-
-      if (error) throw error;
-      setNotifications((data || []) as NotificationItem[]);
-    } catch (err) {
-      console.error('Load notifications error:', err);
-    } finally {
-      setNotifsLoading(false);
-    }
-  };
-
-  const handleMarkAllRead = async () => {
-    if (!user || notifications.length === 0) return;
-    try {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', user.id);
-
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-    } catch (err) {
-      console.error('Mark notifications read error:', err);
-    }
-  };
 
   const loadCategories = useCallback(async () => {
     setChipsLoading(true);
@@ -156,11 +76,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setRequestsError(null);
 
     try {
-      const data = await cached('home:requests', 60_000, async () => {
-        const { data, error } = await supabase.rpc('top_requests', { p_limit: 3 });
-        if (error) throw error;
-        return (data || []) as BookRequest[];
-      });
+      const data = await getTopRequests({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
       setRequests(data);
     } catch (err) {
       console.warn('Top requests fetch error:', err);
@@ -175,15 +91,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setLatestError(null);
 
     try {
-      const data = await cached('home:newest:8', 60_000, async () => {
-        const { data, error } = await supabase.rpc('search_books', {
-          p_sort: 'newest',
-          p_limit: 8,
-        });
-
-        if (error) throw error;
-        return (data || []) as Book[];
-      });
+      const data = await getRecentlyAddedBooks(8);
       setLatestBooks(data);
     } catch (err) {
       console.warn('Newest books fetch error:', err);
@@ -231,15 +139,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Editorial Masthead & Catalog Search */}
         <section aria-label="Catalog Introduction" className="border-b border-[var(--line)] pb-7 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-          <div className="flex flex-col gap-2 max-w-2xl">
+          <div className="max-w-2xl">
             <h1 className="text-2xl sm:text-4xl font-display font-bold tracking-tight text-[var(--ink)] leading-[1.2]">
               {lang === 'bn'
                 ? 'বাংলা ও বিশ্বসাহিত্যের উন্মুক্ত গ্রন্থাগার'
                 : 'An Open Archive for Bengali & Literary Volumes'}
             </h1>
-            <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed">
-              {t.app.tagline}
-            </p>
           </div>
 
           <button
@@ -458,10 +363,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </a>
               </div>
 
-              <p className="text-xs text-[var(--muted)] leading-relaxed">
-                {t.demand.subtitle}
-              </p>
-
               {requestsLoading ? (
                 <div className="flex flex-col divide-y divide-[var(--line)]">
                   {[1, 2, 3].map((i) => (
@@ -526,95 +427,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </a>
             </div>
 
-            {/* Grounded Editorial Contribution Callout */}
-            <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-6 flex flex-col gap-2.5">
-              <h4 className="text-base font-display font-bold text-[var(--ink)]">
-                {lang === 'bn' ? 'সংগ্রহশালায় অবদান রাখুন' : 'Contribute to the Archive'}
-              </h4>
-              <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
-                {lang === 'bn'
-                  ? 'দুর্লভ বা উন্মুক্ত প্রবেশাধিকারসম্পন্ন বাংলা বইয়ের পিডিএফ শেয়ার করে শিক্ষার্থী ও গবেষকদের সহায়তা করুন।'
-                  : 'Share open-access or public-domain PDFs so readers, students, and researchers can access them freely.'}
-              </p>
-              <a
-                href="#/upload"
-                className="text-xs font-semibold text-[var(--brand)] hover:underline self-start mt-1"
-              >
-                {lang === 'bn' ? 'নতুন বই আপলোড করুন →' : 'Submit a volume →'}
-              </a>
-            </div>
+            {/* Grounded Editorial Contribution Action */}
+            <a
+              href="#/upload"
+              className="rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors group"
+            >
+              <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
+                {lang === 'bn' ? 'নতুন বই আপলোড করুন' : 'Contribute a Book'}
+              </span>
+              <span className="text-sm font-semibold text-[var(--brand)] group-hover:translate-x-0.5 transition-transform shrink-0" aria-hidden="true">
+                →
+              </span>
+            </a>
           </aside>
         </div>
 
       </div>
-
-      {/* Notifications Modal */}
-      {isNotifOpen && (
-        <Modal
-          isOpen={isNotifOpen}
-          onClose={() => setIsNotifOpen(false)}
-          title={t.nav.notifications}
-        >
-          <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1">
-            <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
-              <span className="text-xs text-[var(--muted)] tabular-nums">
-                {unreadCount > 0
-                  ? `${formatNumber(unreadCount)} ${lang === 'bn' ? 'টি অপঠিত' : 'unread'}`
-                  : lang === 'bn' ? 'সব পড়া হয়েছে' : 'All caught up'}
-              </span>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                >
-                  {lang === 'bn' ? 'সব পড়া হিসেবে চিহ্নিত করুন' : 'Mark all as read'}
-                </button>
-              )}
-            </div>
-
-            {notifsLoading ? (
-              <div className="flex flex-col gap-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-16 rounded-lg bg-[var(--surface-subtle)] animate-pulse" />
-                ))}
-              </div>
-            ) : notifications.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--muted)]">
-                {lang === 'bn' ? 'কোনো নোটিফিকেশন নেই' : 'No notifications yet'}
-              </div>
-            ) : (
-              <div className="flex flex-col divide-y divide-[var(--line)]">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`py-3 transition-colors ${
-                      n.is_read ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
-                    }`}
-                  >
-                    <div className="flex justify-between items-start gap-2">
-                      <h4 className={`text-xs ${n.is_read ? 'font-medium' : 'font-semibold'}`}>{n.title}</h4>
-                      <span className="text-[11px] text-[var(--text-muted)] shrink-0 tabular-nums">
-                        {formatDate(n.created_at)}
-                      </span>
-                    </div>
-                    {n.body && <p className="text-xs mt-1 leading-relaxed opacity-85">{n.body}</p>}
-                    {n.link && (
-                      <a
-                        href={`#${n.link}`}
-                        onClick={() => setIsNotifOpen(false)}
-                        className="inline-block mt-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
-                      >
-                        {lang === 'bn' ? 'দেখুন →' : 'View volume →'}
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Modal>
-      )}
     </div>
   );
 };

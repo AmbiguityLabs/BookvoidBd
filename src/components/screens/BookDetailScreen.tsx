@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import type { Book, BookReview, ReportReason } from '../../types';
 import {
+  getBookById,
   getReviews,
   addReview,
   getRelatedBooks,
@@ -12,6 +13,7 @@ import {
   getPublicProfile,
   supabase,
 } from '../../api/supabase';
+import { emitBooksChanged, invalidate } from '../../api/cache';
 import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
@@ -35,6 +37,8 @@ const PublicProfileModal = lz(() => import('../ui/PublicProfileModal'), 'PublicP
 const ShareModal         = lz(() => import('../ui/ShareModal'), 'ShareModal');
 const ImageEditorModal   = lz(() => import('../ui/ImageEditorModal'), 'ImageEditorModal');
 
+const REVIEWS_PAGE_SIZE = 10;
+
 interface BookDetailScreenProps {
   book: Book;
   onBack: () => void;
@@ -42,18 +46,21 @@ interface BookDetailScreenProps {
 }
 
 export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
-  book,
+  book: initialBook,
   onBack,
   onSelectRelatedBook,
 }) => {
   const { user, token, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
 
+  const [book, setBook] = useState<Book>(initialBook);
   const [bookmarked, setBookmarked] = useState(false);
   const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(book.like_count);
+  const [likeCount, setLikeCount] = useState(initialBook.like_count);
 
   const [reviews, setReviews] = useState<BookReview[]>([]);
+  const [reviewsHasMore, setReviewsHasMore] = useState(false);
+  const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
   const [related, setRelated] = useState<Book[]>([]);
 
   // Review Form
@@ -81,7 +88,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   } | null>(null);
 
   // Cover photo editor & upload state
-  const [currentCoverUrl, setCurrentCoverUrl] = useState<string | null>(book.cover_url || null);
+  const [currentCoverUrl, setCurrentCoverUrl] = useState<string | null>(initialBook.cover_url || null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState(false);
   const [isUpdatingCover, setIsUpdatingCover] = useState(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
@@ -139,9 +146,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
 
       setCurrentCoverUrl(publicUrl);
-      book.cover_url = publicUrl;
+      setBook((prev) => ({ ...prev, cover_url: publicUrl }));
+      invalidate(`book:${book.id}`);
       showToast(lang === 'bn' ? 'কভার ফটো সফলভাবে আপডেট করা হয়েছে!' : 'Cover photo updated successfully!');
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       console.error('Failed to update cover on book:', err);
       showToast(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.');
@@ -154,26 +162,76 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    setCurrentCoverUrl(book.cover_url || null);
-    setLikeCount(book.like_count || 0);
+    let active = true;
+    setBook(initialBook);
+    setCurrentCoverUrl(initialBook.cover_url || null);
+    setLikeCount(initialBook.like_count || 0);
     setBookmarked(false);
     setLiked(false);
+    setReviews([]);
+    setReviewsHasMore(false);
+
+    // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
+    if (initialBook.description === undefined) {
+      getBookById(initialBook.id)
+        .then((full) => {
+          if (active && full) {
+            setBook(full);
+            setCurrentCoverUrl(full.cover_url || null);
+            setLikeCount(full.like_count || 0);
+          }
+        })
+        .catch(console.warn);
+    }
 
     if (user) {
-      isBookmarked(user.id, book.id).then(setBookmarked).catch(console.warn);
-      isLiked(user.id, book.id).then(setLiked).catch(console.warn);
+      isBookmarked(user.id, initialBook.id).then((v) => active && setBookmarked(v)).catch(console.warn);
+      isLiked(user.id, initialBook.id).then((v) => active && setLiked(v)).catch(console.warn);
     }
-    getReviews(book.id).then(setReviews).catch(console.warn);
-    getRelatedBooks(book.id).then(setRelated).catch(console.warn);
 
-    if (book.uploader_id) {
-      getPublicProfile(book.uploader_id)
-        .then(setUploaderProfile)
+    getReviews(initialBook.id, { limit: REVIEWS_PAGE_SIZE + 1, offset: 0 })
+      .then((rows) => {
+        if (!active) return;
+        setReviews(rows.slice(0, REVIEWS_PAGE_SIZE));
+        setReviewsHasMore(rows.length > REVIEWS_PAGE_SIZE);
+      })
+      .catch(console.warn);
+
+    getRelatedBooks(initialBook.id).then((rows) => active && setRelated(rows)).catch(console.warn);
+
+    if (initialBook.uploader_id) {
+      getPublicProfile(initialBook.uploader_id)
+        .then((p) => active && setUploaderProfile(p))
         .catch(console.warn);
     } else {
       setUploaderProfile(null);
     }
-  }, [book.id, book.uploader_id, book.cover_url, book.like_count, user?.id]);
+
+    return () => {
+      active = false;
+    };
+  }, [initialBook.id, initialBook.uploader_id, initialBook.cover_url, initialBook.like_count, initialBook.description, user?.id]);
+
+  const handleLoadMoreReviews = async () => {
+    if (reviewsLoadingMore || !reviewsHasMore) return;
+    setReviewsLoadingMore(true);
+    try {
+      const nextRows = await getReviews(book.id, {
+        limit: REVIEWS_PAGE_SIZE + 1,
+        offset: reviews.length,
+      });
+      setReviews((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        const uniqueNext = nextRows.slice(0, REVIEWS_PAGE_SIZE).filter((r) => !seen.has(r.id));
+        return [...prev, ...uniqueNext];
+      });
+      setReviewsHasMore(nextRows.length > REVIEWS_PAGE_SIZE);
+    } catch (err) {
+      console.warn('Load more reviews error:', err);
+    } finally {
+      setReviewsLoadingMore(false);
+    }
+  };
 
   const handleToggleBookmark = async () => {
     if (!user) {
@@ -605,14 +663,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           </div>
 
           {/* Description / Synopsis */}
-          <div className="flex flex-col gap-2 pt-2 max-w-prose">
-            <h3 className="text-sm font-semibold text-[var(--muted)]">
-              {t.book.description}
-            </h3>
-            <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal">
-              {book.description || t.book.noDescription}
-            </p>
-          </div>
+          {book.description && (
+            <div className="flex flex-col gap-2 pt-2 max-w-prose">
+              <h3 className="text-sm font-semibold text-[var(--muted)]">
+                {t.book.description}
+              </h3>
+              <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal">
+                {book.description}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -623,7 +683,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             {t.book.reviews}
           </h2>
           <span className="text-xs text-[var(--muted)] tabular-nums">
-            {formatNumber(reviews.length)} {lang === 'bn' ? 'টি রিভিউ' : 'reviews'}
+            {formatNumber(Math.max(book.rating_count || 0, reviews.length))} {lang === 'bn' ? 'টি রিভিউ' : 'reviews'}
           </span>
         </div>
 
@@ -663,29 +723,45 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             {t.book.noReviewsYet}
           </p>
         ) : (
-          <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)]">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="p-4 sm:p-5 flex flex-col gap-2"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-[10px] flex items-center justify-center">
-                      {rev.author_name?.charAt(0) || 'R'}
+          <div className="flex flex-col gap-3">
+            <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)]">
+              {reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="p-4 sm:p-5 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-[10px] flex items-center justify-center">
+                        {rev.author_name?.charAt(0) || 'R'}
+                      </div>
+                      <span className="font-semibold text-[var(--ink)]">{rev.author_name}</span>
                     </div>
-                    <span className="font-semibold text-[var(--ink)]">{rev.author_name}</span>
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                      {formatDate(rev.created_at)}
+                    </span>
                   </div>
-                  <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                    {formatDate(rev.created_at)}
-                  </span>
+                  <Rating value={rev.rating} readonly size="sm" />
+                  <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed mt-0.5 max-w-prose">
+                    {rev.body}
+                  </p>
                 </div>
-                <Rating value={rev.rating} readonly size="sm" />
-                <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed mt-0.5 max-w-prose">
-                  {rev.body}
-                </p>
+              ))}
+            </div>
+
+            {reviewsHasMore && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={reviewsLoadingMore}
+                  onClick={handleLoadMoreReviews}
+                >
+                  {lang === 'bn' ? 'আরো রিভিউ দেখুন' : 'Load more reviews'}
+                </Button>
               </div>
-            ))}
+            )}
           </div>
         )}
       </section>

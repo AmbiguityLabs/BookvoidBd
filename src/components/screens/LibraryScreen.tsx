@@ -1,12 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Bookmark, Book, HistoryItem } from '../../types';
-import { getBookmarks, getMyUploads, getUserHistory, clearUserHistory } from '../../api/supabase';
-import { requestPdfTicket, WorkerApiError } from '../../api/worker';
-import { getTurnstileToken } from '../../utils/turnstile';
+import {
+  getBookmarks,
+  getMyUploads,
+  getUserHistory,
+  clearUserHistory,
+  getUserLibraryCounts,
+} from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { EmptyState, BookListSkeleton } from '../ui/States';
+import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { useToast } from '../../utils/useToast';
@@ -18,27 +23,46 @@ interface LibraryScreenProps {
 
 type LibraryTab = 'bookmarks' | 'uploads' | 'history';
 
+const PAGE_SIZE = 15;
+
 export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onSelectBook,
   onNavigateToBrowse,
 }) => {
-  const { user, token, openAuthModal } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-  const [myUploads, setMyUploads] = useState<Book[]>([]);
-  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [downloadingBookId, setDownloadingBookId] = useState<string | null>(null);
-  const [downloadToast, showDownloadToast] = useToast(3000);
+  const [counts, setCounts] = useState({ bookmarks: 0, uploads: 0, history: 0 });
 
-  // Clear History Modal
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [bookmarksPage, setBookmarksPage] = useState(1);
+  const [bookmarksHasMore, setBookmarksHasMore] = useState(false);
+
+  const [myUploads, setMyUploads] = useState<Book[]>([]);
+  const [uploadsPage, setUploadsPage] = useState(1);
+  const [uploadsHasMore, setUploadsHasMore] = useState(false);
+
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [toastMsg, showToast] = useToast(3000);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
 
   const uid = user?.id;
 
-  const loadLibraryData = useCallback(async () => {
+  const loadCounts = useCallback(async () => {
+    if (!uid) {
+      setCounts({ bookmarks: 0, uploads: 0, history: 0 });
+      return;
+    }
+    const c = await getUserLibraryCounts(uid);
+    setCounts(c);
+  }, [uid]);
+
+  const loadActiveTabData = useCallback(async () => {
     if (!uid) {
       setBookmarks([]);
       setMyUploads([]);
@@ -46,107 +70,89 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       setLoading(false);
       return;
     }
+
     setLoading(true);
     try {
-      const [bms, uploads, history] = await Promise.all([
-        getBookmarks(uid),
-        getMyUploads(uid),
-        getUserHistory(uid),
-      ]);
-      setBookmarks(bms);
-      setMyUploads(uploads);
-      setHistoryItems(history);
+      if (activeTab === 'bookmarks') {
+        const offset = (bookmarksPage - 1) * PAGE_SIZE;
+        const rows = await getBookmarks(uid, { limit: PAGE_SIZE + 1, offset });
+        setBookmarks(rows.slice(0, PAGE_SIZE));
+        setBookmarksHasMore(rows.length > PAGE_SIZE);
+      } else if (activeTab === 'uploads') {
+        const offset = (uploadsPage - 1) * PAGE_SIZE;
+        const rows = await getMyUploads(uid, { limit: PAGE_SIZE + 1, offset });
+        setMyUploads(rows.slice(0, PAGE_SIZE));
+        setUploadsHasMore(rows.length > PAGE_SIZE);
+      } else if (activeTab === 'history') {
+        const offset = (historyPage - 1) * PAGE_SIZE;
+        const rows = await getUserHistory(uid, { limit: PAGE_SIZE + 1, offset });
+        setHistoryItems(rows.slice(0, PAGE_SIZE));
+        setHistoryHasMore(rows.length > PAGE_SIZE);
+      }
     } catch (err) {
-      console.warn('Error loading library data:', err);
+      console.warn('Error loading library tab data:', err);
     } finally {
       setLoading(false);
     }
-  }, [uid]);
+  }, [uid, activeTab, bookmarksPage, uploadsPage, historyPage]);
 
   useEffect(() => {
-    loadLibraryData();
+    loadCounts();
+  }, [loadCounts]);
 
+  useEffect(() => {
+    loadActiveTabData();
+  }, [loadActiveTabData]);
+
+  useEffect(() => {
     const handleRefetch = () => {
-      loadLibraryData();
+      loadCounts();
+      loadActiveTabData();
     };
-
     window.addEventListener('ebookbd:books_changed', handleRefetch);
-
-    return () => {
-      window.removeEventListener('ebookbd:books_changed', handleRefetch);
-    };
-  }, [loadLibraryData]);
+    return () => window.removeEventListener('ebookbd:books_changed', handleRefetch);
+  }, [loadCounts, loadActiveTabData]);
 
   const handleClearHistory = async () => {
     if (!user) return;
     try {
       await clearUserHistory(user.id);
       setHistoryItems([]);
+      setHistoryPage(1);
+      setHistoryHasMore(false);
+      setCounts((prev) => ({ ...prev, history: 0 }));
       setIsClearModalOpen(false);
-      showDownloadToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.', 3000);
+      showToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.', 3000);
     } catch (err: any) {
       setIsClearModalOpen(false);
-      showDownloadToast(err?.message || (lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'), 4000);
+      showToast(err?.message || (lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'), 4000);
     }
   };
 
-  const handleDirectDownload = async (book: Book, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!user || !token) {
-      openAuthModal('signin');
-      return;
-    }
-    if (downloadingBookId) return;
-
-    try {
-      setDownloadingBookId(book.id);
-      showDownloadToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক তৈরি হচ্ছে...' : 'Generating secure download link...');
-
-      const turnstileToken = await getTurnstileToken();
-      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
-
-      showDownloadToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...', 4000);
-
-      const a = document.createElement('a');
-      a.href = ticketUrl;
-      a.setAttribute('download', `${book.title || 'book'}.pdf`);
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } catch (err: any) {
-      console.error('Download ticket failure:', err);
-      let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
-      if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
-        errMsg = err.detail;
-      }
-      showDownloadToast(errMsg, 5000);
-    } finally {
-      setDownloadingBookId(null);
-    }
+  const handlePageChange = (tab: LibraryTab, nextPage: number) => {
+    if (tab === 'bookmarks') setBookmarksPage(nextPage);
+    else if (tab === 'uploads') setUploadsPage(nextPage);
+    else setHistoryPage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Toast Alert */}
-      {downloadToast && (
+      {toastMsg && (
         <div
           role="status"
           className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-3 rounded-xl shadow-elevated flex items-center gap-2.5 animate-fade-in"
         >
-          <span className="text-xs sm:text-sm font-medium">{downloadToast}</span>
+          <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
       )}
 
       {/* Screen Title */}
-      <div className="flex flex-col gap-1 border-b border-[var(--line)] pb-5">
+      <div className="border-b border-[var(--line)] pb-4">
         <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
           {t.library.title}
         </h1>
-        <p className="text-xs sm:text-sm text-[var(--muted)]">
-          {lang === 'bn'
-            ? 'আপনার সংরক্ষিত বুকমার্ক, আপলোড করা বই এবং পঠন ইতিহাস'
-            : 'Your saved bookmarks, contributed books, and reading activity'}
-        </p>
       </div>
 
       {!user ? (
@@ -156,16 +162,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
             </svg>
           </div>
-          <div>
-            <h3 className="text-lg font-display font-bold text-[var(--ink)]">
-              {lang === 'bn' ? 'লাইব্রেরি দেখতে লগইন করুন' : 'Sign in to access your library'}
-            </h3>
-            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed">
-              {lang === 'bn'
-                ? 'বই বুকমার্ক করতে, পড়ার অগ্রগতি সংরক্ষণ করতে এবং আপলোড ট্র্যাক করতে লগইন প্রয়োজন।'
-                : 'Save bookmarks, track downloaded volumes, and manage your contributions across all your devices.'}
-            </p>
-          </div>
+          <h3 className="text-lg font-display font-bold text-[var(--ink)]">
+            {lang === 'bn' ? 'লাইব্রেরি দেখতে লগইন করুন' : 'Sign in to access your library'}
+          </h3>
           <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
             {t.profile.login}
           </Button>
@@ -183,7 +182,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {t.library.bookmarks} ({formatNumber(bookmarks.length)})
+              {t.library.bookmarks} ({formatNumber(counts.bookmarks)})
             </button>
             <button
               type="button"
@@ -194,7 +193,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(myUploads.length)})
+              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})
             </button>
             <button
               type="button"
@@ -205,13 +204,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {t.library.history} ({formatNumber(historyItems.length)})
+              {t.library.history} ({formatNumber(counts.history)})
             </button>
           </div>
 
           {/* Bookmarks Shelf Content */}
           {activeTab === 'bookmarks' && (
-            <div>
+            <div className="flex flex-col gap-6">
               {loading ? (
                 <BookListSkeleton
                   count={4}
@@ -225,15 +224,28 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 items-start">
-                  {bookmarks.filter((b) => Boolean(b.book)).map((b) => (
-                    <BookCard
-                      key={b.book_id}
-                      book={b.book!}
-                      onClick={onSelectBook}
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 items-start">
+                    {bookmarks.filter((b) => Boolean(b.book)).map((b) => (
+                      <BookCard
+                        key={b.book_id}
+                        book={b.book!}
+                        onClick={onSelectBook}
+                      />
+                    ))}
+                  </div>
+                  {(bookmarksPage > 1 || bookmarksHasMore) && (
+                    <Pagination
+                      currentPage={bookmarksPage}
+                      totalPages={counts.bookmarks > 0 ? Math.ceil(counts.bookmarks / PAGE_SIZE) : undefined}
+                      totalItems={counts.bookmarks > 0 ? counts.bookmarks : undefined}
+                      hasNextPage={bookmarksHasMore}
+                      hasPrevPage={bookmarksPage > 1}
+                      onPageChange={(p) => handlePageChange('bookmarks', p)}
+                      itemsPerPage={PAGE_SIZE}
                     />
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -241,11 +253,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           {/* History Tab Content */}
           {activeTab === 'history' && (
             <div className="flex flex-col gap-4">
-              {historyItems.length > 0 && (
-                <div className="flex justify-between items-center">
-                  <p className="text-xs text-[var(--muted)]">
-                    {lang === 'bn' ? 'আপনার সাম্প্রতিক পাঠ্য ও ডাউনলোডের বিবরণ:' : 'Your recent downloads and reads:'}
-                  </p>
+              {(historyItems.length > 0 || counts.history > 0) && (
+                <div className="flex justify-end">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -269,48 +278,62 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
-                  {historyItems.map((item) => {
-                    const bk = item.book;
-                    if (!bk) return null;
-                    const actionLabel = item.action === 'download'
-                      ? (lang === 'bn' ? 'ডাউনলোড' : 'Downloaded')
-                      : (lang === 'bn' ? 'পঠিত' : 'Read');
+                <>
+                  <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                    {historyItems.map((item) => {
+                      const bk = item.book;
+                      if (!bk) return null;
+                      const actionLabel = item.action === 'download'
+                        ? (lang === 'bn' ? 'ডাউনলোড' : 'Downloaded')
+                        : (lang === 'bn' ? 'পঠিত' : 'Read');
 
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => onSelectBook(bk)}
-                        className="flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
-                      >
-                        <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
-                          <BookCoverVisual book={bk} size="sm" />
-                        </div>
-                        <div className="flex flex-col flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
-                            <span className="truncate">{bk.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[var(--brand)] font-medium shrink-0">{actionLabel}</span>
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => onSelectBook(bk)}
+                          className="flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
+                        >
+                          <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                            <BookCoverVisual book={bk} size="sm" />
                           </div>
-                          <h4 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] truncate mt-0.5">
-                            {bk.title}
-                          </h4>
-                          <p className="text-xs text-[var(--muted)] truncate">
-                            {bk.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
-                          </p>
+                          <div className="flex flex-col flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
+                              <span className="truncate">{bk.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[var(--brand)] font-medium shrink-0">{actionLabel}</span>
+                            </div>
+                            <h4 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] truncate mt-0.5">
+                              {bk.title}
+                            </h4>
+                            <p className="text-xs text-[var(--muted)] truncate">
+                              {bk.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
+                            </p>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0 text-right">
+                            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                              {formatDate(item.created_at)}
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--brand)]">
+                              {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex flex-col items-end gap-1 shrink-0 text-right">
-                          <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                            {formatDate(item.created_at)}
-                          </span>
-                          <span className="text-xs font-semibold text-[var(--brand)]">
-                            {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+
+                  {(historyPage > 1 || historyHasMore) && (
+                    <Pagination
+                      currentPage={historyPage}
+                      totalPages={counts.history > 0 ? Math.ceil(counts.history / PAGE_SIZE) : undefined}
+                      totalItems={counts.history > 0 ? counts.history : undefined}
+                      hasNextPage={historyHasMore}
+                      hasPrevPage={historyPage > 1}
+                      onPageChange={(p) => handlePageChange('history', p)}
+                      itemsPerPage={PAGE_SIZE}
+                    />
+                  )}
+                </>
               )}
             </div>
           )}
@@ -318,12 +341,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           {/* My Contributions Tab Content */}
           {activeTab === 'uploads' && (
             <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <p className="text-xs sm:text-sm text-[var(--muted)]">
-                  {lang === 'bn'
-                    ? 'আপনার আপলোডকৃত সকল বই এবং সেগুলোর বর্তমান অনুমোদনের অবস্থা:'
-                    : 'All volumes you have submitted and their current moderation status:'}
-                </p>
+              <div className="flex items-center justify-end">
                 <Button
                   size="sm"
                   variant="primary"
@@ -336,87 +354,100 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               {loading ? (
                 <BookListSkeleton
                   count={4}
-                  label={lang === 'bn' ? 'আপনার আপলোডসমূহ লোড হচ্ছে...' : 'Loading your contributed volumes...'}
+                  label={lang === 'bn' ? 'আপনার আপলোডসমূহ লোড হচ্ছে...' : 'Loading uploads...'}
                 />
               ) : myUploads.length === 0 ? (
                 <EmptyState
-                  title={lang === 'bn' ? 'কোনো আপলোড পাওয়া যায়নি' : 'No uploads found'}
-                  description={lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any volumes to the library yet.'}
+                  title={lang === 'bn' ? 'কোনো আপলোড নেই' : 'No uploads yet'}
                   actionLabel={t.upload.title}
                   onAction={() => { window.location.hash = '#/upload'; }}
                 />
               ) : (
-                <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
-                  {myUploads.map((b) => {
-                    const statusConfig = {
-                      pending: {
-                        label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review',
-                        tone: 'text-amber-700 dark:text-amber-400',
-                      },
-                      approved: {
-                        label: lang === 'bn' ? 'অনুমোদিত' : 'Approved',
-                        tone: 'text-[var(--ok)]',
-                      },
-                      rejected: {
-                        label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected',
-                        tone: 'text-[var(--danger)]',
-                      },
-                      removed: {
-                        label: lang === 'bn' ? 'অপসারিত' : 'Removed',
+                <>
+                  <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                    {myUploads.map((b) => {
+                      const statusConfig = {
+                        pending: {
+                          label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review',
+                          tone: 'text-amber-700 dark:text-amber-400',
+                        },
+                        approved: {
+                          label: lang === 'bn' ? 'অনুমোদিত' : 'Approved',
+                          tone: 'text-[var(--ok)]',
+                        },
+                        rejected: {
+                          label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected',
+                          tone: 'text-[var(--danger)]',
+                        },
+                        removed: {
+                          label: lang === 'bn' ? 'অপসারিত' : 'Removed',
+                          tone: 'text-[var(--muted)]',
+                        },
+                      }[b.status] || {
+                        label: b.status,
                         tone: 'text-[var(--muted)]',
-                      },
-                    }[b.status] || {
-                      label: b.status,
-                      tone: 'text-[var(--muted)]',
-                    };
+                      };
 
-                    return (
-                      <div
-                        key={b.id}
-                        className="p-4 sm:p-5 flex flex-col gap-3"
-                      >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                            <div className="w-11 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
-                              <BookCoverVisual book={b} size="sm" />
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
-                                <span>{b.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className={`font-semibold ${statusConfig.tone}`}>{statusConfig.label}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatFileSize(b.size_bytes)}</span>
+                      return (
+                        <div
+                          key={b.id}
+                          className="p-4 sm:p-5 flex flex-col gap-3"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                              <div className="w-11 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                                <BookCoverVisual book={b} size="sm" />
                               </div>
-                              <h3 className="text-base font-display font-bold text-[var(--ink)] leading-snug mt-0.5">
-                                {b.title}
-                              </h3>
-                              <p className="text-xs text-[var(--muted)] mt-0.5">
-                                {b.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
-                              </p>
+                              <div className="flex flex-col min-w-0">
+                                <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
+                                  <span>{b.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className={`font-semibold ${statusConfig.tone}`}>{statusConfig.label}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{formatFileSize(b.size_bytes)}</span>
+                                </div>
+                                <h3 className="text-base font-display font-bold text-[var(--ink)] leading-snug mt-0.5">
+                                  {b.title}
+                                </h3>
+                                <p className="text-xs text-[var(--muted)] mt-0.5">
+                                  {b.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}
+                                </p>
+                              </div>
                             </div>
+
+                            {b.status === 'approved' && (
+                              <button
+                                type="button"
+                                onClick={() => onSelectBook(b)}
+                                className="text-xs font-semibold text-[var(--brand)] hover:underline shrink-0 whitespace-nowrap cursor-pointer"
+                              >
+                                {lang === 'bn' ? 'বইয়ের পাতা →' : 'View book →'}
+                              </button>
+                            )}
                           </div>
 
-                          {b.status === 'approved' && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectBook(b)}
-                              className="text-xs font-semibold text-[var(--brand)] hover:underline shrink-0 whitespace-nowrap cursor-pointer"
-                            >
-                              {lang === 'bn' ? 'বইয়ের পাতা →' : 'View book →'}
-                            </button>
+                          {b.reject_reason && (
+                            <div className="p-3 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
+                              <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
+                            </div>
                           )}
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        {b.reject_reason && (
-                          <div className="p-3 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
-                            <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                  {(uploadsPage > 1 || uploadsHasMore) && (
+                    <Pagination
+                      currentPage={uploadsPage}
+                      totalPages={counts.uploads > 0 ? Math.ceil(counts.uploads / PAGE_SIZE) : undefined}
+                      totalItems={counts.uploads > 0 ? counts.uploads : undefined}
+                      hasNextPage={uploadsHasMore}
+                      hasPrevPage={uploadsPage > 1}
+                      onPageChange={(p) => handlePageChange('uploads', p)}
+                      itemsPerPage={PAGE_SIZE}
+                    />
+                  )}
+                </>
               )}
             </div>
           )}

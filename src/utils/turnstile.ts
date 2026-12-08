@@ -1,12 +1,10 @@
 /**
- * Cloudflare Turnstile Helper
- * - Uses dynamic sitekey from /app/config (fallback to VITE_TURNSTILE_SITEKEY)
- * - Single-flight serialized execution so rapid double-clicks never stack widgets
- * - Invisible by default; reveals a calm centered interactive sheet ONLY if Cloudflare requires human input
- * - Supports AbortSignal so cancelling an operation aborts verification cleanly
+ * Cloudflare Turnstile Helper (Invisible Mode)
+ * Sitekey: import.meta.env.VITE_TURNSTILE_SITEKEY || '0x4AAAAAAFn18Pcbur-M0UOb'
+ * Obtains a fresh Turnstile verification token before each ticket request.
  */
 
-import { WorkerApiError } from '../api/errors';
+import { WorkerApiError } from '../api/worker';
 
 declare global {
   interface Window {
@@ -16,30 +14,26 @@ declare global {
         options: {
           sitekey: string;
           size?: 'normal' | 'compact' | 'invisible' | 'flexible';
-          appearance?: 'always' | 'execute' | 'interaction-only';
           callback?: (token: string) => void;
           'error-callback'?: (errorCode: string) => void;
           'expired-callback'?: () => void;
-          'before-interactive-callback'?: () => void;
-          'after-interactive-callback'?: () => void;
           action?: string;
           theme?: 'light' | 'dark' | 'auto';
-          [key: string]: unknown;
+          [key: string]: any;
         }
       ) => string;
       reset: (widgetId: string) => void;
       remove: (widgetId: string) => void;
-      execute: (container?: string | HTMLElement, options?: unknown) => void;
+      execute: (container?: string | HTMLElement, options?: any) => void;
     };
   }
 }
 
-const FALLBACK_TURNSTILE_SITEKEY =
+const TURNSTILE_SITEKEY =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_TURNSTILE_SITEKEY) ||
   '0x4AAAAAAFn18Pcbur-M0UOb';
 
 let scriptLoadingPromise: Promise<void> | null = null;
-let challengeQueue: Promise<unknown> = Promise.resolve();
 
 /**
  * Ensures the Cloudflare Turnstile script is loaded in the DOM
@@ -56,6 +50,7 @@ export function ensureTurnstileLoaded(): Promise<void> {
   }
 
   scriptLoadingPromise = new Promise<void>((resolve) => {
+    // Check if already in DOM
     const existing = document.querySelector('script[src*="turnstile"]');
     if (existing) {
       const checkInterval = setInterval(() => {
@@ -90,7 +85,7 @@ export function ensureTurnstileLoaded(): Promise<void> {
     };
 
     script.onerror = () => {
-      scriptLoadingPromise = null;
+      console.warn('Cloudflare Turnstile script load issue.');
       resolve();
     };
 
@@ -100,144 +95,68 @@ export function ensureTurnstileLoaded(): Promise<void> {
   return scriptLoadingPromise;
 }
 
-function getTurnstileContainer(): { overlay: HTMLElement; mount: HTMLElement } {
-  let overlay = document.getElementById('cf-turnstile-wrapper');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'cf-turnstile-wrapper';
-    overlay.style.position = 'fixed';
-    overlay.style.inset = '0';
-    overlay.style.zIndex = '999999';
-    overlay.style.display = 'flex';
-    overlay.style.alignItems = 'center';
-    overlay.style.justifyContent = 'center';
-    overlay.style.padding = '16px';
-    overlay.style.background = 'rgba(10, 11, 13, 0.42)';
-    overlay.style.backdropFilter = 'blur(4px)';
-    overlay.style.opacity = '0';
-    overlay.style.pointerEvents = 'none';
-    overlay.style.transition = 'opacity 180ms ease-out';
-
-    const card = document.createElement('div');
-    card.id = 'cf-turnstile-card';
-    card.style.background = 'var(--surface, #ffffff)';
-    card.style.color = 'var(--ink, #18181b)';
-    card.style.border = '1px solid var(--line, #e5e2da)';
-    card.style.borderRadius = '16px';
-    card.style.padding = '20px';
-    card.style.boxShadow = '0 20px 44px -12px rgba(0, 0, 0, 0.25)';
-    card.style.display = 'flex';
-    card.style.flexDirection = 'column';
-    card.style.alignItems = 'center';
-    card.style.gap = '10px';
-    card.style.maxWidth = '360px';
-
-    const label = document.createElement('p');
-    label.textContent = 'নিরাপত্তা যাচাই সম্পন্ন করুন';
-    label.style.margin = '0';
-    label.style.fontSize = '13px';
-    label.style.fontWeight = '600';
-
-    const mount = document.createElement('div');
-    mount.id = 'cf-turnstile-mount';
-
-    card.appendChild(label);
-    card.appendChild(mount);
-    overlay.appendChild(card);
-    document.body.appendChild(overlay);
+function getTurnstileContainer(): HTMLElement {
+  let el = document.getElementById('cf-turnstile-wrapper');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cf-turnstile-wrapper';
+    el.style.position = 'fixed';
+    el.style.bottom = '16px';
+    el.style.right = '16px';
+    el.style.zIndex = '999999';
+    document.body.appendChild(el);
   }
-
-  const mount = (overlay.querySelector('#cf-turnstile-mount') as HTMLElement) || overlay;
-  return { overlay, mount };
+  return el;
 }
 
-function setInteractiveVisibility(overlay: HTMLElement, visible: boolean) {
-  overlay.style.opacity = visible ? '1' : '0';
-  overlay.style.pointerEvents = visible ? 'auto' : 'none';
-}
-
-export interface TurnstileOptions {
-  sitekey?: string | null;
-  signal?: AbortSignal;
-}
-
-async function executeChallenge(
-  action: 'download' | 'read' | 'upload',
-  options: TurnstileOptions = {}
-): Promise<string> {
+/**
+ * Acquire a fresh Turnstile verification token in invisible mode.
+ * Resolves with a verified token or throws a friendly WorkerApiError.
+ */
+export async function getTurnstileToken(action: 'download' | 'read' = 'download'): Promise<string> {
   if (typeof window === 'undefined') return '';
-  if (options.signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
 
   await ensureTurnstileLoaded();
 
-  if (options.signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-
-  const turnstile = window.turnstile;
-  if (!turnstile) {
+  if (!window.turnstile) {
     throw new WorkerApiError(403, 'টার্নস্টাইল স্ক্রিপ্ট লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
   }
 
-  const resolvedSitekey = (options.sitekey || '').trim() || FALLBACK_TURNSTILE_SITEKEY;
-  const { overlay, mount } = getTurnstileContainer();
-  setInteractiveVisibility(overlay, false);
-
-  const isDark = document.documentElement.classList.contains('dark');
+  const container = getTurnstileContainer();
 
   return new Promise<string>((resolve, reject) => {
+    const turnstile = window.turnstile;
+    if (!turnstile) {
+      reject(new WorkerApiError(403, 'টার্নস্টাইল ভেরিফিকেশন সিস্টেম প্রস্তুত নয়।'));
+      return;
+    }
+
     let widgetId: string | null = null;
     let isSettled = false;
 
     const cleanup = () => {
-      options.signal?.removeEventListener('abort', onAbort);
-      setInteractiveVisibility(overlay, false);
       if (widgetId && window.turnstile) {
         try {
           window.turnstile.remove(widgetId);
-        } catch {
-          // ignore cleanup failures
-        }
+        } catch {}
       }
-      mount.innerHTML = '';
+      container.innerHTML = '';
     };
 
-    const onAbort = () => {
-      if (!isSettled) {
-        isSettled = true;
-        clearTimeout(timer);
-        cleanup();
-        reject(new DOMException('Aborted', 'AbortError'));
-      }
-    };
-
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-
+    // 15s timeout in case interactive challenge is shown to the user
     const timer = setTimeout(() => {
       if (!isSettled) {
         isSettled = true;
         cleanup();
         reject(new WorkerApiError(403, 'ভেরিফিকেশন সময় শেষ হয়ে গেছে, অনুগ্রহ করে আবার চেষ্টা করুন।'));
       }
-    }, 20000);
+    }, 15000);
 
     try {
-      widgetId = turnstile.render(mount, {
-        sitekey: resolvedSitekey,
+      widgetId = turnstile.render(container, {
+        sitekey: TURNSTILE_SITEKEY,
         size: 'invisible',
-        appearance: 'interaction-only',
-        theme: isDark ? 'dark' : 'light',
         action,
-        'before-interactive-callback': () => {
-          if (!isSettled) {
-            setInteractiveVisibility(overlay, true);
-          }
-        },
-        'after-interactive-callback': () => {
-          setInteractiveVisibility(overlay, false);
-        },
         callback: (token: string) => {
           if (!isSettled) {
             isSettled = true;
@@ -251,6 +170,7 @@ async function executeChallenge(
             isSettled = true;
             clearTimeout(timer);
             cleanup();
+            console.warn('Turnstile challenge returned code:', code);
             let message = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
             if (code === '110200') {
               message = 'টার্নস্টাইলে এই ডোমেইনটি অনুমোদিত নয় (Error 110200)। Cloudflare ড্যাশবোর্ডে ডোমেইনটি যোগ করুন।';
@@ -259,12 +179,10 @@ async function executeChallenge(
           }
         },
         'expired-callback': () => {
-          if (!isSettled && widgetId && window.turnstile) {
+          if (widgetId && window.turnstile) {
             try {
               window.turnstile.reset(widgetId);
-            } catch {
-              // ignore
-            }
+            } catch {}
           }
         },
       });
@@ -277,19 +195,4 @@ async function executeChallenge(
       }
     }
   });
-}
-
-/**
- * Acquire a Turnstile verification token serialized through a single-flight queue.
- */
-export function getTurnstileToken(
-  action: 'download' | 'read' | 'upload' = 'download',
-  options?: TurnstileOptions
-): Promise<string> {
-  const run = challengeQueue.then(
-    () => executeChallenge(action, options),
-    () => executeChallenge(action, options)
-  );
-  challengeQueue = run.catch(() => undefined);
-  return run;
 }

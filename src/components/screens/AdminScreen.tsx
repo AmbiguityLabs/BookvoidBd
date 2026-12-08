@@ -26,7 +26,8 @@ import {
   adminResolveReport,
 } from '../../api/supabase';
 import { invalidate } from '../../api/cache';
-import { adminApproveBook, adminRejectBook, acquirePdfTicket } from '../../api/worker';
+import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { Button } from '../ui/Button';
@@ -103,14 +104,10 @@ export const AdminScreen: React.FC = () => {
   const handleDownloadPendingFile = async (book: Book) => {
     if (!token) return;
     try {
-      const ticket = await acquirePdfTicket({
-        bookId: book.id,
-        scope: 'download',
-        authToken: token,
-        userId: user?.id,
-      });
+      const turnstileToken = await getTurnstileToken('download');
+      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       const link = document.createElement('a');
-      link.href = ticket.url;
+      link.href = downloadUrl;
       link.download = `${book.title}.pdf`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';

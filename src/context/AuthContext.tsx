@@ -22,8 +22,8 @@ interface AuthContextType {
   authModalMode: 'signin' | 'signup';
   openAuthModal: (mode?: 'signin' | 'signup') => void;
   closeAuthModal: () => void;
-  signIn: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
-  signUp: (email: string, pass: string, displayName: string, username: string) => Promise<{ success: boolean; error?: string }>;
+  signIn: (email: string, pass: string) => Promise<{ success: boolean; error?: string; code?: string }>;
+  signUp: (email: string, pass: string, displayName: string, username: string) => Promise<{ success: boolean; error?: string; code?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   updatePreferences: (prefs: Partial<UserPreferences>) => Promise<void>;
@@ -172,7 +172,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [loadProfile]);
 
   // Real Sign In with Supabase email & password
-  const signIn = useCallback(async (email: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+  const signIn = useCallback(async (email: string, pass: string): Promise<{ success: boolean; error?: string; code?: string }> => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
@@ -181,14 +181,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         let msg = error.message;
+        let code: string | undefined;
         if (msg.includes('Invalid login credentials')) {
           msg = 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';
+          code = 'invalid_credentials';
         } else if (msg.includes('Email not confirmed')) {
-          msg = 'আপনার ইমেইল ঠিকানা এখনো নিশ্চিত করা হয়নি।';
+          msg = 'আপনার ইমেইল ঠিকানা এখনো নিশ্চিত করা হয়নি। ইনবক্সে ভেরিফিকেশন লিঙ্ক দেখুন।';
+          code = 'email_not_confirmed';
         } else if (msg.includes('User not found')) {
           msg = 'এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।';
+          code = 'invalid_credentials';
         }
-        return { success: false, error: msg };
+        return { success: false, error: msg, code };
       }
 
       if (data.session) {
@@ -216,7 +220,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pass: string,
     displayName: string,
     username: string
-  ): Promise<{ success: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; error?: string; code?: string }> => {
     try {
       const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
       if (cleanUsername.length < 3 || cleanUsername.length > 30) {
@@ -236,14 +240,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         let msg = error.message;
+        let code: string | undefined;
         if (msg.includes('User already registered')) {
-          msg = 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট নিবন্ধিত রয়েছে। লগইন করুন।';
+          msg = 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট নিবন্ধিত রয়েছে। সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করুন।';
+          code = 'already_exists';
         } else if (msg.includes('Password should be at least')) {
           msg = 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।';
+          code = 'weak_password';
         } else if (msg.includes('invalid format')) {
           msg = 'অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।';
         }
-        return { success: false, error: msg };
+        return { success: false, error: msg, code };
+      }
+
+      // Supabase returns empty identities array when email confirmation is enabled and account already exists
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        return {
+          success: false,
+          code: 'already_exists',
+          error: 'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট রয়েছে। সঠিক পাসওয়ার্ড দিন অথবা পাসওয়ার্ড রিসেট করুন।',
+        };
       }
 
       if (data.session) {

@@ -153,7 +153,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             className="group w-full lg:w-[380px] min-h-[46px] px-5 rounded-full folio-blend border border-[var(--line)]/75 hover:border-[var(--brand)] flex items-center gap-3 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
           >
             <svg
-              className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 shrink-0"
+              className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)] transition-colors duration-200 shrink-0"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -426,7 +426,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 href="#/demand"
                 className="group w-full min-h-[40px] py-2 px-4 rounded-full text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center gap-1.5 touch-press"
               >
-                <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
                 </svg>
                 <span>{t.demand.newRequestBtn}</span>

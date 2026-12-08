@@ -28,6 +28,7 @@ import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import type { ImageEditorResult } from '../../utils/image';
 import { Crop, Camera, Upload } from 'lucide-react';
+import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -76,6 +77,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   // Feedback banner
   const [toastMessage, showToast] = useToast(3000);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadSignaturePhase, setDownloadSignaturePhase] = useState<'idle' | 'signing' | 'sealed'>('idle');
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   // Contributor Public Profile Modal
@@ -296,16 +298,25 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (isDownloading) return;
 
     if (!user || !token) {
-      showToast(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে লগইন করুন।' : 'Please sign in to download this volume.');
+      showToast(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে প্রবেশ করুন।' : 'Please sign in to download this volume.');
       openAuthModal('signin');
       return;
     }
 
     try {
       setIsDownloading(true);
+      setDownloadSignaturePhase('signing');
 
-      const turnstileToken = await getTurnstileToken();
-      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      const ticketPromise = (async () => {
+        const turnstileToken = await getTurnstileToken();
+        return requestPdfTicket(book.id, 'download', token, turnstileToken);
+      })();
+
+      const minSignatureDuration = new Promise((resolve) => setTimeout(resolve, 1850));
+      const [ticketUrl] = await Promise.all([ticketPromise, minSignatureDuration]);
+
+      setDownloadSignaturePhase('sealed');
+      await new Promise((resolve) => setTimeout(resolve, 420));
 
       const a = document.createElement('a');
       a.href = ticketUrl;
@@ -321,6 +332,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
       showToast(errMsg, 5000);
     } finally {
+      setDownloadSignaturePhase('idle');
       setIsDownloading(false);
     }
   };
@@ -590,17 +602,45 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               onClick={handleDownload}
               disabled={isDownloading}
               aria-busy={isDownloading}
+              className={isDownloading ? 'ink-btn-active' : ''}
               icon={
                 <svg
-                  className={`w-5 h-5 transition-transform duration-200 ${
-                    isDownloading ? 'animate-float-down' : 'group-hover:translate-y-0.5'
-                  }`}
+                  className="w-6 h-5 shrink-0"
                   fill="none"
-                  viewBox="0 0 24 24"
+                  viewBox="0 0 26 22"
                   stroke="currentColor"
                   aria-hidden="true"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  {/* Open Book Spread */}
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.5"
+                    d="M2.5 17.5L9 16l6.5 1.5V8L9 6.5 2.5 8v9.5zM9 6.5V16"
+                  />
+                  {/* Inkpot (Doat) beside the book */}
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.4"
+                    d="M19 11.5h3M18.5 13.2h4l.5 4.3h-5l.5-4.3z"
+                  />
+                  {/* Signature line written in ink across the open book */}
+                  <path
+                    className="ink-btn-stroke"
+                    strokeLinecap="round"
+                    strokeWidth="1.4"
+                    d="M10.4 13.5c1-.9 1.7-.9 2 0 .4.7 1.1-.6 1.8-.3"
+                  />
+                  {/* Fountain / Dip Pen Nib signing the page */}
+                  <g className="ink-btn-nib">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="1.45"
+                      d="M11.8 11.8l5.8-7.6 1.8 1.4-5.8 7.6-2.4.9.6-2.3z"
+                    />
+                  </g>
                 </svg>
               }
             >
@@ -636,8 +676,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               icon={
                 <svg
                   key={liked ? 'lk-on' : 'lk-off'}
-                  className={`w-4 h-4 transition-transform duration-200 ${
-                    liked ? 'text-red-500 fill-current animate-icon-pop' : 'text-[var(--muted)] group-hover:scale-110'
+                  className={`w-4 h-4 transition-colors duration-200 ${
+                    liked ? 'text-red-500 fill-current animate-icon-pop' : 'text-[var(--muted)] group-hover:text-red-500/80'
                   }`}
                   fill={liked ? 'currentColor' : 'none'}
                   viewBox="0 0 24 24"
@@ -656,7 +696,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               onClick={handleShare}
               icon={
                 <svg
-                  className="w-4 h-4 text-[var(--muted)] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6"
+                  className="w-4 h-4 text-[var(--muted)] transition-colors duration-200 group-hover:text-[var(--brand)]"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -878,6 +918,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             onApply={handleCoverApplied}
           />
         </Suspense>
+      )}
+
+      {/* Ex-Libris Inkwell & Dip-Pen Signature Stage on Download */}
+      {downloadSignaturePhase !== 'idle' && (
+        <BookDownloadSignature
+          book={book}
+          signerName={user?.display_name || user?.username || (lang === 'bn' ? 'পাঠক' : 'Reader')}
+          phase={downloadSignaturePhase}
+        />
       )}
     </div>
   );

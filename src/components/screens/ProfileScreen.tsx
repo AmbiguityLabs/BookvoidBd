@@ -599,8 +599,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 >
                   <svg
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      unreadCount > 0 ? 'animate-bell-swing' : 'group-hover:rotate-12'
+                    className={`w-4 h-4 transition-opacity duration-200 ${
+                      unreadCount > 0 ? 'animate-bell-swing' : ''
                     }`}
                     fill="none"
                     viewBox="0 0 24 24"

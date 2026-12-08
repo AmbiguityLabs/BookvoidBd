@@ -13,7 +13,7 @@
  *  - Non-destructive recovery banner on offline / 401 / 403 / 429 without losing page
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -184,6 +184,7 @@ interface LazyPdfPageProps {
   pageNum: number;
   shouldRender: boolean;
   displayWidth: number;
+  renderWidth: number;
   isZoomed: boolean;
   defaultAspectRatio: number;
   theme: ReaderTheme;
@@ -193,12 +194,17 @@ interface LazyPdfPageProps {
   onRegisterRef: (pageNum: number, el: HTMLDivElement | null) => void;
 }
 
+// Safe per-page backing-store ceiling so 240% zoom never hits iOS/Android GPU canvas limits (~16.7M px)
+const MAX_CANVAS_PIXELS = 8_000_000;
+const MAX_CANVAS_SIDE = 3072;
+
 const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
   ({
     pdfDoc,
     pageNum,
     shouldRender,
     displayWidth,
+    renderWidth,
     isZoomed,
     defaultAspectRatio,
     theme,
@@ -209,12 +215,15 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
   }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
+    const lastRenderedWidthRef = useRef<number>(0);
     const [aspectRatio, setAspectRatio] = useState<number>(defaultAspectRatio);
+    const [hasPainted, setHasPainted] = useState<boolean>(false);
     const [status, setStatus] = useState<'idle' | 'rendering' | 'done' | 'error'>('idle');
     const [retryCount, setRetryCount] = useState(0);
 
     const cssWidth = Math.max(1, Math.floor(displayWidth));
-    const estHeight = Math.max(200, Math.floor(cssWidth * aspectRatio));
+    const targetRenderW = Math.max(1, Math.floor(renderWidth));
+    const estHeight = Math.max(160, Math.floor(cssWidth * aspectRatio));
     const palette = THEME_STYLES[theme];
 
     useEffect(() => {
@@ -228,19 +237,34 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           } catch {}
           renderTaskRef.current = null;
         }
-        if (canvas && (canvas.width !== 0 || canvas.height !== 0 || canvas.style.height !== '')) {
+        if (canvas && (canvas.width !== 0 || canvas.height !== 0)) {
           canvas.width = 0;
           canvas.height = 0;
-          canvas.style.width = '';
-          canvas.style.height = '';
         }
+        lastRenderedWidthRef.current = 0;
+        setHasPainted(false);
         setStatus('idle');
         return;
       }
 
       if (!canvas) return;
+
+      // Skip redundant re-rasterization if resolution barely changed (<= 2px)
+      if (
+        hasPainted &&
+        retryCount === 0 &&
+        Math.abs(lastRenderedWidthRef.current - targetRenderW) <= 2
+      ) {
+        return;
+      }
+
       let cancelled = false;
-      setStatus('rendering');
+      let offscreen: HTMLCanvasElement | null = null;
+
+      // Keep the previously painted page visible while re-rendering a zoomed resolution
+      if (!hasPainted) {
+        setStatus('rendering');
+      }
 
       (async () => {
         try {
@@ -252,14 +276,29 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
             baseViewport.width > 0 && baseViewport.height > 0
               ? baseViewport.height / baseViewport.width
               : defaultAspectRatio;
-          setAspectRatio(ratio);
+          setAspectRatio((prev) => (Math.abs(prev - ratio) > 0.002 ? ratio : prev));
 
-          const cssScale = cssWidth / baseViewport.width;
+          const cssScale = targetRenderW / baseViewport.width;
           const viewport = page.getViewport({ scale: cssScale });
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-          const ctx = canvas.getContext('2d', { alpha: false });
-          if (!ctx || cancelled) return;
+          // Dynamically cap DPR so zoomed canvases stay crisp without exceeding mobile GPU memory
+          const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+          const baseArea = Math.max(1, viewport.width * viewport.height);
+          const dprByArea = Math.sqrt(MAX_CANVAS_PIXELS / baseArea);
+          const dprBySide = MAX_CANVAS_SIDE / Math.max(1, viewport.width, viewport.height);
+          const dpr = Math.max(0.5, Math.min(rawDpr, dprByArea, dprBySide));
+
+          const pixelW = Math.max(1, Math.floor(viewport.width * dpr));
+          const pixelH = Math.max(1, Math.floor(viewport.height * dpr));
+
+          // Render onto an isolated offscreen canvas so rapid zoom never triggers PDF.js's
+          // "Cannot use the same canvas during multiple render() operations" race condition
+          // and never blanks the visible page mid-zoom.
+          offscreen = document.createElement('canvas');
+          offscreen.width = pixelW;
+          offscreen.height = pixelH;
+          const offCtx = offscreen.getContext('2d', { alpha: false });
+          if (!offCtx || cancelled) return;
 
           if (renderTaskRef.current) {
             try {
@@ -267,28 +306,42 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
             } catch {}
           }
 
-          const renderedCssW = Math.floor(viewport.width);
-          const renderedCssH = Math.floor(viewport.height);
-          canvas.width = Math.floor(viewport.width * dpr);
-          canvas.height = Math.floor(viewport.height * dpr);
-          canvas.style.width = `${renderedCssW}px`;
-          canvas.style.height = `${renderedCssH}px`;
-
           const task = page.render({
-            canvasContext: ctx,
+            canvasContext: offCtx,
             viewport,
             transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-            canvas,
+            canvas: offscreen,
           });
           renderTaskRef.current = task;
 
           await task.promise;
-          if (!cancelled) {
-            setStatus('done');
-          }
+          if (cancelled) return;
+
+          const visible = canvasRef.current;
+          if (!visible) return;
+          const visCtx = visible.getContext('2d', { alpha: false });
+          if (!visCtx) return;
+
+          // Atomic 1-frame swap onto the live canvas
+          visible.width = pixelW;
+          visible.height = pixelH;
+          visCtx.drawImage(offscreen, 0, 0);
+
+          lastRenderedWidthRef.current = targetRenderW;
+          setHasPainted(true);
+          setStatus('done');
         } catch (err: any) {
           if (cancelled || err?.name === 'RenderingCancelledException') return;
-          setStatus('error');
+          // If we already have a good painted frame, keep showing it instead of breaking the page
+          if (!hasPainted) {
+            setStatus('error');
+          }
+        } finally {
+          if (offscreen) {
+            offscreen.width = 0;
+            offscreen.height = 0;
+            offscreen = null;
+          }
         }
       })();
 
@@ -301,7 +354,8 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           renderTaskRef.current = null;
         }
       };
-    }, [pdfDoc, pageNum, shouldRender, cssWidth, defaultAspectRatio, retryCount]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pdfDoc, pageNum, shouldRender, targetRenderW, defaultAspectRatio, retryCount]);
 
     const filterParts: string[] = [];
     if (palette.isDark && invertInDark) {
@@ -317,17 +371,14 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
       filterParts.push(`brightness(${brightness.toFixed(2)})`);
     }
 
-    const canvasStyle: React.CSSProperties = {
-      width: isZoomed ? `${cssWidth}px` : '100%',
-      height: isZoomed ? `${estHeight}px` : 'auto',
-      ...(filterParts.length > 0 ? { filter: filterParts.join(' ') } : {}),
-    };
+    const canvasStyle: React.CSSProperties | undefined =
+      filterParts.length > 0 ? { filter: filterParts.join(' ') } : undefined;
 
     return (
       <div
         ref={(el) => onRegisterRef(pageNum, el)}
         data-page-number={pageNum}
-        className={`relative block mx-auto box-content overflow-hidden rounded-[3px] border transition-shadow ${
+        className={`relative block mx-auto box-content overflow-hidden rounded-[3px] border ${
           isZoomed ? 'max-w-none' : 'max-w-full'
         } ${palette.pageBg} ${
           palette.isDark
@@ -336,20 +387,19 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
         }`}
         style={{
           width: `${cssWidth}px`,
-          height: isZoomed ? `${estHeight}px` : undefined,
-          aspectRatio: !isZoomed ? `${cssWidth} / ${estHeight}` : undefined,
+          height: `${estHeight}px`,
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
         <canvas
           ref={canvasRef}
-          className={`block mx-auto select-none transition-opacity duration-200 ${
-            isZoomed ? 'max-w-none' : 'max-w-full h-auto'
-          } ${status === 'done' ? 'opacity-100' : 'opacity-0'}`}
+          className={`block w-full h-full select-none transition-opacity duration-150 ${
+            hasPainted ? 'opacity-100' : 'opacity-0'
+          }`}
           style={canvasStyle}
         />
 
-        {status !== 'done' && (
+        {!hasPainted && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-xs">
             {status === 'error' ? (
               <button
@@ -524,36 +574,57 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     };
   }, [user?.id, book.id]);
 
-  // Responsive container inner content dimensions via ResizeObserver
+  // Responsive container inner content dimensions via debounced ResizeObserver
+  // (ignores mobile address-bar height jitters in Fit Width mode and 1-2px scrollbar noise)
+  const fitModeRef = useRef<FitMode>(fitMode);
+  fitModeRef.current = fitMode;
+
   useEffect(() => {
     const el = scrollContainerRef.current;
-    const update = () => {
+    let resizeTimer: number | null = null;
+
+    const applyMeasure = () => {
       const node = scrollContainerRef.current;
       if (node) {
         const cs = window.getComputedStyle(node);
         const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
         const innerW = Math.max(0, Math.floor(node.clientWidth - padX));
         const innerH = Math.max(0, Math.floor(node.clientHeight));
-        setViewportSize((prev) =>
-          prev.w === innerW && prev.h === innerH ? prev : { w: innerW, h: innerH }
-        );
+        setViewportSize((prev) => {
+          const wChanged = Math.abs(prev.w - innerW) > 2;
+          const hChanged = fitModeRef.current === 'page' && Math.abs(prev.h - innerH) > 4;
+          if (!wChanged && !hChanged) return prev;
+          return {
+            w: wChanged ? innerW : prev.w,
+            h: hChanged ? innerH : prev.h,
+          };
+        });
       } else {
         const w = Math.floor(window.innerWidth);
         const h = Math.floor(window.innerHeight);
-        setViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+        setViewportSize((prev) =>
+          Math.abs(prev.w - w) > 2 || Math.abs(prev.h - h) > 4 ? { w, h } : prev
+        );
       }
     };
-    update();
+
+    const scheduleMeasure = () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(applyMeasure, 100);
+    };
+
+    applyMeasure();
 
     let ro: ResizeObserver | null = null;
     if (el && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(update);
+      ro = new ResizeObserver(scheduleMeasure);
       ro.observe(el);
     }
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', scheduleMeasure);
     return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       if (ro) ro.disconnect();
-      window.removeEventListener('resize', update);
+      window.removeEventListener('resize', scheduleMeasure);
     };
   }, []);
 
@@ -1081,25 +1152,53 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const displayWidth = Math.floor(basePageWidth * zoom);
   const isZoomed = zoom > 1.001;
 
-  // Anchor scroll position to the active page when zooming or resizing in scroll mode
+  // Refresh container height when entering Fit Page mode (skipped during Fit Width scrolling to prevent jitter)
   useEffect(() => {
+    if (fitMode !== 'page') return;
+    const node = scrollContainerRef.current;
+    if (!node) return;
+    const innerH = Math.max(0, Math.floor(node.clientHeight));
+    setViewportSize((prev) => (Math.abs(prev.h - innerH) > 4 ? { ...prev, h: innerH } : prev));
+  }, [fitMode]);
+
+  // Debounce PDF.js canvas rasterization width so dragging the zoom slider scales smoothly
+  // at 60fps via CSS first, then swaps in a crisp high-DPI bitmap once zoom settles.
+  const [renderWidth, setRenderWidth] = useState<number>(displayWidth);
+  useEffect(() => {
+    if (displayWidth === renderWidth) return;
+    const id = window.setTimeout(() => {
+      setRenderWidth(displayWidth);
+    }, 160);
+    return () => window.clearTimeout(id);
+  }, [displayWidth, renderWidth]);
+
+  // Synchronously anchor scroll position around viewport center BEFORE paint when zooming/resizing
+  useLayoutEffect(() => {
     const prevW = prevDisplayWidthRef.current;
     prevDisplayWidthRef.current = displayWidth;
-    if (loadingStage !== 'ready' || viewMode !== 'scroll' || prevW <= 0 || prevW === displayWidth) {
+    if (loadingStage !== 'ready' || prevW <= 0 || prevW === displayWidth) {
       return;
     }
     const container = scrollContainerRef.current;
     if (!container) return;
     const scaleRatio = displayWidth / prevW;
-    const nextScrollTop = Math.max(0, Math.round(container.scrollTop * scaleRatio));
     suppressObserverRef.current = true;
-    window.requestAnimationFrame(() => {
-      container.scrollTop = nextScrollTop;
-      if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
-      suppressTimerRef.current = window.setTimeout(() => {
-        suppressObserverRef.current = false;
-      }, 180);
-    });
+
+    if (viewMode === 'scroll') {
+      const centerY = container.scrollTop + container.clientHeight * 0.5;
+      container.scrollTop = Math.max(0, Math.round(centerY * scaleRatio - container.clientHeight * 0.5));
+    }
+    if (displayWidth > container.clientWidth) {
+      const centerX = container.scrollLeft + container.clientWidth * 0.5;
+      container.scrollLeft = Math.max(0, Math.round(centerX * scaleRatio - container.clientWidth * 0.5));
+    } else {
+      container.scrollLeft = 0;
+    }
+
+    if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressObserverRef.current = false;
+    }, 220);
   }, [displayWidth, loadingStage, viewMode]);
 
   const commitScrub = useCallback(() => {
@@ -1828,6 +1927,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   pageNum={pageNum}
                   shouldRender={shouldRender}
                   displayWidth={displayWidth}
+                  renderWidth={renderWidth}
                   isZoomed={isZoomed}
                   defaultAspectRatio={defaultAspectRatio}
                   theme={readerTheme}
@@ -1849,6 +1949,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               pageNum={currentPage}
               shouldRender
               displayWidth={displayWidth}
+              renderWidth={renderWidth}
               isZoomed={isZoomed}
               defaultAspectRatio={defaultAspectRatio}
               theme={readerTheme}

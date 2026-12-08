@@ -26,10 +26,10 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
       disabled={disabled}
       aria-pressed={iVoted}
       title={title || (iVoted ? 'ভোট তুলে নিন' : 'ভোট দিন')}
-      className={`group w-[52px] h-[64px] rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 select-none touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+      className={`group w-[54px] h-[64px] folio-slice-sm flex flex-col items-center justify-center gap-1 transition-all duration-150 select-none touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
         iVoted
-          ? 'bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)] font-bold shadow-2xs'
-          : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--vote)] hover:text-[var(--ink)]'
+          ? 'bg-[var(--vote-bg)] text-[var(--vote)] font-bold'
+          : 'bg-[var(--surface-subtle)]/80 text-[var(--muted)] hover:bg-[var(--vote-bg)]/70 hover:text-[var(--ink)]'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
       <svg

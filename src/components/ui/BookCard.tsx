@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
+import { prefetchBookDetail } from '../../api/supabase';
 
 /**
  * Curated literary edition palettes for books without an uploaded cover image.
@@ -118,6 +119,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
 
   const warmDetail = () => {
     import('../screens/BookDetailScreen');
+    prefetchBookDetail(book);
   };
 
   return (
@@ -133,10 +135,10 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
           onClick(book);
         }
       }}
-      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg select-none touch-press"
+      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl select-none touch-press"
     >
-      {/* 2:3 Physical Book Frame */}
-      <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
+      {/* 2:3 Physical Book Frame (rounded fore-edge, crisp spine) */}
+      <div className="relative aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80">
         <BookCoverVisual book={book} size="md" priority={priority} />
 
         {/* Subtle paper page-edge reveal on hover */}
@@ -146,7 +148,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
         />
 
         {book.status === 'pending' && (
-          <div className="absolute top-2 left-3 bg-amber-700/90 text-white text-[10px] font-semibold px-2 py-0.5 rounded z-20">
+          <div className="absolute top-2 left-3 bg-amber-700/90 text-white text-[10px] font-semibold px-2.5 py-0.5 rounded-full z-20">
             {lang === 'bn' ? 'পর্যালোচনাধীন' : 'Pending Review'}
           </div>
         )}

@@ -395,7 +395,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       {toastMessage && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-xl shadow-elevated text-xs sm:text-sm font-medium animate-fade-in"
+          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated text-xs sm:text-sm font-medium animate-fade-in"
         >
           {toastMessage}
         </div>
@@ -406,7 +406,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="group inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg touch-press cursor-pointer"
+          className="group inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full touch-press cursor-pointer"
         >
           <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -438,7 +438,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             onChange={handleCoverFileChange}
           />
 
-          <div className="aspect-[2/3] w-full rounded-lg overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)] relative group">
+          <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80 relative group">
             <BookCoverVisual
               book={{ ...book, cover_url: currentCoverUrl }}
               size="lg"
@@ -450,7 +450,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => coverFileInputRef.current?.click()}
-                  className="w-full max-w-[190px] py-2 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
+                  className="w-full max-w-[190px] py-2 px-3.5 bg-[var(--brand)] text-[var(--brand-ink)] rounded-full text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'নতুন কভার আপলোড' : 'Upload New Cover'}</span>
@@ -462,7 +462,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       setCoverFileForEditor(null);
                       setIsCoverEditorOpen(true);
                     }}
-                    className="w-full max-w-[190px] py-2 px-3 bg-white/20 hover:bg-white/30 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
+                    className="w-full max-w-[190px] py-2 px-3.5 bg-white/20 hover:bg-white/30 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
                   >
                     <Crop className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'ক্রপ ও এডিট' : 'Crop & Adjust'}</span>
@@ -478,7 +478,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 type="button"
                 disabled={isUpdatingCover}
                 onClick={() => coverFileInputRef.current?.click()}
-                className="flex-1 min-h-[38px] py-1.5 px-3 bg-[var(--surface)] hover:bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 min-h-[38px] py-1.5 px-3.5 bg-[var(--surface)]/90 hover:bg-[var(--surface-subtle)] border border-[var(--line)]/80 text-[var(--ink)] text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Camera className="w-3.5 h-3.5 text-[var(--brand)]" />
                 <span>
@@ -496,7 +496,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     setCoverFileForEditor(null);
                     setIsCoverEditorOpen(true);
                   }}
-                  className="min-h-[38px] py-1.5 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] py-1.5 px-3.5 bg-[var(--surface)]/90 border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                   title={lang === 'bn' ? 'ক্রপ ও রিসাইজ করুন' : 'Crop & Resize'}
                 >
                   <Crop className="w-3.5 h-3.5" />
@@ -696,7 +696,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </div>
 
         {/* Review Submission Form */}
-        <form onSubmit={handleReviewSubmit} className="p-5 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-4">
+        <form onSubmit={handleReviewSubmit} className="p-5 sm:p-6 folio-leaf folio-blend border border-[var(--line)]/70 flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold text-[var(--ink)]">{t.book.yourRating}:</span>
             <Rating value={reviewRating} onChange={setReviewRating} size="md" />
@@ -731,7 +731,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           </p>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)]">
+            <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
               {reviews.map((rev) => (
                 <div
                   key={rev.id}

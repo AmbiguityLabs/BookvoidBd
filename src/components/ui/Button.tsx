@@ -23,25 +23,25 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   ...props
 }) => {
-  const baseClasses = `group relative inline-flex items-center justify-center font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-xl cursor-pointer ${fullWidth ? 'w-full' : ''}`;
+  const baseClasses = `group relative inline-flex items-center justify-center font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-full cursor-pointer ${fullWidth ? 'w-full' : ''}`;
 
   // Size styling ensuring minimum 44px mobile touch target
   const sizeClasses = {
-    sm: 'min-h-[44px] px-3.5 py-2 text-xs sm:text-sm gap-1.5',
-    md: 'min-h-[44px] px-4 py-2.5 text-sm sm:text-base gap-2',
-    lg: 'min-h-[48px] px-6 py-3 text-base sm:text-lg gap-2.5',
+    sm: 'min-h-[44px] px-4 py-2 text-xs sm:text-sm gap-1.5',
+    md: 'min-h-[44px] px-5 py-2.5 text-sm sm:text-base gap-2',
+    lg: 'min-h-[48px] px-7 py-3 text-base sm:text-lg gap-2.5',
   }[size];
 
   // Variants using master tokens with balanced light/dark contrast
   const variantClasses = {
     primary:
-      'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold hover:opacity-95 active:opacity-90 shadow-2xs border border-[var(--brand)]/30',
+      'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold hover:opacity-95 active:opacity-90 shadow-2xs',
     secondary:
-      'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--bg)] active:opacity-90 border border-[var(--line)] shadow-2xs',
+      'bg-[var(--surface-subtle)]/80 text-[var(--ink)] hover:bg-[var(--surface)] active:opacity-90 border border-[var(--line)]/80 shadow-2xs',
     ghost:
-      'bg-transparent text-[var(--ink)] hover:bg-[var(--surface)] active:bg-[var(--bg)]',
+      'bg-transparent text-[var(--ink)] hover:bg-[var(--surface-subtle)]/70 active:bg-[var(--surface-subtle)]',
     danger:
-      'bg-[var(--danger)] text-white hover:opacity-95 active:opacity-90 shadow-2xs border border-[var(--danger)]/30',
+      'bg-[var(--danger)] text-white hover:opacity-95 active:opacity-90 shadow-2xs',
   }[variant];
 
   return (

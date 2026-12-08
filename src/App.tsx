@@ -225,7 +225,7 @@ function MainApp() {
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-[var(--brand-50)] border-b border-[var(--line)] px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
+        <div className="bg-gradient-to-r from-[var(--brand-50)]/70 via-[var(--brand-50)] to-[var(--brand-50)]/70 border-b border-[var(--line)]/60 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -296,7 +296,7 @@ function MainApp() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[var(--line)] bg-[var(--surface)] pb-20 md:pb-8 pt-8 px-4 sm:px-6 text-xs text-[var(--muted)]">
+      <footer className="border-t border-[var(--line)]/65 bg-[var(--surface)]/70 pb-20 md:pb-8 pt-8 px-4 sm:px-6 text-xs text-[var(--muted)]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <span className="font-display font-bold text-sm text-[var(--ink)]">

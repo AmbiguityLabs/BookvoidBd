@@ -35,9 +35,9 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="group flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg shrink-0 whitespace-nowrap select-none cursor-pointer"
+          className="group flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full shrink-0 whitespace-nowrap select-none cursor-pointer"
         >
-          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[var(--brand)] flex items-center justify-center text-[var(--brand-ink)] shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
+          <span className="w-8 h-8 rounded-full bg-[var(--brand)] flex items-center justify-center text-[var(--brand-ink)] shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
             <svg
               className="w-4 h-4 transition-transform duration-200 group-hover:scale-110"
               fill="none"
@@ -93,7 +93,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={toggleLang}
-            className="hidden sm:inline-flex items-center justify-center min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-press"
+            className="hidden sm:inline-flex items-center justify-center min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold border border-[var(--line)]/80 bg-[var(--surface-subtle)]/60 text-[var(--ink)] hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-press"
             title={lang === 'en' ? 'Switch to বাংলা (Bengali)' : 'Switch to English'}
             aria-label="Language selector"
           >
@@ -120,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('upload')}
-            className="group inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="group inline-flex items-center gap-1.5 min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
@@ -155,7 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => openAuthModal('signin')}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)] flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface-subtle)]/70 hover:bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)]/80 flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>{lang === 'bn' ? 'লগইন' : 'Sign In'}</span>
             </button>

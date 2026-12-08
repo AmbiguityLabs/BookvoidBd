@@ -241,6 +241,67 @@
   scrollbar-width: none;
 }
 
+/* ============================================================================
+   Sliced Folio & Organic Paper-Blend Geometry (Dissolves harsh boxes)
+   ============================================================================ */
+.folio-slice {
+  clip-path: polygon(
+    18px 0,
+    100% 0,
+    100% calc(100% - 18px),
+    calc(100% - 18px) 100%,
+    0 100%,
+    0 18px
+  );
+}
+
+.folio-slice-lg {
+  clip-path: polygon(
+    26px 0,
+    100% 0,
+    100% calc(100% - 26px),
+    calc(100% - 26px) 100%,
+    0 100%,
+    0 26px
+  );
+}
+
+.folio-slice-sm {
+  clip-path: polygon(
+    10px 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%,
+    0 10px
+  );
+}
+
+.folio-leaf {
+  border-radius: 24px 8px 24px 8px;
+}
+
+.folio-leaf-sm {
+  border-radius: 16px 5px 16px 5px;
+}
+
+.folio-blend {
+  background: linear-gradient(
+    165deg,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--surface) 48%, var(--bg)) 100%
+  );
+}
+
+.folio-halo {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--surface) 88%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 55%, transparent) 52%,
+    transparent 74%
+  );
+}
+
 /* Realistic Physical Book Spine & Subtle Paper Edge Styling */
 .book-cover-depth {
   box-shadow: var(--shadow-book);

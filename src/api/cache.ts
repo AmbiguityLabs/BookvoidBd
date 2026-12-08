@@ -207,6 +207,66 @@ export function cachedSWR<T>(
   });
 }
 
+/**
+ * Directly seed or update an entry in L1 (and optionally L2) after mutations or list hydration
+ */
+export function primeCache<T>(key: string, value: T, persistL2 = false): void {
+  const entry: CacheEntry<T> = { t: Date.now(), v: value };
+  l1Set(key, entry);
+  if (persistL2) l2Set(key, entry);
+}
+
+/**
+ * Deduplicated non-blocking prefetch: skips work if entry is already fresh in L1/L2 or in-flight
+ */
+export function prefetch<T>(
+  key: string,
+  ttlMs: number,
+  fn: () => Promise<T>,
+  options: Pick<CacheOptions, 'persistL2'> = {}
+): void {
+  const { persistL2 = false } = options;
+  const now = Date.now();
+
+  const hit = l1Get<T>(key);
+  if (hit && now - hit.t < ttlMs) return;
+
+  if (persistL2) {
+    const l2Hit = l2Get<T>(key);
+    if (l2Hit && now - l2Hit.t < ttlMs) {
+      l1Set(key, l2Hit);
+      return;
+    }
+  }
+
+  if (inflight.has(key)) return;
+  fetchAndStore(key, fn, persistL2).catch(() => {});
+}
+
+/**
+ * Remove stale L2 localStorage entries older than maxAgeMs so browser storage stays lean
+ */
+export function pruneExpiredL2(maxAgeMs = 45 * 60_000): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const cutoff = Date.now() - maxAgeMs;
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const k = window.localStorage.key(i);
+      if (!k || !k.startsWith(L2_PREFIX)) continue;
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(k) || '{}') as Partial<CacheEntry>;
+        if (typeof parsed.t !== 'number' || parsed.t < cutoff) {
+          window.localStorage.removeItem(k);
+        }
+      } catch {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+}
+
 export function userCacheKey(userId: string, scope: string): string {
   return `u:${userId}:${scope}`;
 }
@@ -274,9 +334,16 @@ export const emitBooksChanged = () => {
   }
 };
 
-// Invalidate catalog caches when books are added, approved, or modified
+// Invalidate catalog caches when books are added, approved, or modified, and prune stale L2 entries on idle
 if (typeof window !== 'undefined') {
   window.addEventListener('ebookbd:books_changed', () => {
     invalidateCatalogCaches(true);
   });
+
+  const runPrune = () => pruneExpiredL2();
+  if ('requestIdleCallback' in window) {
+    (window as any).requestIdleCallback(runPrune, { timeout: 5000 });
+  } else {
+    setTimeout(runPrune, 3500);
+  }
 }

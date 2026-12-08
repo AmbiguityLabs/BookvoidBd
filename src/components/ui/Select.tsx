@@ -33,10 +33,10 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             required={required}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : hint ? hintId : undefined}
-            className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)] focus:border-transparent text-base appearance-none pr-10 transition-colors ${
+            className={`w-full min-h-[44px] px-4 py-2.5 rounded-2xl border bg-[var(--surface-subtle)]/55 focus:bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)] focus:border-transparent text-base appearance-none pr-10 transition-colors ${
               error
                 ? 'border-[var(--danger)] focus:ring-[var(--danger)]'
-                : 'border-[var(--line)]'
+                : 'border-[var(--line)]/85'
             } ${className}`}
             {...props}
           >

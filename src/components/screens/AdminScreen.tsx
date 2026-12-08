@@ -370,7 +370,7 @@ export const AdminScreen: React.FC = () => {
   if (!user) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+        <div className="w-16 h-16 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
           <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m0 0v2m0-2h2m-2 0H8m13 0a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
@@ -388,7 +388,7 @@ export const AdminScreen: React.FC = () => {
   if (!isAdminOrMod) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
-        <div className="w-16 h-16 rounded-2xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center">
+        <div className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center">
           <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
           </svg>
@@ -407,12 +407,12 @@ export const AdminScreen: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Toast Notification */}
       {successMsg && (
-        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--brand)] text-[var(--brand-ink)] px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
+        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--brand)] text-[var(--brand-ink)] px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-fade-in">
           {successMsg}
         </div>
       )}
       {errorMsg && (
-        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium animate-in fade-in">
+        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-red-600 text-white px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-fade-in">
           {errorMsg}
         </div>
       )}
@@ -424,10 +424,10 @@ export const AdminScreen: React.FC = () => {
         </h1>
 
         {/* Tab switcher */}
-        <div className="flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl overflow-x-auto max-w-full select-none">
+        <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full overflow-x-auto max-w-full select-none no-scrollbar">
           <button
             onClick={() => setActiveTab('approvals')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'approvals'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -440,7 +440,7 @@ export const AdminScreen: React.FC = () => {
           </button>
           <a
             href="#/upload"
-            className="group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1.5"
+            className="group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1.5"
           >
             <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
@@ -449,7 +449,7 @@ export const AdminScreen: React.FC = () => {
           </a>
           <button
             onClick={() => setActiveTab('requests')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'requests'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -462,7 +462,7 @@ export const AdminScreen: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('categories')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'categories'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -475,7 +475,7 @@ export const AdminScreen: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('users')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'users'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -488,7 +488,7 @@ export const AdminScreen: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('settings')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'settings'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -502,7 +502,7 @@ export const AdminScreen: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('reports')}
-            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'reports'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -521,11 +521,13 @@ export const AdminScreen: React.FC = () => {
         <div className="relative py-4 animate-fade-in">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-35" aria-hidden="true">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shimmer-paper" />
+              <div key={i} className="h-28 folio-slice-sm folio-blend shimmer-paper" />
             ))}
           </div>
           <div className="absolute inset-0 flex items-center justify-center">
-            <BookOpeningLoader size="md" />
+            <div className="p-8 rounded-full folio-halo">
+              <BookOpeningLoader size="md" />
+            </div>
           </div>
         </div>
       ) : (
@@ -538,14 +540,14 @@ export const AdminScreen: React.FC = () => {
                   title={t.admin?.noPending || 'Queue is clear'}
                 />
               ) : (
-                <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
                   {pendingBooks.map((book) => (
                     <div
                       key={book.id}
                       className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex items-start gap-4 min-w-0">
-                        <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                        <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
                           <BookCoverVisual book={book} size="sm" />
                         </div>
                         <div className="flex flex-col min-w-0">
@@ -626,7 +628,7 @@ export const AdminScreen: React.FC = () => {
                   {bookRequests.map((req) => (
                     <div
                       key={req.id}
-                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="p-4 folio-slice-sm folio-blend flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex flex-col min-w-0 flex-1">
                         <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
@@ -692,7 +694,7 @@ export const AdminScreen: React.FC = () => {
               {/* Create Category Form */}
               <form
                 onSubmit={handleCreateCategory}
-                className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col gap-4"
+                className="p-5 sm:p-6 folio-leaf folio-blend border border-[var(--line)]/70 shadow-xs flex flex-col gap-4"
               >
                 <h3 className="text-base font-bold text-[var(--ink)] font-serif">
                   {lang === 'bn' ? 'নতুন ক্যাটাগরি তৈরি করুন' : 'Create New Shelf / Category'}
@@ -744,13 +746,13 @@ export const AdminScreen: React.FC = () => {
               </form>
 
               {/* Categories Table */}
-              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
-                <div className="px-5 py-3.5 border-b border-[var(--line)] font-bold text-sm font-serif">
+              <div className="folio-leaf folio-blend border border-[var(--line)]/70 overflow-hidden shadow-xs">
+                <div className="px-5 py-3.5 border-b border-[var(--line)]/70 font-bold text-sm font-serif">
                   {lang === 'bn' ? `বিদ্যমান ক্যাটাগরি তালিকা (${categories.length})` : `Category Taxonomy (${categories.length})`}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-[var(--bg)] text-[var(--muted)]">
+                    <thead className="bg-[var(--bg)]/70 text-[var(--muted)]">
                       <tr>
                         <th className="p-3.5">{lang === 'bn' ? 'নাম' : 'Name'}</th>
                         <th className="p-3.5">{lang === 'bn' ? 'স্লাগ' : 'Slug'}</th>
@@ -759,9 +761,9 @@ export const AdminScreen: React.FC = () => {
                         <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--line)]">
+                    <tbody className="divide-y divide-[var(--line)]/65">
                       {categories.map((cat) => (
-                        <tr key={cat.id || cat.slug} className="hover:bg-[var(--bg)] transition-colors">
+                        <tr key={cat.id || cat.slug} className="hover:bg-[var(--bg)]/50 transition-colors">
                           <td className="p-3.5 font-semibold text-[var(--ink)]">
                             {cat.parent_id ? `↳ ${cat.name}` : cat.name}
                           </td>
@@ -769,7 +771,7 @@ export const AdminScreen: React.FC = () => {
                           <td className="p-3.5 text-[var(--muted)]">{cat.kind || 'general'}</td>
                           <td className="p-3.5">
                             <span
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                                 cat.is_active
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                                   : 'bg-[var(--bg)] text-[var(--muted)]'
@@ -801,8 +803,8 @@ export const AdminScreen: React.FC = () => {
           {/* TAB 4: Users Management */}
           {activeTab === 'users' && (
             <div className="flex flex-col gap-4">
-              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden shadow-xs">
-                <div className="px-5 py-3.5 border-b border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="folio-leaf folio-blend border border-[var(--line)]/70 overflow-hidden shadow-xs">
+                <div className="px-5 py-3.5 border-b border-[var(--line)]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <span className="font-bold text-sm font-serif">
                     {lang === 'bn' ? 'নিবন্ধিত পাঠক' : 'Readers'}
                   </span>
@@ -813,13 +815,13 @@ export const AdminScreen: React.FC = () => {
                       onChange={(e) => setUserSearchQuery(e.target.value)}
                       placeholder={lang === 'bn' ? 'পাঠক খুঁজুন...' : 'Search readers...'}
                       aria-label="Search readers"
-                      className="w-full px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)]"
+                      className="w-full px-4 py-1.5 rounded-full bg-[var(--bg)]/80 border border-[var(--line)]/75 text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)]"
                     />
                   </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-[var(--bg)] text-[var(--muted)]">
+                    <thead className="bg-[var(--bg)]/70 text-[var(--muted)]">
                       <tr>
                         <th className="p-3.5">{lang === 'bn' ? 'ব্যবহারকারী' : 'Reader'}</th>
                         <th className="p-3.5">{lang === 'bn' ? 'রোল' : 'Role'}</th>
@@ -827,9 +829,9 @@ export const AdminScreen: React.FC = () => {
                         <th className="p-3.5 text-right">{lang === 'bn' ? 'পদক্ষেপ' : 'Action'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--line)]">
+                    <tbody className="divide-y divide-[var(--line)]/65">
                       {usersList.map((u) => (
-                        <tr key={u.id} className="hover:bg-[var(--bg)] transition-colors">
+                        <tr key={u.id} className="hover:bg-[var(--bg)]/50 transition-colors">
                           <td className="p-3.5">
                             <span className="font-semibold block text-[var(--ink)]">
                               {u.display_name}
@@ -849,11 +851,11 @@ export const AdminScreen: React.FC = () => {
                           </td>
                           <td className="p-3.5">
                             {u.banned ? (
-                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
                                 {lang === 'bn' ? 'ব্যানড' : 'Banned'}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
                                 {lang === 'bn' ? 'স্বাভাবিক' : 'Active'}
                               </span>
                             )}
@@ -896,37 +898,37 @@ export const AdminScreen: React.FC = () => {
             <div className="flex flex-col gap-6">
               {stats && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{t.admin?.totalBooks || 'Total Books'}</span>
                     <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
                       {formatNumber(stats.total_books)}
                     </span>
                   </div>
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{t.admin?.approvedBooks || 'Approved'}</span>
                     <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                       {formatNumber(stats.approved_books)}
                     </span>
                   </div>
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{t.admin?.pendingBooks || 'Queued'}</span>
                     <span className="text-xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
                       {formatNumber(stats.pending_books)}
                     </span>
                   </div>
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{t.admin?.totalUsers || 'Registered Readers'}</span>
                     <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
                       {formatNumber(stats.total_users)}
                     </span>
                   </div>
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{lang === 'bn' ? 'মোট ভিউ' : 'Total Views'}</span>
                     <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
                       {formatNumber(stats.total_views)}
                     </span>
                   </div>
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="p-4 folio-slice-sm folio-blend">
                     <span className="text-xs text-[var(--muted)] block">{t.admin?.totalDownloads || 'Total Downloads'}</span>
                     <span className="text-xl font-bold text-[var(--ink)] font-mono tabular-nums">
                       {formatNumber(stats.total_downloads)}
@@ -937,12 +939,12 @@ export const AdminScreen: React.FC = () => {
 
               {/* Site Settings Switches */}
               {settings && (
-                <div className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col gap-4">
+                <div className="p-6 folio-leaf folio-blend border border-[var(--line)]/70 shadow-xs flex flex-col gap-4">
                   <h3 className="text-base font-bold text-[var(--ink)] font-serif">
                     {lang === 'bn' ? 'সাইট কনফিগারেশন সেটিংস' : 'System & Feature Gates'}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
+                    <div className="flex items-center justify-between p-3.5 folio-leaf-sm border border-[var(--line)]/65">
                       <span className="text-sm font-semibold text-[var(--ink)]">
                         {lang === 'bn' ? 'নিবন্ধন' : 'Public Registration'}
                       </span>
@@ -955,7 +957,7 @@ export const AdminScreen: React.FC = () => {
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
+                    <div className="flex items-center justify-between p-3.5 folio-leaf-sm border border-[var(--line)]/65">
                       <span className="text-sm font-semibold text-[var(--ink)]">
                         {lang === 'bn' ? 'বই আপলোড' : 'Community Uploads'}
                       </span>
@@ -968,7 +970,7 @@ export const AdminScreen: React.FC = () => {
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
+                    <div className="flex items-center justify-between p-3.5 folio-leaf-sm border border-[var(--line)]/65">
                       <span className="text-sm font-semibold text-[var(--ink)]">
                         {lang === 'bn' ? 'রিভিউ ও রেটিং' : 'Reviews & Ratings'}
                       </span>
@@ -981,7 +983,7 @@ export const AdminScreen: React.FC = () => {
                       </Button>
                     </div>
 
-                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--line)]">
+                    <div className="flex items-center justify-between p-3.5 folio-leaf-sm border border-[var(--line)]/65">
                       <span className="text-sm font-semibold text-[var(--ink)]">
                         {lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode'}
                       </span>
@@ -995,8 +997,8 @@ export const AdminScreen: React.FC = () => {
                     </div>
 
                     {/* Catalog Backup Export */}
-                    <div className="sm:col-span-2 mt-2 pt-5 border-t border-[var(--line)]">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)]">
+                    <div className="sm:col-span-2 mt-2 pt-5 border-t border-[var(--line)]/65">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 folio-slice-sm bg-[var(--surface-subtle)]/75">
                         <span className="text-sm font-bold font-display text-[var(--ink)]">
                           {lang === 'bn' ? 'ক্যাটালগ ব্যাকআপ' : 'Catalog Backup'}
                         </span>
@@ -1029,11 +1031,11 @@ export const AdminScreen: React.FC = () => {
                   {reports.map((rep) => (
                     <div
                       key={rep.id}
-                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 folio-slice-sm folio-blend flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
                             {rep.reason}
                           </span>
                           <span className="text-xs text-[var(--muted)]">
@@ -1143,13 +1145,13 @@ export const AdminScreen: React.FC = () => {
           />
 
           {searchedBooks.length > 0 && (
-            <div className="max-h-48 overflow-y-auto flex flex-col gap-1 border border-[var(--line)] rounded-lg p-2 bg-[var(--bg)]">
+            <div className="max-h-48 overflow-y-auto flex flex-col gap-1 border border-[var(--line)]/70 folio-leaf-sm p-2 bg-[var(--bg)]/80">
               {searchedBooks.map((b) => (
                 <button
                   type="button"
                   key={b.id}
                   onClick={() => setSelectedBookForFulfill(b.id)}
-                  className={`text-left p-2 rounded text-xs transition-colors ${
+                  className={`text-left px-3 py-2 rounded-full text-xs transition-colors cursor-pointer ${
                     selectedBookForFulfill === b.id
                       ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-bold'
                       : 'hover:bg-[var(--surface)] text-[var(--ink)]'

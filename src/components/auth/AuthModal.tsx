@@ -198,11 +198,11 @@ export const AuthModal: React.FC = () => {
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={closeAuthModal} />
 
-      <div className="relative w-full max-w-md bg-[var(--surface)] text-[var(--ink)] rounded-2xl shadow-2xl border border-[var(--line)] overflow-hidden z-10 flex flex-col">
+      <div className="relative w-full max-w-md folio-blend text-[var(--ink)] rounded-[28px_10px_28px_10px] shadow-2xl border border-[var(--line)]/70 overflow-hidden z-10 flex flex-col animate-scale-in">
         {/* Header */}
-        <div className="px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[var(--line)]">
+        <div className="px-6 pt-5 pb-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
                   strokeLinecap="round"
@@ -229,7 +229,7 @@ export const AuthModal: React.FC = () => {
               setPassword('');
               closeAuthModal();
             }}
-            className="w-9 h-9 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+            className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
             aria-label="Close"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -238,15 +238,15 @@ export const AuthModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Tab switchers */}
-        <div className="flex border-b border-[var(--line)] bg-[var(--bg)] p-1.5 gap-1">
+        {/* Capsule Tab Switchers */}
+        <div className="mx-6 flex bg-[var(--surface-subtle)]/80 p-1 rounded-full gap-1">
           <button
             type="button"
             onClick={() => {
               setMode('signin');
               setErrorMsg(null);
             }}
-            className={`flex-1 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-all ${
+            className={`flex-1 min-h-[38px] text-xs sm:text-sm font-semibold rounded-full transition-all cursor-pointer ${
               mode === 'signin'
                 ? 'bg-[var(--surface)] text-[var(--brand)] shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -260,7 +260,7 @@ export const AuthModal: React.FC = () => {
               setMode('signup');
               setErrorMsg(null);
             }}
-            className={`flex-1 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-all ${
+            className={`flex-1 min-h-[38px] text-xs sm:text-sm font-semibold rounded-full transition-all cursor-pointer ${
               mode === 'signup'
                 ? 'bg-[var(--surface)] text-[var(--brand)] shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -271,11 +271,11 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-3.5">
+        <form onSubmit={handleSubmit} className="p-6 pt-5 flex flex-col gap-3.5">
           {errorMsg && (
             <div
               role="alert"
-              className="p-3 text-xs sm:text-sm rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] border border-[var(--danger)]/20 flex items-start gap-2"
+              className="p-3.5 text-xs sm:text-sm folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -287,7 +287,7 @@ export const AuthModal: React.FC = () => {
           {successMsg && (
             <div
               role="status"
-              className="p-3 text-xs sm:text-sm rounded-xl bg-[var(--ok-bg)] text-[var(--ok)] border border-[var(--ok)]/20 flex items-start gap-2"
+              className="p-3.5 text-xs sm:text-sm folio-slice-sm bg-[var(--ok-bg)] text-[var(--ok)] flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
@@ -348,7 +348,7 @@ export const AuthModal: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-all"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl border border-[var(--line)]/85 bg-[var(--surface-subtle)]/55 focus:bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-all"
                 />
               </div>
               {mode === 'signin' && (

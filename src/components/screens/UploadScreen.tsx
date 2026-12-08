@@ -460,8 +460,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Guest Auth Gate: User must have an account to upload books */}
       {!user ? (
-        <div className="p-8 sm:p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
+        <div className="p-8 sm:p-10 folio-slice folio-blend flex flex-col items-center text-center gap-4">
+          <div className="w-12 h-12 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
                 strokeLinecap="round"
@@ -493,10 +493,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
-            className={`group border-2 border-dashed rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
+            className={`group border-2 border-dashed folio-leaf p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
               file
                 ? 'border-[var(--brand)] bg-[var(--brand)]/5'
-                : 'border-[var(--line)] hover:border-[var(--brand)] bg-[var(--surface)] hover:bg-[var(--bg)]'
+                : 'border-[var(--line)]/80 hover:border-[var(--brand)] folio-blend hover:bg-[var(--surface)]'
             }`}
           >
             <input
@@ -507,7 +507,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               onChange={handleFileSelect}
             />
 
-            <div className="w-12 h-12 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center mb-3">
               <svg className="w-6 h-6 transition-transform duration-200 group-hover:-translate-y-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path
                   strokeLinecap="round"
@@ -563,10 +563,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           )}
 
           {/* Book Cover Photo Upload & Mini Editor Card */}
-          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-4 sm:p-5 shadow-xs">
+          <div className="folio-blend border border-[var(--line)]/70 folio-leaf p-4 sm:p-5 shadow-xs">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
                   <ImageIcon className="w-4 h-4" />
                 </div>
                 <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
@@ -578,7 +578,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCoverEditorOpen(true)}
-                  className="px-3 py-1 bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-3.5 py-1 bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   {lang === 'bn' ? 'এডিট ও রিসাইজ' : 'Edit & Resize'}
@@ -596,8 +596,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
             {coverResult ? (
               /* Cropped Cover Preview Card */
-              <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-[var(--bg)]/60 rounded-xl border border-[var(--line)]">
-                <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-[var(--line)] shadow-md bg-neutral-900 shrink-0 relative group">
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-[var(--bg)]/60 folio-leaf-sm border border-[var(--line)]/70">
+                <div className="w-24 sm:w-28 aspect-[2/3] rounded-r-lg rounded-l-[3px] overflow-hidden border border-[var(--line)]/80 shadow-md bg-neutral-900 shrink-0 relative group">
                   <img
                     src={coverResult.previewUrl}
                     alt="Cropped Cover"
@@ -607,7 +607,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsCoverEditorOpen(true)}
-                      className="p-1.5 bg-white/95 text-neutral-900 rounded-md shadow-xs text-xs font-semibold cursor-pointer"
+                      className="p-2 bg-white/95 text-neutral-900 rounded-full shadow-xs text-xs font-semibold cursor-pointer"
                       title={lang === 'bn' ? 'ক্রপ করুন' : 'Crop'}
                     >
                       <Crop className="w-4 h-4" />
@@ -624,7 +624,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsCoverEditorOpen(true)}
-                      className="px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
                       {lang === 'bn' ? 'পুনরায় ক্রপ' : 'Recrop'}
@@ -632,14 +632,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => coverInputRef.current?.click()}
-                      className="px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-lg transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full transition-colors cursor-pointer"
                     >
                       {lang === 'bn' ? 'অন্য ছবি' : 'Change'}
                     </button>
                     <button
                       type="button"
                       onClick={handleRemoveCover}
-                      className="p-1.5 text-[var(--danger)] hover:bg-[var(--danger-bg)] rounded-lg transition-colors cursor-pointer"
+                      className="p-2 text-[var(--danger)] hover:bg-[var(--danger-bg)] rounded-full transition-colors cursor-pointer"
                       title={lang === 'bn' ? 'কভার মুছে ফেলুন' : 'Remove Cover'}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -651,10 +651,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               /* No Cover Chosen yet Dropzone */
               <div
                 onClick={() => coverInputRef.current?.click()}
-                className="border border-dashed border-[var(--line)] hover:border-[var(--brand)] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--surface-subtle)]/40 hover:bg-[var(--surface-subtle)]/70 transition-colors cursor-pointer group"
+                className="border border-dashed border-[var(--line)]/80 hover:border-[var(--brand)] folio-leaf-sm p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--surface-subtle)]/40 hover:bg-[var(--surface-subtle)]/70 transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
                     <ImageIcon className="w-5 h-5" />
                   </div>
                   <div>
@@ -673,7 +673,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     e.stopPropagation();
                     coverInputRef.current?.click();
                   }}
-                  className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-lg transition-colors shrink-0 cursor-pointer"
+                  className="px-4 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-full transition-colors shrink-0 cursor-pointer"
                 >
                   {lang === 'bn' ? 'ছবি নির্বাচন করুন' : 'Select Photo'}
                 </button>
@@ -735,7 +735,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           {/* Admin Auto-Approve Checkbox if staff */}
           {isAdminOrMod && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+            <div className="p-3.5 folio-slice-sm bg-amber-500/10">
               <Checkbox
                 label={lang === 'bn' ? 'প্রশাসক হিসেবে তাৎক্ষণিক অনুমোদন করুন' : 'Auto-approve immediately as staff/curator'}
                 checked={autoApproveAsAdmin}
@@ -774,11 +774,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 2: Upload Progress */}
       {step === 'uploading' && (
-        <div className="p-8 sm:p-12 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-7 text-center">
+        <div className="p-8 sm:p-12 folio-slice-lg folio-blend flex flex-col gap-7 text-center">
           <div className="flex flex-col items-center gap-3">
-            <BookOpeningLoader size="lg" />
+            <div className="p-6 rounded-full folio-halo">
+              <BookOpeningLoader size="lg" />
+            </div>
             {file && (
-              <p className="text-sm font-bold text-[var(--ink)] mt-2 max-w-sm truncate font-display">
+              <p className="text-sm font-bold text-[var(--ink)] mt-1 max-w-sm truncate font-display">
                 {file.name}
               </p>
             )}
@@ -815,7 +817,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 3: Success Screen */}
       {step === 'completed' && completedResult && (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-5">
+        <div className="p-8 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5">
           <div className="w-12 h-12 rounded-full bg-[var(--ok-bg)] text-[var(--ok)] flex items-center justify-center">
             <svg className="w-6 h-6 animate-check-draw" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 13l4 4L19 7" />
@@ -833,8 +835,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </p>
           </div>
 
-          <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-4 text-left">
-            <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+          <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
+            <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
               <BookCoverVisual
                 book={{
                   title: completedResult.meta?.title || completedResult.name,
@@ -882,7 +884,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 4: Duplicate Book Found */}
       {step === 'duplicate' && (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-5">
+        <div className="p-8 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5">
           <div className="w-12 h-12 rounded-full bg-[var(--vote-bg)] text-[var(--vote)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
@@ -894,8 +896,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           </h2>
 
           {duplicateBook && (
-            <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-4 text-left">
-              <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+            <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
+              <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
                 <BookCoverVisual book={duplicateBook} size="sm" />
               </div>
               <div className="flex flex-col min-w-0">
@@ -931,7 +933,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 5: Error Screen with Retry */}
       {step === 'error' && (
-        <div className="p-6 rounded-2xl bg-[var(--danger-bg)] border border-[var(--danger)]/20 flex flex-col gap-4 text-center">
+        <div className="p-7 folio-slice bg-[var(--danger-bg)] flex flex-col gap-4 text-center">
           <div className="w-10 h-10 rounded-full bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center mx-auto font-bold">
             !
           </div>

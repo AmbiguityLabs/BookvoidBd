@@ -142,7 +142,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-3 rounded-xl shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated flex items-center gap-2.5 animate-fade-in"
         >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
@@ -156,8 +156,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       </div>
 
       {!user ? (
-        <div className="p-8 sm:p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
-          <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
+        <div className="p-8 sm:p-10 folio-slice folio-blend text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
+          <div className="w-12 h-12 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
             </svg>
@@ -172,11 +172,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       ) : (
         <div className="flex flex-col gap-6">
           {/* Segmented Shelves / Tabs */}
-          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveTab('bookmarks')}
-              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'bookmarks'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -190,7 +190,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('uploads')}
-              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'uploads'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -204,7 +204,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'history'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -282,7 +282,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                  <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
                     {historyItems.map((item) => {
                       const bk = item.book;
                       if (!bk) return null;
@@ -296,7 +296,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           onClick={() => onSelectBook(bk)}
                           className="group flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
                         >
-                          <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
+                          <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
                             <BookCoverVisual book={bk} size="sm" />
                           </div>
                           <div className="flex flex-col flex-1 min-w-0">
@@ -365,7 +365,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                  <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
                     {myUploads.map((b) => {
                       const statusConfig = {
                         pending: {
@@ -396,7 +396,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         >
                           <div className="flex items-start justify-between gap-4">
                             <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                              <div className="w-11 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                              <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
                                 <BookCoverVisual book={b} size="sm" />
                               </div>
                               <div className="flex flex-col min-w-0">
@@ -428,7 +428,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           </div>
 
                           {b.reject_reason && (
-                            <div className="p-3 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
+                            <div className="p-3.5 folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
                               <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
                             </div>
                           )}

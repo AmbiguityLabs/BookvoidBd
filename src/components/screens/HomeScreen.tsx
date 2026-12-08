@@ -150,7 +150,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={handleSearchFieldClick}
-            className="group w-full lg:w-[380px] min-h-[46px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center gap-3 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
+            className="group w-full lg:w-[380px] min-h-[46px] px-5 rounded-full folio-blend border border-[var(--line)]/75 hover:border-[var(--brand)] flex items-center gap-3 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
           >
             <svg
               className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 shrink-0"
@@ -188,12 +188,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="h-9 w-24 rounded-lg bg-[var(--surface-subtle)] shimmer-paper shrink-0"
+                  className="h-9 w-24 rounded-full bg-[var(--surface-subtle)] shimmer-paper shrink-0"
                 />
               ))}
             </div>
           ) : chipsError ? (
-            <div className="p-3 rounded-lg bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
+            <div className="p-3.5 folio-slice-sm folio-blend flex items-center justify-between gap-3 text-xs">
               <span className="text-[var(--danger)]">{chipsError}</span>
               <button
                 type="button"
@@ -208,7 +208,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <button
                 type="button"
                 onClick={() => handleCategoryClick()}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
+                className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
               >
                 {lang === 'bn' ? 'সকল বই' : 'All Volumes'}
               </button>
@@ -218,7 +218,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   key={cat.id || cat.slug}
                   type="button"
                   onClick={() => handleCategoryClick(cat.name)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
+                  className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap bg-[var(--surface)]/85 text-[var(--ink)] border border-[var(--line)]/75 hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
                 >
                   {cat.name}
                 </button>
@@ -258,24 +258,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     ))}
                   </div>
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="p-5 rounded-2xl bg-[var(--surface)]/85 backdrop-blur-xs border border-[var(--line)] shadow-elevated">
+                    <div className="p-8 rounded-full folio-halo">
                       <BookOpeningLoader size="md" />
                     </div>
                   </div>
                 </div>
               ) : latestError ? (
-                <div className="p-6 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-3">
+                <div className="p-6 folio-slice folio-blend flex flex-col items-center justify-center text-center gap-3">
                   <p className="text-sm text-[var(--danger)]">{latestError}</p>
                   <button
                     type="button"
                     onClick={loadNewestBooks}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                    className="px-5 py-2 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
                   >
                     {t.states.retry}
                   </button>
                 </div>
               ) : latestBooks.length === 0 ? (
-                <div className="p-10 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-center flex flex-col items-center justify-center gap-2">
+                <div className="p-10 folio-slice folio-blend text-center flex flex-col items-center justify-center gap-2">
                   <p className="text-sm font-medium text-[var(--muted)]">
                     {lang === 'bn' ? 'এখনো কোনো বই যোগ হয়নি।' : 'No books have been published yet.'}
                   </p>
@@ -311,12 +311,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     {[1, 2, 3, 4].map((i) => (
                       <div
                         key={i}
-                        className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] shimmer-paper"
+                        className="h-16 folio-leaf-sm folio-blend border border-[var(--line)]/65 shimmer-paper"
                       />
                     ))}
                   </div>
                 ) : classError ? (
-                  <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
+                  <div className="p-4 folio-slice-sm folio-blend flex items-center justify-between gap-3 text-xs">
                     <span className="text-[var(--danger)]">{classError}</span>
                     <button
                       type="button"
@@ -333,7 +333,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         key={cat.id || cat.slug}
                         type="button"
                         onClick={() => handleCategoryClick(cat.name)}
-                        className="min-h-[56px] px-4 py-3 rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-left transition-colors flex items-center justify-between gap-3 focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press group cursor-pointer"
+                        className="min-h-[56px] px-4 py-3 folio-leaf-sm folio-blend border border-[var(--line)]/70 hover:border-[var(--brand)] text-left transition-colors flex items-center justify-between gap-3 focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press group cursor-pointer"
                       >
                         <div className="flex flex-col min-w-0">
                           <span className="text-sm font-semibold text-[var(--ink)] truncate group-hover:text-[var(--brand)] transition-colors">
@@ -357,9 +357,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Side Column: Community Demands & Contribution */}
           <aside className="lg:col-span-4 flex flex-col gap-6">
 
-            {/* Top Demands List (Single surface, hairline dividers, zero nested cards) */}
-            <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-6 flex flex-col gap-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-3">
+            {/* Top Demands List (Sliced paper-blend surface, hairline dividers, zero nested boxes) */}
+            <div className="folio-slice folio-blend p-5 sm:p-6 flex flex-col gap-4">
+              <div className="flex items-baseline justify-between border-b border-[var(--line)]/75 pb-3">
                 <h3 className="text-lg font-display font-bold text-[var(--ink)] tracking-tight">
                   {t.demand.title}
                 </h3>
@@ -376,7 +376,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <BookOpeningLoader size="sm" />
                 </div>
               ) : requestsError ? (
-                <div className="p-3 rounded-lg bg-[var(--surface-subtle)] text-xs text-[var(--danger)]">
+                <div className="p-3 folio-slice-sm bg-[var(--surface-subtle)] text-xs text-[var(--danger)]">
                   {requestsError}
                 </div>
               ) : requests.length === 0 ? (
@@ -384,7 +384,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   {t.demand.emptyTitle}
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--line)]">
+                <div className="flex flex-col divide-y divide-[var(--line)]/65">
                   {requests.map((req, idx) => (
                     <a
                       key={req.id}
@@ -424,7 +424,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               <a
                 href="#/demand"
-                className="group w-full min-h-[40px] py-2 px-4 rounded-lg text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)]/20 text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center gap-1.5 touch-press"
+                className="group w-full min-h-[40px] py-2 px-4 rounded-full text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center gap-1.5 touch-press"
               >
                 <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
@@ -436,10 +436,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {/* Grounded Editorial Contribution Action */}
             <a
               href="#/upload"
-              className="rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors group touch-press"
+              className="folio-slice-sm folio-blend hover:bg-[var(--surface)] p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors group touch-press"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5">
+                <span className="w-9 h-9 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5">
                   <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-y-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                   </svg>

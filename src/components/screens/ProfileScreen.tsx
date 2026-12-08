@@ -506,7 +506,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       {feedbackToast && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-3 rounded-xl shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated flex items-center gap-2.5 animate-fade-in"
         >
           <span className="text-xs sm:text-sm font-medium">{feedbackToast}</span>
         </div>
@@ -514,8 +514,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
       {/* Guest / Not Logged In State */}
       {!user ? (
-        <div className="p-8 sm:p-12 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col items-center text-center gap-5 max-w-md mx-auto">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
+        <div className="p-8 sm:p-12 rounded-[32px_12px_32px_12px] folio-blend border border-[var(--line)]/70 shadow-card flex flex-col items-center text-center gap-5 max-w-md mx-auto">
+          <div className="w-16 h-16 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
@@ -541,7 +541,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {/* ========================================================================= */}
           <section
             aria-label="User Profile Header"
-            className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card overflow-hidden"
+            className="rounded-[32px_12px_32px_12px] folio-blend border border-[var(--line)]/70 shadow-card overflow-hidden"
           >
             {/* Rich Gradient or Custom Uploaded Banner Header Canvas */}
             <div className="h-32 sm:h-48 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-4 sm:p-6 flex items-start justify-end overflow-hidden">
@@ -571,7 +571,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={() => bannerFileInputRef.current?.click()}
-                  className="relative p-2 sm:px-3 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-all border border-white/20 flex items-center gap-1.5 text-xs font-medium shadow-xs touch-press"
+                  className="relative p-2 sm:px-3.5 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-all border border-white/20 flex items-center gap-1.5 text-xs font-medium shadow-xs touch-press"
                   title={lang === 'bn' ? 'ব্যানার ছবি আপলোড করুন' : 'Upload custom banner'}
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -584,7 +584,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={handleRemoveBanner}
-                    className="relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white/80 hover:text-white backdrop-blur-md transition-all border border-white/20 flex items-center justify-center shadow-xs touch-press"
+                    className="relative p-2 rounded-full bg-black/40 hover:bg-black/60 text-white/80 hover:text-white backdrop-blur-md transition-all border border-white/20 flex items-center justify-center shadow-xs touch-press"
                     title={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset to default banner'}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -594,7 +594,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={handleOpenNotifications}
-                  className="group relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-colors border border-white/20 cursor-pointer"
+                  className="group relative p-2 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-colors border border-white/20 cursor-pointer"
                   title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                   aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 >
@@ -701,10 +701,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {isAdminOrMod && (
             <a
               href="#/admin"
-              className="group p-4 sm:p-5 rounded-2xl bg-neutral-900 text-white dark:bg-neutral-800 border border-neutral-700 shadow-sm flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
+              className="group p-4 sm:p-5 folio-slice bg-neutral-900 text-white dark:bg-neutral-800 shadow-sm flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                   </svg>
@@ -728,9 +728,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {/* ========================================================================= */}
           <section
             aria-label="User Statistics"
-            className="p-5 sm:p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-4"
+            className="flex flex-col gap-3.5"
           >
-            <h2 className="text-base font-bold font-display text-[var(--ink)]">
+            <h2 className="text-base font-bold font-display text-[var(--ink)] px-0.5">
               {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity'}
             </h2>
 
@@ -742,7 +742,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   handleFilterChange('all');
                   uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
+                className="group p-4 folio-slice-sm folio-blend hover:bg-[var(--surface)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">
@@ -763,7 +763,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 2: Books Read / In-Progress */}
               <a
                 href="#/library"
-                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 folio-slice-sm folio-blend hover:bg-[var(--surface)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">
@@ -784,7 +784,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 3: Bookmarks */}
               <a
                 href="#/library"
-                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 folio-slice-sm folio-blend hover:bg-[var(--surface)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">
@@ -805,7 +805,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 4: Requests */}
               <a
                 href="#/demand"
-                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 folio-slice-sm folio-blend hover:bg-[var(--surface)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">
@@ -831,7 +831,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <section
             ref={uploadsSectionRef}
             aria-label="My Uploaded Books"
-            className="p-5 sm:p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-5 scroll-mt-20"
+            className="p-5 sm:p-6 folio-leaf folio-blend border border-[var(--line)]/70 flex flex-col gap-5 scroll-mt-20"
           >
             {/* Header row */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -841,7 +841,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
               <a
                 href="#/upload"
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 whitespace-nowrap"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
@@ -853,12 +853,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             {/* Filter Tabs */}
             <div
               role="tablist"
-              className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] overflow-x-auto no-scrollbar text-xs w-fit max-w-full"
+              className="flex items-center gap-1 p-1 rounded-full bg-[var(--surface-subtle)]/80 overflow-x-auto no-scrollbar text-xs w-fit max-w-full"
             >
               <button
                 type="button"
                 onClick={() => handleFilterChange('all')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'all'
                     ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -870,7 +870,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <button
                 type="button"
                 onClick={() => handleFilterChange('approved')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'approved'
                     ? 'bg-[var(--surface)] text-[var(--ok)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -882,7 +882,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <button
                 type="button"
                 onClick={() => handleFilterChange('pending')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'pending'
                     ? 'bg-[var(--surface)] text-amber-700 dark:text-amber-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -894,7 +894,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <button
                 type="button"
                 onClick={() => handleFilterChange('rejected')}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1 rounded-full font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   activeUploadFilter === 'rejected'
                     ? 'bg-[var(--surface)] text-[var(--danger)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -909,15 +909,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <div className="relative animate-fade-in">
                 <div className="flex flex-col gap-3 opacity-35" aria-hidden="true">
                   {[1, 2].map((i) => (
-                    <div key={i} className="h-20 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] shimmer-paper" />
+                    <div key={i} className="h-20 folio-slice-sm bg-[var(--surface-subtle)] shimmer-paper" />
                   ))}
                 </div>
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <BookOpeningLoader size="md" />
+                  <div className="p-6 rounded-full folio-halo">
+                    <BookOpeningLoader size="md" />
+                  </div>
                 </div>
               </div>
             ) : uploadedBooks.length === 0 ? (
-              <div className="p-8 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] text-center flex flex-col items-center gap-2">
+              <div className="p-8 folio-slice bg-[var(--surface-subtle)]/65 text-center flex flex-col items-center gap-2">
                 <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm">
                   {activeUploadFilter === 'all'
                     ? (lang === 'bn' ? 'কোনো আপলোড নেই।' : 'No uploads yet.')
@@ -934,7 +936,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                <div className="rounded-xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+                <div className="folio-slice bg-[var(--surface)]/75 divide-y divide-[var(--line)]/65 overflow-hidden">
                   {uploadedBooks.map((b) => (
                     <div
                       key={b.id}
@@ -942,7 +944,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     >
                       <div className="flex items-start gap-3.5 min-w-0">
                         {/* Thumbnail */}
-                        <div className="w-11 aspect-[2/3] rounded-md overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                        <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)]/80 book-spine-effect">
                           <BookCoverVisual book={b} size="sm" />
                         </div>
 
@@ -987,7 +989,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                           {/* Rejection notice */}
                           {b.status === 'rejected' && b.reject_reason && (
-                            <div className="mt-2 p-2.5 rounded-lg bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
+                            <div className="mt-2 p-3 folio-slice-sm bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
                               <span className="font-bold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
                               <span>{b.reject_reason}</span>
                             </div>
@@ -1008,7 +1010,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         {b.status === 'rejected' && (
                           <a
                             href="#/upload"
-                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
+                            className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)]"
                           >
                             {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
                           </a>
@@ -1039,24 +1041,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {/* ========================================================================= */}
           <section
             aria-label="Account Settings"
-            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-4"
+            className="p-5 sm:p-6 folio-leaf folio-blend border border-[var(--line)]/70 shadow-card flex flex-col gap-4"
           >
             <h2 className="text-base font-bold font-display text-[var(--ink)]">
               {lang === 'bn' ? 'অ্যাকাউন্ট ও সেটিংস' : 'Account & Settings'}
             </h2>
 
-            <div className="rounded-2xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+            <div className="folio-leaf-sm border border-[var(--line)]/65 divide-y divide-[var(--line)]/65 overflow-hidden">
               {/* Row 1: Language */}
-              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/35">
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
                   {lang === 'bn' ? 'ভাষা (Language)' : 'Language'}
                 </span>
 
-                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium">
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-subtle)]/90 text-xs font-medium">
                   <button
                     type="button"
                     onClick={() => setLang('bn')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
+                    className={`px-3.5 py-1 rounded-full transition-all cursor-pointer ${
                       lang === 'bn' ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
@@ -1065,7 +1067,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={() => setLang('en')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
+                    className={`px-3.5 py-1 rounded-full transition-all cursor-pointer ${
                       lang === 'en' ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
@@ -1075,16 +1077,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </div>
 
               {/* Row 2: Theme */}
-              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/35">
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
                   {lang === 'bn' ? 'রঙিন থিম (Theme)' : 'Theme Mode'}
                 </span>
 
-                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium">
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-subtle)]/90 text-xs font-medium">
                   <button
                     type="button"
                     onClick={() => handleSelectTheme('system')}
-                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
                       selectedTheme === 'system' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
@@ -1093,7 +1095,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={() => handleSelectTheme('light')}
-                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
                       selectedTheme === 'light' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
@@ -1102,7 +1104,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={() => handleSelectTheme('dark')}
-                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
                       selectedTheme === 'dark' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
@@ -1112,7 +1114,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </div>
 
               {/* Row 3: Color Palette Accent */}
-              <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface-subtle)]/40">
+              <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface-subtle)]/35">
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
                   {lang === 'bn' ? 'অ্যাকসেন্ট রঙ' : 'Accent Color'}
                 </span>
@@ -1128,10 +1130,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       key={p.id}
                       type="button"
                       onClick={() => setPalette(p.id)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all touch-press ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all touch-press cursor-pointer ${
                         palette === p.id
                           ? 'border-[var(--brand)] bg-[var(--brand)]/10 text-[var(--brand)] shadow-xs scale-102'
-                          : 'border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--brand)]/40 hover:text-[var(--ink)]'
+                          : 'border-[var(--line)]/75 bg-[var(--surface)]/85 text-[var(--muted)] hover:border-[var(--brand)]/40 hover:text-[var(--ink)]'
                       }`}
                     >
                       <span
@@ -1192,13 +1194,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
           {editError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-700 dark:text-red-300">
+            <div className="p-3.5 folio-slice-sm bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
               {editError}
             </div>
           )}
 
           {/* Avatar Upload Preview */}
-          <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+          <div className="flex items-center gap-4 p-3.5 folio-leaf-sm bg-[var(--surface-subtle)]/75 border border-[var(--line)]/70">
             <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[var(--line)] bg-[var(--surface)] shrink-0">
               {avatarPreviewUrl ? (
                 <img src={avatarPreviewUrl} alt="Preview" className="w-full h-full object-cover rounded-full" />
@@ -1235,7 +1237,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           </div>
 
           {/* Banner Upload Preview */}
-          <div className="flex flex-col gap-2.5 p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+          <div className="flex flex-col gap-2.5 p-3.5 folio-leaf-sm bg-[var(--surface-subtle)]/75 border border-[var(--line)]/70">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink)]">
                 {lang === 'bn' ? 'ব্যানার' : 'Banner'}
@@ -1252,7 +1254,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               )}
             </div>
 
-            <div className="relative w-full h-24 rounded-xl overflow-hidden border border-[var(--line)] bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E]">
+            <div className="relative w-full h-24 folio-leaf-sm overflow-hidden border border-[var(--line)]/70 bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E]">
               {activeBanner && (
                 <img
                   src={activeBanner}
@@ -1376,9 +1378,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`p-3.5 rounded-xl border text-xs sm:text-sm flex flex-col gap-1 transition-all ${
+                  className={`p-3.5 folio-leaf-sm border text-xs sm:text-sm flex flex-col gap-1 transition-all ${
                     n.is_read
-                      ? 'bg-[var(--surface-subtle)] border-[var(--line)] opacity-80'
+                      ? 'bg-[var(--surface-subtle)]/75 border-[var(--line)]/65 opacity-80'
                       : 'bg-[var(--surface)] border-[var(--brand)]/40 shadow-xs'
                   }`}
                 >

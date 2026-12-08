@@ -11,10 +11,10 @@ export { BookOpeningLoader, CircularLoader, Spinner, type CircularLoaderProps };
  */
 export const BookCardSkeleton: React.FC<{ withSpinner?: boolean }> = () => (
   <div className="flex flex-col gap-2 w-full">
-    <div className="aspect-[2/3] w-full rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] relative overflow-hidden book-spine-effect shimmer-paper" />
-    <div className="h-4 bg-[var(--surface-subtle)] rounded w-4/5 mt-1 shimmer-paper" />
-    <div className="h-3 bg-[var(--surface-subtle)] rounded w-3/5 shimmer-paper" />
-    <div className="h-3 bg-[var(--surface-subtle)] rounded w-2/5 shimmer-paper" />
+    <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] bg-[var(--surface-subtle)] border border-[var(--line)]/70 relative overflow-hidden book-spine-effect shimmer-paper" />
+    <div className="h-4 bg-[var(--surface-subtle)] rounded-full w-4/5 mt-1 shimmer-paper" />
+    <div className="h-3 bg-[var(--surface-subtle)] rounded-full w-3/5 shimmer-paper" />
+    <div className="h-3 bg-[var(--surface-subtle)] rounded-full w-2/5 shimmer-paper" />
   </div>
 );
 
@@ -45,9 +45,9 @@ export const BookListSkeleton: React.FC<BookListSkeletonProps> = ({
       ))}
     </div>
 
-    {/* Centered interactive book-opening loader */}
-    <div className="absolute inset-0 flex items-center justify-center">
-      <div className="p-5 rounded-2xl bg-[var(--surface)]/85 backdrop-blur-xs border border-[var(--line)] shadow-elevated">
+    {/* Centered interactive book-opening loader blended via radial paper halo */}
+    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+      <div className="p-8 rounded-full folio-halo pointer-events-auto">
         <BookOpeningLoader size="md" label={label || bn.states.loading} />
       </div>
     </div>
@@ -73,9 +73,9 @@ export const SkeletonWithLoader: React.FC<SkeletonWithLoaderProps> = ({
   children,
 }) => (
   <div className={`relative w-full ${className}`} aria-label={label || bn.states.loading}>
-    <div className="opacity-40 pointer-events-none">{children}</div>
-    <div className="absolute inset-0 z-10 flex items-center justify-center">
-      <div className="p-4 rounded-2xl bg-[var(--surface)]/88 backdrop-blur-xs border border-[var(--line)] shadow-elevated">
+    <div className="opacity-35 pointer-events-none">{children}</div>
+    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+      <div className="p-7 rounded-full folio-halo pointer-events-auto">
         <BookOpeningLoader
           size={spinnerSize === 'lg' ? 'lg' : spinnerSize === 'xs' || spinnerSize === 'sm' ? 'sm' : 'md'}
           label={label || bn.states.loading}
@@ -107,11 +107,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   const btnLabel = actionLabel || actionText;
   return (
-    <div className="flex flex-col items-center justify-center text-center p-8 rounded-2xl bg-[var(--surface)] border border-dashed border-[var(--line)] my-4 group">
+    <div className="flex flex-col items-center justify-center text-center p-8 sm:p-10 folio-slice folio-blend my-4 group">
       {icon ? (
         <div className="text-[var(--muted)] mb-3 transition-transform duration-200 group-hover:scale-105">{icon}</div>
       ) : (
-        <div className="w-14 h-14 rounded-2xl bg-[var(--brand-50)] border border-[var(--brand-200)] flex items-center justify-center text-[var(--brand)] mb-3.5 animate-book-rock">
+        <div className="w-14 h-14 rounded-full bg-[var(--brand-50)] border border-[var(--brand-200)]/60 flex items-center justify-center text-[var(--brand)] mb-3.5 animate-book-rock">
           <svg
             className="w-7 h-7"
             xmlns="http://www.w3.org/2000/svg"
@@ -162,7 +162,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 }) => (
   <div
     role="alert"
-    className="flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-[var(--danger-bg)] border border-[var(--danger)]/20 my-4"
+    className="flex flex-col items-center justify-center text-center p-6 folio-slice bg-[var(--danger-bg)] my-4"
   >
     <div className="w-11 h-11 rounded-full bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center mb-2.5 animate-icon-pop">
       <svg

@@ -58,7 +58,7 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Modal / Bottom Sheet Container */}
       <div
         ref={modalRef}
-        className={`relative w-full ${widthClasses} bg-[var(--surface)] text-[var(--ink)] rounded-t-2xl sm:rounded-2xl shadow-elevated border border-[var(--line)] max-h-[90vh] flex flex-col overflow-hidden animate-scale-in z-10`}
+        className={`relative w-full ${widthClasses} folio-blend text-[var(--ink)] rounded-t-[28px] sm:rounded-[28px_10px_28px_10px] shadow-elevated border border-[var(--line)]/70 max-h-[90vh] flex flex-col overflow-hidden animate-scale-in z-10`}
       >
         {/* Mobile handle indicator */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">
@@ -66,7 +66,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--line)]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--line)]/60">
           <h3
             id="modal-title"
             className="text-lg font-display font-bold text-[var(--ink)] truncate pr-2"

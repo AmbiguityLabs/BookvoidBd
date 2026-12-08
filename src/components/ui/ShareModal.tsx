@@ -170,13 +170,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-2xl shadow-elevated p-6 flex flex-col gap-5 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-md folio-blend text-[var(--ink)] border border-[var(--line)]/70 rounded-[28px_10px_28px_10px] shadow-elevated p-6 flex flex-col gap-5 max-h-[90vh] overflow-y-auto animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center shrink-0">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
               </svg>
@@ -189,7 +189,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg)] transition-colors"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -198,8 +198,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         </div>
 
         {/* Book Preview Card */}
-        <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-3.5">
-          <div className="w-11 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] shrink-0 book-spine-effect">
+        <div className="p-3.5 folio-slice-sm bg-[var(--surface-subtle)]/65 flex items-center gap-3.5">
+          <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0 book-spine-effect">
             <BookCoverVisual book={book} size="sm" />
           </div>
 
@@ -228,7 +228,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-semibold text-xs sm:text-sm bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-[44px] py-2.5 px-5 rounded-full font-semibold text-xs sm:text-sm bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
@@ -244,10 +244,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               key={channel.name}
               type="button"
               onClick={channel.action}
-              className="group flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
+              className="group flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl bg-[var(--surface-subtle)]/40 hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
               title={channel.name}
             >
-              <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-105`}>
+              <div className={`w-10 h-10 rounded-full ${channel.bg} flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-105`}>
                 {channel.icon}
               </div>
               <span className="text-[11px] font-medium text-[var(--ink)] truncate max-w-full">
@@ -265,15 +265,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               readOnly
               value={shareUrl}
               onFocus={(e) => e.target.select()}
-              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs font-mono text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)] select-all"
+              className="flex-1 min-w-0 px-4 py-2 rounded-full bg-[var(--surface-subtle)]/65 border border-[var(--line)]/75 text-xs font-mono text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)] select-all"
             />
             <button
               type="button"
               onClick={handleCopyLink}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer touch-press ${
+              className={`px-4 py-2 rounded-full text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer touch-press ${
                 copied
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)]'
+                  : 'bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)]/75 hover:border-[var(--brand)]'
               }`}
             >
               {copied ? (

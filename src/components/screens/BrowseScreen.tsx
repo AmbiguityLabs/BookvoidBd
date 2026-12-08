@@ -194,9 +194,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.browse.searchPlaceholder}
             aria-label={t.browse.searchPlaceholder}
-            className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-sm sm:text-base transition-colors"
+            className="w-full min-h-[46px] pl-11 pr-10 rounded-full border border-[var(--line)]/75 bg-[var(--surface)]/85 text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-sm sm:text-base transition-colors"
           />
-          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] group-focus-within:text-[var(--brand)] pointer-events-none transition-colors">
+          <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)] group-focus-within:text-[var(--brand)] pointer-events-none transition-colors">
             <svg className="w-4 h-4 transition-transform duration-200 group-focus-within:scale-110 group-focus-within:-rotate-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
@@ -205,7 +205,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] hover:rotate-90 p-1.5 rounded-lg flex items-center justify-center transition-all cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] hover:rotate-90 p-1.5 rounded-full flex items-center justify-center transition-all cursor-pointer"
               aria-label="Clear search"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -225,10 +225,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               setSelectedCategory('');
               setCurrentPage(1);
             }}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
               selectedCategory === ''
                 ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-                : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                : 'bg-[var(--surface)]/85 text-[var(--muted)] border border-[var(--line)]/75 hover:text-[var(--ink)]'
             }`}
           >
             {t.browse.allCategories}
@@ -243,10 +243,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSelectedCategory(cat.name);
                   setCurrentPage(1);
                 }}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   isActive
                     ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
-                    : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                    : 'bg-[var(--surface)]/85 text-[var(--muted)] border border-[var(--line)]/75 hover:text-[var(--ink)]'
                 }`}
               >
                 {cat.name}
@@ -298,10 +298,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                         setSelectedTag(isSelected ? '' : tg.slug);
                         setCurrentPage(1);
                       }}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+                      className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold'
-                          : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                          : 'bg-[var(--surface)]/85 text-[var(--muted)] border border-[var(--line)]/75 hover:text-[var(--ink)]'
                       }`}
                     >
                       {tg.name}
@@ -342,7 +342,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSelectedCategory('');
                   setCurrentPage(1);
                 }}
-                className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
+                className={`w-full text-left px-3.5 py-2 rounded-r-full rounded-l-md text-sm transition-colors cursor-pointer ${
                   selectedCategory === ''
                     ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
                     : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
@@ -360,7 +360,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                       setSelectedCategory(cat.name);
                       setCurrentPage(1);
                     }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`w-full text-left px-3.5 py-2 rounded-r-full rounded-l-md text-sm transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                       isActive
                         ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
                         : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
@@ -394,10 +394,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                         setSelectedTag(isSelected ? '' : tg.slug);
                         setCurrentPage(1);
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-full text-xs transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold'
-                          : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--ink)]'
+                          : 'bg-[var(--surface)]/85 text-[var(--muted)] border border-[var(--line)]/75 hover:border-[var(--brand)] hover:text-[var(--ink)]'
                       }`}
                     >
                       {tg.name}
@@ -415,7 +415,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           <div className="flex items-center justify-between gap-4 pb-3 border-b border-[var(--line)]">
             <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums min-h-[20px] flex items-center">
               {loading ? (
-                <span className="inline-block h-3.5 w-24 rounded bg-[var(--surface-subtle)] shimmer-paper" aria-hidden="true" />
+                <span className="inline-block h-3.5 w-24 rounded-full bg-[var(--surface-subtle)] shimmer-paper" aria-hidden="true" />
               ) : (
                 t.browse.resultsCount(formatNumber(books.length))
               )}
@@ -432,7 +432,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSortBy(e.target.value as any);
                   setCurrentPage(1);
                 }}
-                className="min-h-[38px] px-3 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)]"
+                className="min-h-[38px] px-4 py-1 rounded-full border border-[var(--line)]/80 bg-[var(--surface)] text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)]"
               >
                 <option value="newest">{t.browse.sortNewest}</option>
                 <option value="popular">{t.browse.sortPopular}</option>

@@ -182,6 +182,7 @@ interface LazyPdfPageProps {
   pageNum: number;
   shouldRender: boolean;
   displayWidth: number;
+  isZoomed: boolean;
   defaultAspectRatio: number;
   theme: ReaderTheme;
   invertInDark: boolean;
@@ -196,6 +197,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
     pageNum,
     shouldRender,
     displayWidth,
+    isZoomed,
     defaultAspectRatio,
     theme,
     invertInDark,
@@ -209,7 +211,8 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
     const [status, setStatus] = useState<'idle' | 'rendering' | 'done' | 'error'>('idle');
     const [retryCount, setRetryCount] = useState(0);
 
-    const estHeight = Math.max(200, Math.round(displayWidth * aspectRatio));
+    const cssWidth = Math.max(1, Math.floor(displayWidth));
+    const estHeight = Math.max(200, Math.floor(cssWidth * aspectRatio));
     const palette = THEME_STYLES[theme];
 
     useEffect(() => {
@@ -249,9 +252,9 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
               : defaultAspectRatio;
           setAspectRatio(ratio);
 
+          const cssScale = cssWidth / baseViewport.width;
+          const viewport = page.getViewport({ scale: cssScale });
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const cssScale = displayWidth / baseViewport.width;
-          const scaledViewport = page.getViewport({ scale: cssScale * dpr });
 
           const ctx = canvas.getContext('2d', { alpha: false });
           if (!ctx || cancelled) return;
@@ -262,14 +265,17 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
             } catch {}
           }
 
-          canvas.width = Math.floor(scaledViewport.width);
-          canvas.height = Math.floor(scaledViewport.height);
-          canvas.style.width = `${Math.floor(displayWidth)}px`;
-          canvas.style.height = `${Math.floor(displayWidth * ratio)}px`;
+          const renderedCssW = Math.floor(viewport.width);
+          const renderedCssH = Math.floor(viewport.height);
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${renderedCssW}px`;
+          canvas.style.height = `${renderedCssH}px`;
 
           const task = page.render({
             canvasContext: ctx,
-            viewport: scaledViewport,
+            viewport,
+            transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
             canvas,
           });
           renderTaskRef.current = task;
@@ -293,7 +299,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           renderTaskRef.current = null;
         }
       };
-    }, [pdfDoc, pageNum, shouldRender, displayWidth, defaultAspectRatio, retryCount]);
+    }, [pdfDoc, pageNum, shouldRender, cssWidth, defaultAspectRatio, retryCount]);
 
     const filterParts: string[] = [];
     if (palette.isDark && invertInDark) {
@@ -309,27 +315,36 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
       filterParts.push(`brightness(${brightness.toFixed(2)})`);
     }
 
+    const canvasStyle: React.CSSProperties = {
+      width: isZoomed ? `${cssWidth}px` : '100%',
+      height: isZoomed ? `${estHeight}px` : 'auto',
+      ...(filterParts.length > 0 ? { filter: filterParts.join(' ') } : {}),
+    };
+
     return (
       <div
         ref={(el) => onRegisterRef(pageNum, el)}
         data-page-number={pageNum}
-        className={`relative mx-auto overflow-hidden rounded-[3px] border transition-shadow ${palette.pageBg} ${
+        className={`relative block mx-auto box-content overflow-hidden rounded-[3px] border transition-shadow ${
+          isZoomed ? 'max-w-none' : 'max-w-full'
+        } ${palette.pageBg} ${
           palette.isDark
             ? 'shadow-[0_10px_30px_-10px_rgba(0,0,0,0.75)]'
             : 'shadow-[0_6px_22px_-8px_rgba(24,24,27,0.18),0_1px_3px_rgba(24,24,27,0.06)]'
         }`}
         style={{
-          width: `${Math.floor(displayWidth)}px`,
-          height: `${estHeight}px`,
+          width: `${cssWidth}px`,
+          height: isZoomed ? `${estHeight}px` : undefined,
+          aspectRatio: !isZoomed ? `${cssWidth} / ${estHeight}` : undefined,
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
         <canvas
           ref={canvasRef}
           className={`block mx-auto select-none transition-opacity duration-200 ${
-            status === 'done' ? 'opacity-100' : 'opacity-0'
-          }`}
-          style={filterParts.length > 0 ? { filter: filterParts.join(' ') } : undefined}
+            isZoomed ? 'max-w-none' : 'max-w-full h-auto'
+          } ${status === 'done' ? 'opacity-100' : 'opacity-0'}`}
+          style={canvasStyle}
         />
 
         {status !== 'done' && (
@@ -501,18 +516,37 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     };
   }, [user?.id, book.id]);
 
-  // Responsive container dimensions
+  // Responsive container inner content dimensions via ResizeObserver
   useEffect(() => {
+    const el = scrollContainerRef.current;
     const update = () => {
-      const el = scrollContainerRef.current;
-      setViewportSize({
-        w: el?.clientWidth || window.innerWidth,
-        h: el?.clientHeight || window.innerHeight,
-      });
+      const node = scrollContainerRef.current;
+      if (node) {
+        const cs = window.getComputedStyle(node);
+        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const innerW = Math.max(0, Math.floor(node.clientWidth - padX));
+        const innerH = Math.max(0, Math.floor(node.clientHeight));
+        setViewportSize((prev) =>
+          prev.w === innerW && prev.h === innerH ? prev : { w: innerW, h: innerH }
+        );
+      } else {
+        const w = Math.floor(window.innerWidth);
+        const h = Math.floor(window.innerHeight);
+        setViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
     };
     update();
+
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(update);
+      ro.observe(el);
+    }
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
   // Fullscreen listener
@@ -1008,14 +1042,15 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   };
 
-  // Compute optimal page width for Fit Width vs Fit Page (stable across chrome visibility toggles)
-  const horizontalPad = viewportSize.w < 640 ? 20 : 72;
-  const maxWidthByContainer = Math.min(860, Math.max(260, viewportSize.w - horizontalPad));
+  // Compute optimal page width for Fit Width vs Fit Page (viewportSize.w is inner width minus padding)
+  const borderBuffer = 4; // accounts for 1px left/right page border in box-content
+  const maxWidthByContainer = Math.min(860, Math.max(200, viewportSize.w - borderBuffer));
   const availHeight = Math.max(320, viewportSize.h - 120);
-  const widthForFitPage = Math.max(240, Math.floor(availHeight / Math.max(0.5, defaultAspectRatio)));
+  const widthForFitPage = Math.max(200, Math.floor(availHeight / Math.max(0.5, defaultAspectRatio)));
   const basePageWidth =
     fitMode === 'page' ? Math.min(maxWidthByContainer, widthForFitPage) : maxWidthByContainer;
-  const displayWidth = Math.round(basePageWidth * zoom);
+  const displayWidth = Math.floor(basePageWidth * zoom);
+  const isZoomed = zoom > 1.001;
 
   // Anchor scroll position to the active page when zooming or resizing in scroll mode
   useEffect(() => {
@@ -1753,7 +1788,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Vertical Continuous Scroll */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'scroll' && (
-          <div className="w-max min-w-full flex flex-col items-center gap-4 sm:gap-5">
+          <div className={`block space-y-4 sm:space-y-5 ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}>
             {Array.from({ length: numPages }, (_, idx) => {
               const pageNum = idx + 1;
               const shouldRender = Math.abs(pageNum - currentPage) <= RENDER_WINDOW;
@@ -1764,6 +1799,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   pageNum={pageNum}
                   shouldRender={shouldRender}
                   displayWidth={displayWidth}
+                  isZoomed={isZoomed}
                   defaultAspectRatio={defaultAspectRatio}
                   theme={readerTheme}
                   invertInDark={invertInDark}
@@ -1778,12 +1814,13 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Single Page Mode */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'single' && (
-          <div className="w-max min-w-full min-h-full flex flex-col items-center justify-center">
+          <div className={`block ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}>
             <LazyPdfPage
               pdfDoc={pdfDoc}
               pageNum={currentPage}
               shouldRender
               displayWidth={displayWidth}
+              isZoomed={isZoomed}
               defaultAspectRatio={defaultAspectRatio}
               theme={readerTheme}
               invertInDark={invertInDark}

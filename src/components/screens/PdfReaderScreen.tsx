@@ -194,9 +194,12 @@ interface LazyPdfPageProps {
   onRegisterRef: (pageNum: number, el: HTMLDivElement | null) => void;
 }
 
-// Safe per-page backing-store ceiling so 240% zoom never hits iOS/Android GPU canvas limits (~16.7M px)
-const MAX_CANVAS_PIXELS = 8_000_000;
-const MAX_CANVAS_SIDE = 3072;
+// Safe per-page backing-store ceiling so up to 300% zoom stays crisp on 3x Android/iOS screens
+// without exceeding mobile GPU canvas texture limits (~16.7M px / 4096px side)
+const MAX_CANVAS_PIXELS = 12_000_000;
+const MAX_CANVAS_SIDE = 3600;
+const MIN_ZOOM = 0.75;
+const MAX_ZOOM = 3.0;
 
 const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
   ({
@@ -216,6 +219,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
     const lastRenderedWidthRef = useRef<number>(0);
+    const hasPaintedRef = useRef<boolean>(false);
     const [aspectRatio, setAspectRatio] = useState<number>(defaultAspectRatio);
     const [hasPainted, setHasPainted] = useState<boolean>(false);
     const [status, setStatus] = useState<'idle' | 'rendering' | 'done' | 'error'>('idle');
@@ -242,6 +246,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           canvas.height = 0;
         }
         lastRenderedWidthRef.current = 0;
+        hasPaintedRef.current = false;
         setHasPainted(false);
         setStatus('idle');
         return;
@@ -251,7 +256,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
 
       // Skip redundant re-rasterization if resolution barely changed (<= 2px)
       if (
-        hasPainted &&
+        hasPaintedRef.current &&
         retryCount === 0 &&
         Math.abs(lastRenderedWidthRef.current - targetRenderW) <= 2
       ) {
@@ -262,7 +267,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
       let offscreen: HTMLCanvasElement | null = null;
 
       // Keep the previously painted page visible while re-rendering a zoomed resolution
-      if (!hasPainted) {
+      if (!hasPaintedRef.current) {
         setStatus('rendering');
       }
 
@@ -281,12 +286,13 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           const cssScale = targetRenderW / baseViewport.width;
           const viewport = page.getViewport({ scale: cssScale });
 
-          // Dynamically cap DPR so zoomed canvases stay crisp without exceeding mobile GPU memory
-          const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+          // Render at true native DPR (up to 3x for sharp Bengali text on modern phones)
+          // while capping total backing pixels/side safely below mobile GPU ceilings
+          const rawDpr = Math.min(window.devicePixelRatio || 1, 3);
           const baseArea = Math.max(1, viewport.width * viewport.height);
           const dprByArea = Math.sqrt(MAX_CANVAS_PIXELS / baseArea);
           const dprBySide = MAX_CANVAS_SIDE / Math.max(1, viewport.width, viewport.height);
-          const dpr = Math.max(0.5, Math.min(rawDpr, dprByArea, dprBySide));
+          const dpr = Math.max(0.75, Math.min(rawDpr, dprByArea, dprBySide));
 
           const pixelW = Math.max(1, Math.floor(viewport.width * dpr));
           const pixelH = Math.max(1, Math.floor(viewport.height * dpr));
@@ -325,15 +331,18 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           // Atomic 1-frame swap onto the live canvas
           visible.width = pixelW;
           visible.height = pixelH;
+          visCtx.imageSmoothingEnabled = true;
+          visCtx.imageSmoothingQuality = 'high';
           visCtx.drawImage(offscreen, 0, 0);
 
           lastRenderedWidthRef.current = targetRenderW;
+          hasPaintedRef.current = true;
           setHasPainted(true);
           setStatus('done');
         } catch (err: any) {
           if (cancelled || err?.name === 'RenderingCancelledException') return;
           // If we already have a good painted frame, keep showing it instead of breaking the page
-          if (!hasPainted) {
+          if (!hasPaintedRef.current) {
             setStatus('error');
           }
         } finally {
@@ -499,6 +508,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   });
   const [fitMode, setFitMode] = useState<FitMode>('width');
   const [zoom, setZoom] = useState<number>(1);
+  const [sliderZoom, setSliderZoom] = useState<number | null>(null);
   const [chromeVisible, setChromeVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -511,6 +521,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   // Viewport sizing
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const zoomStageRef = useRef<HTMLDivElement | null>(null);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 900,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -533,6 +544,29 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const pointerDownRef = useRef<{ x: number; y: number; scrollTop: number; scrollLeft: number } | null>(null);
   const prevDisplayWidthRef = useRef<number>(0);
   const prevViewModeRef = useRef<ViewMode>(viewMode);
+  const zoomRef = useRef<number>(zoom);
+  zoomRef.current = zoom;
+  const pendingZoomAnchorRef = useRef<{
+    contentX: number;
+    contentY: number;
+    viewportX: number;
+    viewportY: number;
+    ratio: number;
+  } | null>(null);
+  const pinchStateRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    originX: number;
+    originY: number;
+    midX: number;
+    midY: number;
+    ratio: number;
+  } | null>(null);
+  const ignoreClicksUntilRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const zoomAnimTimerRef = useRef<number | null>(null);
 
   currentPageRef.current = currentPage;
   const palette = THEME_STYLES[readerTheme];
@@ -1161,38 +1195,256 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     setViewportSize((prev) => (Math.abs(prev.h - innerH) > 4 ? { ...prev, h: innerH } : prev));
   }, [fitMode]);
 
-  // Debounce PDF.js canvas rasterization width so dragging the zoom slider scales smoothly
-  // at 60fps via CSS first, then swaps in a crisp high-DPI bitmap once zoom settles.
+  // Debounce PDF.js canvas rasterization width so zooming scales smoothly on the GPU
+  // first, then atomically swaps in a crisp native-DPR bitmap once zoom settles.
   const [renderWidth, setRenderWidth] = useState<number>(displayWidth);
   useEffect(() => {
     if (displayWidth === renderWidth) return;
     const id = window.setTimeout(() => {
       setRenderWidth(displayWidth);
-    }, 160);
+    }, 140);
     return () => window.clearTimeout(id);
   }, [displayWidth, renderWidth]);
 
-  // Synchronously anchor scroll position around viewport center BEFORE paint when zooming/resizing
+  // Smooth GPU-composited animated zoom helper (for double-tap, +/- buttons, Reset)
+  const animateZoomTo = useCallback(
+    (targetZoom: number, focalClientX?: number, focalClientY?: number) => {
+      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(targetZoom.toFixed(3))));
+      const startZoom = zoomRef.current;
+      if (Math.abs(clamped - startZoom) < 0.005) return;
+
+      const container = scrollContainerRef.current;
+      const stage = zoomStageRef.current;
+      const ratio = clamped / startZoom;
+
+      if (!container || !stage || loadingStage !== 'ready') {
+        setZoom(clamped);
+        return;
+      }
+
+      if (zoomAnimTimerRef.current !== null) {
+        window.clearTimeout(zoomAnimTimerRef.current);
+        zoomAnimTimerRef.current = null;
+      }
+
+      const rect = container.getBoundingClientRect();
+      const vpX =
+        focalClientX !== undefined
+          ? Math.max(0, Math.min(rect.width, focalClientX - rect.left))
+          : container.clientWidth * 0.5;
+      const vpY =
+        focalClientY !== undefined
+          ? Math.max(0, Math.min(rect.height, focalClientY - rect.top))
+          : container.clientHeight * 0.5;
+
+      const stageRect = stage.getBoundingClientRect();
+      const originX = Math.max(0, vpX - (stageRect.left - rect.left));
+      const originY = Math.max(0, vpY - (stageRect.top - rect.top));
+
+      pendingZoomAnchorRef.current = {
+        contentX: container.scrollLeft + vpX,
+        contentY: container.scrollTop + vpY,
+        viewportX: vpX,
+        viewportY: vpY,
+        ratio,
+      };
+
+      stage.style.willChange = 'transform';
+      stage.style.transformOrigin = `${originX}px ${originY}px`;
+      stage.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      stage.style.transform = `scale(${ratio})`;
+
+      zoomAnimTimerRef.current = window.setTimeout(() => {
+        zoomAnimTimerRef.current = null;
+        setZoom(clamped);
+      }, 175);
+    },
+    [loadingStage]
+  );
+
+  // Live GPU-composited two-finger pinch-to-zoom & desktop Ctrl+Wheel zoom
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || loadingStage !== 'ready') return;
+
+    const getTouchDistance = (t0: Touch, t1: Touch) =>
+      Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const stage = zoomStageRef.current;
+        if (!stage) return;
+        if (zoomAnimTimerRef.current !== null) {
+          window.clearTimeout(zoomAnimTimerRef.current);
+          zoomAnimTimerRef.current = null;
+        }
+        const [t0, t1] = [e.touches[0], e.touches[1]];
+        const startDist = Math.max(10, getTouchDistance(t0, t1));
+        const rect = container.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+        const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+        const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+        const originX = midX - (stageRect.left - rect.left);
+        const originY = midY - (stageRect.top - rect.top);
+
+        stage.style.transition = 'none';
+        stage.style.willChange = 'transform';
+        stage.style.transformOrigin = `${originX}px ${originY}px`;
+
+        pinchStateRef.current = {
+          active: true,
+          startDist,
+          startZoom: zoomRef.current,
+          originX,
+          originY,
+          midX,
+          midY,
+          ratio: 1,
+        };
+        touchStartRef.current = null;
+        e.preventDefault();
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const ps = pinchStateRef.current;
+      if (!ps?.active || e.touches.length !== 2) return;
+      const stage = zoomStageRef.current;
+      if (!stage) return;
+
+      e.preventDefault();
+      const [t0, t1] = [e.touches[0], e.touches[1]];
+      const dist = getTouchDistance(t0, t1);
+      const rawZoom = ps.startZoom * (dist / ps.startDist);
+      const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, rawZoom));
+      const ratio = clampedZoom / ps.startZoom;
+      ps.ratio = ratio;
+
+      stage.style.transform = `scale(${ratio})`;
+    };
+
+    const finishPinch = () => {
+      const ps = pinchStateRef.current;
+      if (!ps?.active) return;
+      pinchStateRef.current = null;
+      ignoreClicksUntilRef.current = Date.now() + 280;
+
+      const stage = zoomStageRef.current;
+      const nextZoom = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, Number((ps.startZoom * ps.ratio).toFixed(3)))
+      );
+
+      if (Math.abs(nextZoom - ps.startZoom) < 0.015) {
+        if (stage) {
+          stage.style.transition = '';
+          stage.style.transform = '';
+          stage.style.transformOrigin = '';
+          stage.style.willChange = '';
+        }
+        return;
+      }
+
+      pendingZoomAnchorRef.current = {
+        contentX: container.scrollLeft + ps.midX,
+        contentY: container.scrollTop + ps.midY,
+        viewportX: ps.midX,
+        viewportY: ps.midY,
+        ratio: nextZoom / ps.startZoom,
+      };
+      setZoom(nextZoom);
+    };
+
+    // Trackpad pinch / Ctrl+Wheel smooth zoom on desktop
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = -e.deltaY * 0.0028;
+      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((zoomRef.current * (1 + delta)).toFixed(3))));
+      if (Math.abs(next - zoomRef.current) < 0.004) return;
+      const rect = container.getBoundingClientRect();
+      const vpX = e.clientX - rect.left;
+      const vpY = e.clientY - rect.top;
+      pendingZoomAnchorRef.current = {
+        contentX: container.scrollLeft + vpX,
+        contentY: container.scrollTop + vpY,
+        viewportX: vpX,
+        viewportY: vpY,
+        ratio: next / zoomRef.current,
+      };
+      setZoom(next);
+    };
+
+    container.addEventListener('touchstart', onTouchStart, { passive: false });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', finishPinch, { passive: true });
+    container.addEventListener('touchcancel', finishPinch, { passive: true });
+    container.addEventListener('wheel', onWheel, { passive: false });
+
+    return () => {
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', finishPinch);
+      container.removeEventListener('touchcancel', finishPinch);
+      container.removeEventListener('wheel', onWheel);
+    };
+  }, [loadingStage]);
+
+  // Cleanup pending zoom/tap timers on unmount
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current !== null) window.clearTimeout(singleTapTimerRef.current);
+      if (zoomAnimTimerRef.current !== null) window.clearTimeout(zoomAnimTimerRef.current);
+    };
+  }, []);
+
+  // Synchronously hand off GPU transform to real layout width & anchor scroll BEFORE paint
   useLayoutEffect(() => {
+    const stage = zoomStageRef.current;
+    if (stage) {
+      stage.style.transition = '';
+      stage.style.transform = '';
+      stage.style.transformOrigin = '';
+      stage.style.willChange = '';
+    }
+
     const prevW = prevDisplayWidthRef.current;
     prevDisplayWidthRef.current = displayWidth;
     if (loadingStage !== 'ready' || prevW <= 0 || prevW === displayWidth) {
+      pendingZoomAnchorRef.current = null;
       return;
     }
     const container = scrollContainerRef.current;
-    if (!container) return;
+    if (!container) {
+      pendingZoomAnchorRef.current = null;
+      return;
+    }
+
+    const anchor = pendingZoomAnchorRef.current;
+    pendingZoomAnchorRef.current = null;
     const scaleRatio = displayWidth / prevW;
     suppressObserverRef.current = true;
 
-    if (viewMode === 'scroll') {
-      const centerY = container.scrollTop + container.clientHeight * 0.5;
-      container.scrollTop = Math.max(0, Math.round(centerY * scaleRatio - container.clientHeight * 0.5));
-    }
-    if (displayWidth > container.clientWidth) {
-      const centerX = container.scrollLeft + container.clientWidth * 0.5;
-      container.scrollLeft = Math.max(0, Math.round(centerX * scaleRatio - container.clientWidth * 0.5));
+    if (anchor) {
+      if (viewMode === 'scroll') {
+        container.scrollTop = Math.max(0, Math.round(anchor.contentY * scaleRatio - anchor.viewportY));
+      }
+      if (displayWidth > container.clientWidth) {
+        container.scrollLeft = Math.max(0, Math.round(anchor.contentX * scaleRatio - anchor.viewportX));
+      } else {
+        container.scrollLeft = 0;
+      }
     } else {
-      container.scrollLeft = 0;
+      if (viewMode === 'scroll') {
+        const centerY = container.scrollTop + container.clientHeight * 0.5;
+        container.scrollTop = Math.max(0, Math.round(centerY * scaleRatio - container.clientHeight * 0.5));
+      }
+      if (displayWidth > container.clientWidth) {
+        const centerX = container.scrollLeft + container.clientWidth * 0.5;
+        container.scrollLeft = Math.max(0, Math.round(centerX * scaleRatio - container.clientWidth * 0.5));
+      } else {
+        container.scrollLeft = 0;
+      }
     }
 
     if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
@@ -1520,16 +1772,16 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setZoom(1)}
+                  onClick={() => animateZoomTo(1)}
                   className="font-mono tabular-nums text-[11px] text-[var(--brand)] hover:underline cursor-pointer"
                 >
-                  {Math.round(zoom * 100)}%
+                  {Math.round((sliderZoom ?? zoom) * 100)}%
                 </button>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+                  onClick={() => animateZoomTo(zoom - 0.25)}
                   className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
                   aria-label={t.reader.zoomOut}
                 >
@@ -1537,17 +1789,47 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 </button>
                 <input
                   type="range"
-                  min={0.6}
-                  max={2.4}
+                  min={MIN_ZOOM}
+                  max={MAX_ZOOM}
                   step={0.05}
-                  value={zoom}
-                  onChange={(e) => setZoom(Number(e.target.value))}
+                  value={sliderZoom ?? zoom}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setSliderZoom(next);
+                    const container = scrollContainerRef.current;
+                    const stage = zoomStageRef.current;
+                    if (container && stage && loadingStage === 'ready') {
+                      const rect = container.getBoundingClientRect();
+                      const stageRect = stage.getBoundingClientRect();
+                      const originX = container.clientWidth * 0.5 - (stageRect.left - rect.left);
+                      const originY = container.clientHeight * 0.5 - (stageRect.top - rect.top);
+                      stage.style.transition = 'none';
+                      stage.style.willChange = 'transform';
+                      stage.style.transformOrigin = `${originX}px ${originY}px`;
+                      stage.style.transform = `scale(${next / zoomRef.current})`;
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    const finalVal = Number((e.target as HTMLInputElement).value);
+                    setSliderZoom(null);
+                    setZoom(finalVal);
+                  }}
+                  onTouchEnd={(e) => {
+                    const finalVal = Number((e.target as HTMLInputElement).value);
+                    setSliderZoom(null);
+                    setZoom(finalVal);
+                  }}
+                  onKeyUp={(e) => {
+                    const finalVal = Number((e.target as HTMLInputElement).value);
+                    setSliderZoom(null);
+                    setZoom(finalVal);
+                  }}
                   aria-label={lang === 'bn' ? 'জুম' : 'Zoom'}
                   className="flex-1 accent-[var(--brand)] cursor-pointer"
                 />
                 <button
                   type="button"
-                  onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
+                  onClick={() => animateZoomTo(zoom + 0.25)}
                   className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
                   aria-label={t.reader.zoomIn}
                 >
@@ -1739,10 +2021,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Main Reading Canvas Viewport */}
+      {/* Main Reading Canvas Viewport (touch-pan prevents blurry browser-level optical pinch-zoom) */}
       <div
         ref={scrollContainerRef}
-        className={`flex-1 min-h-0 overflow-auto overscroll-contain relative px-2.5 sm:px-6 ${
+        className={`flex-1 min-h-0 overflow-auto overscroll-contain touch-pan-x touch-pan-y relative px-2.5 sm:px-6 ${
           loadingStage === 'ready' ? 'pt-20 pb-28' : 'py-16'
         }`}
         onPointerDown={(e) => {
@@ -1756,6 +2038,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         }}
         onClick={(e) => {
           if (loadingStage !== 'ready') return;
+          if (Date.now() < ignoreClicksUntilRef.current) return;
           const down = pointerDownRef.current;
           pointerDownRef.current = null;
           if (down) {
@@ -1772,28 +2055,59 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           }
           const target = e.target as HTMLElement;
           if (target.closest('button, input, aside, a, header, footer')) return;
-          if (viewMode === 'single') {
-            const rect = scrollContainerRef.current?.getBoundingClientRect();
-            if (rect) {
-              const relX = (e.clientX - rect.left) / rect.width;
-              if (relX < 0.24 && currentPage > 1) {
-                goToPage(currentPage - 1);
-                return;
-              }
-              if (relX > 0.76 && currentPage < numPages) {
-                goToPage(currentPage + 1);
-                return;
+
+          // Double-tap to smoothly zoom in/out around the tapped word
+          const now = Date.now();
+          const prevTap = lastTapRef.current;
+          if (prevTap && now - prevTap.time < 280 && Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 36) {
+            lastTapRef.current = null;
+            if (singleTapTimerRef.current !== null) {
+              window.clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            const nextZoom = zoomRef.current > 1.15 ? 1 : 2.0;
+            animateZoomTo(nextZoom, e.clientX, e.clientY);
+            return;
+          }
+          lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+
+          const clickX = e.clientX;
+          if (singleTapTimerRef.current !== null) window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = window.setTimeout(() => {
+            singleTapTimerRef.current = null;
+            if (viewMode === 'single' && zoomRef.current <= 1.05) {
+              const rect = scrollContainerRef.current?.getBoundingClientRect();
+              if (rect) {
+                const relX = (clickX - rect.left) / rect.width;
+                if (relX < 0.24 && currentPageRef.current > 1) {
+                  goToPage(currentPageRef.current - 1);
+                  return;
+                }
+                if (relX > 0.76 && currentPageRef.current < numPages) {
+                  goToPage(currentPageRef.current + 1);
+                  return;
+                }
               }
             }
-          }
-          setChromeVisible((v) => !v);
+            setChromeVisible((v) => !v);
+          }, 220);
         }}
         onTouchStart={(e) => {
-          if (viewMode !== 'single' || e.touches.length !== 1) return;
+          if (viewMode !== 'single' || e.touches.length !== 1 || pinchStateRef.current?.active) return;
+          if (zoomRef.current > 1.05) return;
           touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
         }}
         onTouchEnd={(e) => {
-          if (viewMode !== 'single' || !touchStartRef.current || e.changedTouches.length !== 1) return;
+          if (
+            viewMode !== 'single' ||
+            !touchStartRef.current ||
+            e.changedTouches.length !== 1 ||
+            pinchStateRef.current?.active ||
+            Date.now() < ignoreClicksUntilRef.current
+          ) {
+            touchStartRef.current = null;
+            return;
+          }
           const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
           const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
           touchStartRef.current = null;
@@ -1916,7 +2230,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Vertical Continuous Scroll */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'scroll' && (
-          <div className={`block space-y-4 sm:space-y-5 ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}>
+          <div
+            ref={zoomStageRef}
+            className={`block space-y-4 sm:space-y-5 ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}
+          >
             {Array.from({ length: numPages }, (_, idx) => {
               const pageNum = idx + 1;
               const shouldRender = Math.abs(pageNum - currentPage) <= RENDER_WINDOW;
@@ -1943,7 +2260,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Single Page Mode */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'single' && (
-          <div className={`block ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}>
+          <div
+            ref={zoomStageRef}
+            className={`block ${isZoomed ? 'w-max min-w-full' : 'w-full'}`}
+          >
             <LazyPdfPage
               pdfDoc={pdfDoc}
               pageNum={currentPage}
@@ -1961,6 +2281,19 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* Compact 1-tap Reset Zoom button when zoomed in with hidden chrome */}
+      {loadingStage === 'ready' && isZoomed && !chromeVisible && (
+        <button
+          type="button"
+          onClick={() => animateZoomTo(1)}
+          aria-label={lang === 'bn' ? 'জুম রিসেট' : 'Reset zoom'}
+          className={`fixed bottom-4 right-4 z-30 h-9 px-3 rounded-lg border shadow-md backdrop-blur-md flex items-center gap-1.5 text-xs font-mono tabular-nums font-medium cursor-pointer transition-opacity ${palette.panelBg} ${palette.border}`}
+        >
+          <RotateCcw className="w-3.5 h-3.5 text-[var(--brand)]" />
+          <span>{Math.round(zoom * 100)}%</span>
+        </button>
+      )}
 
       {/* Floating Bottom Reading Dock */}
       {loadingStage === 'ready' && numPages > 0 && (

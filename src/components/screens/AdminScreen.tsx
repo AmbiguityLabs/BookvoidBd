@@ -34,7 +34,8 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, CircularLoader } from '../ui/States';
+import { EmptyState } from '../ui/States';
+import { BookCoverVisual } from '../ui/BookCard';
 
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
 
@@ -392,7 +393,7 @@ export const AdminScreen: React.FC = () => {
       {/* Header & Tabs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-serif">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
             {t.admin?.title || 'Editorial & Moderation'}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
@@ -473,16 +474,10 @@ export const AdminScreen: React.FC = () => {
 
       {/* Main Tab Content */}
       {loading ? (
-        <div className="flex flex-col gap-4 py-6 animate-fade-in">
-          <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit text-xs text-[var(--muted)] select-none">
-            <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
-            <span className="font-medium">{t.states?.loading || 'তথ্য লোড হচ্ছে...'}</span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] animate-pulse" />
-            ))}
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4 animate-fade-in">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] animate-pulse" />
+          ))}
         </div>
       ) : (
         <>
@@ -495,30 +490,30 @@ export const AdminScreen: React.FC = () => {
                   description={lang === 'bn' ? 'বর্তমানে পর্যালোচনার জন্য কোনো বই অবশিষ্ট নেই।' : 'No submissions awaiting moderation.'}
                 />
               ) : (
-                <div className="flex flex-col gap-3">
+                <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
                   {pendingBooks.map((book) => (
                     <div
                       key={book.id}
-                      className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex items-start gap-4 min-w-0">
-                        <div className="w-14 h-20 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-serif text-2xl font-bold shrink-0 shadow-xs">
-                          {book.title.charAt(0)}
+                        <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                          <BookCoverVisual book={book} size="sm" />
                         </div>
                         <div className="flex flex-col min-w-0">
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold uppercase tracking-wider">
+                          <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold">
                             {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review'}
                           </span>
-                          <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
+                          <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
                             {book.title}
                           </h3>
                           <p className="text-xs text-[var(--muted)] mt-0.5">
                             {book.author} · {book.category}
                           </p>
-                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-2">
+                          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mt-1.5 tabular-nums">
                             <span>{formatFileSize(book.size_bytes || 0)}</span>
-                            <span>·</span>
-                            <span className="truncate max-w-[200px]">SHA: {book.sha256?.slice(0, 10)}...</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono text-[11px] truncate max-w-[200px]">SHA: {book.sha256?.slice(0, 10)}...</span>
                           </div>
                         </div>
                       </div>
@@ -919,32 +914,18 @@ export const AdminScreen: React.FC = () => {
                       </Button>
                     </div>
 
-                    {/* Database Lock & Disaster Recovery Daily Backups */}
-                    <div className="mt-6 pt-6 border-t border-[var(--line)]">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)]">
+                    {/* Catalog Backup Export */}
+                    <div className="sm:col-span-2 mt-2 pt-5 border-t border-[var(--line)]">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)]">
                         <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                            <span className="text-sm font-bold text-[var(--ink)]">
-                              {lang === 'bn' ? 'ডাটাবেস সুরক্ষা ও স্বয়ংক্রিয় ব্যাকআপ' : 'Database Security & Daily Backup'}
-                            </span>
-                          </div>
+                          <span className="text-sm font-bold font-display text-[var(--ink)]">
+                            {lang === 'bn' ? 'ক্যাটালগ ডাটাবেস ব্যাকআপ' : 'Catalog Metadata Backup'}
+                          </span>
                           <p className="text-xs text-[var(--muted)] leading-relaxed max-w-xl">
                             {lang === 'bn'
-                              ? 'প্রতিদিন স্বয়ংক্রিয় স্ন্যাপশট সংরক্ষিত হয়। দুর্যোগ পুনরুদ্ধার বা অফলাইন আর্কাইভিংয়ের জন্য পূর্ণ ক্যাটালগ (বই, ক্যাটাগরি, ট্যাগ ও রিকোয়েস্ট) ডাউনলোড করুন।'
-                              : 'Continuous snapshots enabled with daily 24h retention. Download an export of all catalog metadata, categories, tags, and requests for disaster recovery.'}
+                              ? 'অফলাইন আর্কাইভিংয়ের জন্য পূর্ণ ক্যাটালগ (বই, ক্যাটাগরি, ট্যাগ ও রিকোয়েস্ট) JSON ফরম্যাটে ডাউনলোড করুন।'
+                              : 'Download a full JSON export of catalog metadata, categories, tags, and book requests for archival backup.'}
                           </p>
-                          <div className="flex flex-wrap items-center gap-2 mt-1">
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                              RLS: Enforced
-                            </span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                              AES-256 Storage
-                            </span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                              Daily Snapshots: Active
-                            </span>
-                          </div>
                         </div>
                         <Button
                           size="sm"

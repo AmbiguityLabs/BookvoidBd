@@ -16,7 +16,7 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, ErrorState, CircularLoader } from '../ui/States';
+import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 
 interface DemandScreenProps {
@@ -222,22 +222,21 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Toast Notification Banner */}
       {toastMsg && (
-        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
-          <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
+        <div
+          role="status"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-3 rounded-xl shadow-elevated flex items-center gap-2.5 animate-fade-in"
+        >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
       )}
 
       {/* Screen Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line)] pb-5">
-        <div className="flex flex-col gap-1 max-w-xl">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--vote)]" />
-            <h1 className="text-xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
-              {t.demand.title}
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed mt-1">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
+        <div className="flex flex-col gap-1.5 max-w-xl">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+            {t.demand.title}
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
             {t.demand.subtitle}
           </p>
         </div>
@@ -317,28 +316,20 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
       {/* Main Demands List */}
       {loading ? (
-        <div className="flex flex-col gap-3.5 py-2 animate-fade-in">
-          {/* Circular standard loader alongside the skeleton items */}
-          <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit text-xs text-[var(--muted)] select-none">
-            <CircularLoader size="sm" strokeWidth={2} className="text-[var(--vote)] shrink-0" />
-            <span className="font-medium">
-              {lang === 'bn' ? 'বইয়ের চাহিদার তালিকা লোড হচ্ছে...' : 'Loading community demands...'}
-            </span>
-          </div>
-          <div className="flex flex-col gap-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="p-5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-4 animate-pulse"
-              >
-                <div className="flex flex-col gap-2 flex-1">
-                  <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
-                  <div className="h-4 bg-[var(--surface-subtle)] rounded w-1/3" />
-                </div>
-                <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl" />
+        <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] animate-fade-in">
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="p-4 sm:p-5 flex items-center justify-between gap-4 animate-pulse"
+            >
+              <div className="flex flex-col gap-2 flex-1">
+                <div className="h-3 bg-[var(--surface-subtle)] rounded w-24" />
+                <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
+                <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-1/3" />
               </div>
-            ))}
-          </div>
+              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl shrink-0" />
+            </div>
+          ))}
         </div>
       ) : error ? (
         <ErrorState message={error} onRetry={loadRequests} />
@@ -353,80 +344,87 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
           }}
         />
       ) : (
-        <div className="flex flex-col gap-3.5">
-          {requests.map((req, idx) => {
-            const isTop = idx === 0 && statusFilter === 'open' && req.vote_count > 0;
-            return (
-              <div
-                key={req.id}
-                className={`p-4 sm:p-5 rounded-2xl bg-[var(--surface)] border transition-all duration-200 flex items-center justify-between gap-4 shadow-2xs hover:shadow-xs ${
-                  isTop
-                    ? 'border-[var(--brand)]/80 ring-1 ring-[var(--brand)]/20'
-                    : 'border-[var(--line)]'
-                }`}
-              >
-                {/* Left: Metadata */}
-                <div className="flex flex-col min-w-0 flex-1 pr-2">
-                  <div className="flex items-center gap-2 mb-1.5 text-xs">
-                    {isTop && (
-                      <span className="text-[10px] font-bold text-[var(--brand)] bg-[var(--brand-50)] dark:bg-[var(--brand-950)] px-2 py-0.5 rounded-md font-mono">
-                        ★ {t.demand.topBadge}
-                      </span>
+        <div className="flex flex-col gap-5">
+          <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
+            {requests.map((req, idx) => {
+              const isTop = idx === 0 && currentPage === 1 && statusFilter === 'open' && req.vote_count > 0;
+              return (
+                <div
+                  key={req.id}
+                  className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/50 transition-colors"
+                >
+                  {/* Left: Metadata */}
+                  <div className="flex flex-col min-w-0 flex-1 pr-2">
+                    {(isTop || req.status === 'fulfilled' || req.category_name) && (
+                      <div className="flex items-center gap-1.5 mb-1 text-xs flex-wrap">
+                        {isTop && (
+                          <span className="font-semibold text-[var(--vote)]">
+                            {t.demand.topBadge}
+                          </span>
+                        )}
+                        {isTop && (req.status === 'fulfilled' || req.category_name) && (
+                          <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                        )}
+                        {req.status === 'fulfilled' && (
+                          <span className="font-semibold text-[var(--ok)]">
+                            {t.demand.fulfilledBadge}
+                          </span>
+                        )}
+                        {req.status === 'fulfilled' && req.category_name && (
+                          <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                        )}
+                        {req.category_name && (
+                          <span className="text-[var(--muted)]">
+                            {req.category_name}
+                          </span>
+                        )}
+                      </div>
                     )}
-                    {req.status === 'fulfilled' && (
-                      <span className="text-[10px] font-bold text-[var(--ok)] bg-[var(--ok-bg)] px-2 py-0.5 rounded-md">
-                        ✓ {t.demand.fulfilledBadge}
-                      </span>
-                    )}
-                    {req.category_name && (
-                      <span className="text-xs text-[var(--muted)]">
-                        {req.category_name}
-                      </span>
+
+                    <h3 className="text-base sm:text-lg font-display font-bold text-[var(--ink)] leading-snug">
+                      {req.title}
+                    </h3>
+
+                    <p className="text-xs text-[var(--muted)] mt-1">
+                      <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
+                      <span className="font-medium text-[var(--ink)]">{req.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}</span>
+                      {req.note && (
+                        <>
+                          <span className="mx-1.5 text-[var(--text-muted)]" aria-hidden="true">·</span>
+                          <span className="italic">{req.note}</span>
+                        </>
+                      )}
+                    </p>
+
+                    {/* If fulfilled, direct action to open book */}
+                    {req.status === 'fulfilled' && req.fulfilled_book_id && onSelectBook && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenFulfilledBook(req.fulfilled_book_id!)}
+                          className="text-xs font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{lang === 'bn' ? 'বইটি লাইব্রেরিতে দেখুন' : 'Open book in catalog'}</span>
+                          <span aria-hidden="true">→</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  <h3 className="text-base sm:text-lg font-display font-bold text-[var(--ink)] leading-snug">
-                    {req.title}
-                  </h3>
-                  
-                  <p className="text-xs text-[var(--muted)] mt-1">
-                    <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
-                    <span className="font-medium text-[var(--ink)]">{req.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}</span>
-                    {req.note && (
-                      <>
-                        <span className="mx-1.5 text-[var(--text-muted)]" aria-hidden="true">·</span>
-                        <span className="italic">{req.note}</span>
-                      </>
-                    )}
-                  </p>
-
-                  {/* If fulfilled, direct action to open book */}
-                  {req.status === 'fulfilled' && req.fulfilled_book_id && onSelectBook && (
-                    <div className="mt-3">
-                      <button
-                        onClick={() => handleOpenFulfilledBook(req.fulfilled_book_id!)}
-                        className="text-xs font-semibold text-[var(--brand)] hover:underline flex items-center gap-1.5"
-                      >
-                        <span>{lang === 'bn' ? 'বইটি লাইব্রেরিতে দেখুন' : 'Open book in catalog'}</span>
-                        <span>→</span>
-                      </button>
+                  {/* Right: VoteButton */}
+                  {req.status === 'open' && (
+                    <div className="shrink-0">
+                      <VoteButton
+                        count={req.vote_count}
+                        iVoted={!!req.i_voted}
+                        onToggle={() => handleVoteToggle(req)}
+                      />
                     </div>
                   )}
                 </div>
-
-                {/* Right: VoteButton */}
-                {req.status === 'open' && (
-                  <div className="shrink-0">
-                    <VoteButton
-                      count={req.vote_count}
-                      iVoted={!!req.i_voted}
-                      onToggle={() => handleVoteToggle(req)}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
 
           {/* Demands Pagination */}
           <Pagination

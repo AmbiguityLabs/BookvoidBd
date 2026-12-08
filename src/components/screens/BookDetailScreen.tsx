@@ -10,6 +10,7 @@ import {
   setLike,
   submitReport,
   getPublicProfile,
+  supabase,
 } from '../../api/supabase';
 import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
@@ -19,14 +20,13 @@ import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Rating } from '../ui/Rating';
-import { BookCard } from '../ui/BookCard';
+import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { CircularLoader } from '../ui/CircularLoader';
 import type { ImageEditorResult } from '../../utils/image';
-import { supabase } from '../../api/supabase';
-import { Crop, Camera, Sparkles, Upload } from 'lucide-react';
+import { Crop, Camera, Upload } from 'lucide-react';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -191,7 +191,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       await setBookmark(user.id, book.id, next);
     } catch (err) {
       console.warn('Bookmark update error:', err);
-      setBookmarked(!next); // revert on error
+      setBookmarked(!next);
     }
   };
 
@@ -207,7 +207,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       await setLike(user.id, book.id, next);
     } catch (err) {
       console.warn('Like update error:', err);
-      setLiked(!next); // revert on error
+      setLiked(!next);
       setLikeCount((c) => Math.max(0, c + (!next ? 1 : -1)));
     }
   };
@@ -219,7 +219,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — e-bookBd বাংলা ই-বুক লাইব্রেরিতে পড়ুন ও বিনামূল্যে ডাউনলোড করুন।`
       : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} on e-bookBd.`;
 
-    // Attempt native Web Share API
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
@@ -230,27 +229,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         showToast(lang === 'bn' ? 'সফলভাবে শেয়ার করা হয়েছে!' : 'Shared successfully!');
         return;
       } catch (err: any) {
-        if (err?.name === 'AbortError') return; // User closed native sheet
+        if (err?.name === 'AbortError') return;
       }
     }
 
-    // Graceful fallback: clipboard copy
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-      } else {
-        const textArea = document.createElement('textarea');
-        textArea.value = shareUrl;
-        document.body.appendChild(textArea);
-        textArea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textArea);
-      }
-      showToast(lang === 'bn' ? 'লিংক ক্লিপবোর্ডে কপি করা হয়েছে!' : 'Link copied to clipboard!');
-    } catch {
-      // If clipboard is also blocked, open the rich share modal
-      setIsShareOpen(true);
-    }
+    setIsShareOpen(true);
   };
 
   const handleDownload = async () => {
@@ -336,7 +319,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
     const cleanDetails = reportDetails.trim();
     if (cleanDetails.length > 500) {
-      alert(lang === 'bn' ? 'অভিযোগের বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Report details cannot exceed 500 characters.');
+      showToast(lang === 'bn' ? 'অভিযোগের বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Report details cannot exceed 500 characters.');
       return;
     }
 
@@ -349,48 +332,51 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         setReportDetails('');
       }, 2000);
     } catch (err: any) {
-      alert(err?.message || (lang === 'bn' ? 'রিপোর্ট পাঠানো যায়নি।' : 'Could not send report.'));
+      showToast(err?.message || (lang === 'bn' ? 'রিপোর্ট পাঠানো যায়নি।' : 'Could not send report.'));
     }
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
-      {/* Toast Notification */}
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 sm:pb-16 flex flex-col gap-8">
+      {/* Clean Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">
-          <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
-          <span className="text-xs sm:text-sm font-medium">{toastMessage}</span>
+        <div
+          role="status"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-xl shadow-elevated text-xs sm:text-sm font-medium animate-fade-in"
+        >
+          {toastMessage}
         </div>
       )}
 
-      {/* Top Back Nav Button */}
-      <div className="flex items-center justify-between">
+      {/* Top Navigation & Report Row */}
+      <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
         <button
+          type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1.5 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg touch-press"
+          className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg touch-press cursor-pointer"
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
           </svg>
           <span>{lang === 'bn' ? 'তালিকায় ফিরে যান' : 'Back to Catalog'}</span>
         </button>
 
         <button
+          type="button"
           onClick={() => {
             if (!user) openAuthModal('signin');
             else setIsReportOpen(true);
           }}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors"
+          className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer"
         >
           {t.book.report}
         </button>
       </div>
 
-      {/* Main Book Detail Canvas */}
+      {/* Main Book Detail Layout */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
-        {/* Cover Column with Realistic 3D Physical Book Frame */}
-        <div className="md:col-span-4 lg:col-span-4 max-w-[280px] sm:max-w-[320px] mx-auto md:mx-0 w-full flex flex-col items-center">
-          {/* Hidden File Input for Direct Cover Upload */}
+        {/* Cover Column */}
+        <div className="md:col-span-4 max-w-[260px] sm:max-w-[300px] mx-auto md:mx-0 w-full flex flex-col items-center">
           <input
             ref={coverFileInputRef}
             type="file"
@@ -399,51 +385,19 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             onChange={handleCoverFileChange}
           />
 
-          <div className="aspect-[2/3] w-full rounded-2xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)] relative group">
-            {currentCoverUrl ? (
-              <img
-                src={currentCoverUrl}
-                alt={book.title}
-                width={600}
-                height={900}
-                fetchPriority="high"
-                decoding="async"
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] via-[#0F1E1C] to-[#0A1413] p-6 flex flex-col justify-between text-white relative select-none">
-                <span className="text-[10px] font-mono tracking-widest uppercase opacity-70 relative z-10">
-                  {book.language === 'bn' ? 'বাংলা সংস্করণ' : book.language?.toUpperCase() || 'EDITION'}
-                </span>
-                {canEditCover ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      coverFileInputRef.current?.click();
-                    }}
-                    className="relative z-10 px-3.5 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-semibold flex items-center justify-center gap-2 border border-white/25 transition-all cursor-pointer shadow-md my-auto hover:scale-105 active:scale-95"
-                  >
-                    <Camera className="w-4 h-4 text-[#8CE0D6]" />
-                    <span>{lang === 'bn' ? 'কভার ফটো আপলোড করুন' : 'Upload Cover Photo'}</span>
-                  </button>
-                ) : (
-                  <div className="text-6xl font-display italic font-bold text-center text-[#8CE0D6] drop-shadow-md relative z-10 my-auto">
-                    {book.title.charAt(0)}
-                  </div>
-                )}
-                <div className="h-4 relative z-10" />
-              </div>
-            )}
+          <div className="aspect-[2/3] w-full rounded-lg overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)] relative group">
+            <BookCoverVisual
+              book={{ ...book, cover_url: currentCoverUrl }}
+              size="lg"
+              priority
+            />
 
             {canEditCover && (
-              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-white backdrop-blur-2xs">
+              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-white backdrop-blur-2xs z-20">
                 <button
                   type="button"
                   onClick={() => coverFileInputRef.current?.click()}
-                  className="w-full max-w-[200px] py-2 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-transform active:scale-95 cursor-pointer"
-                  title={lang === 'bn' ? 'নতুন কভার আপলোড করুন' : 'Upload New Cover'}
+                  className="w-full max-w-[190px] py-2 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'নতুন কভার আপলোড' : 'Upload New Cover'}</span>
@@ -455,8 +409,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       setCoverFileForEditor(null);
                       setIsCoverEditorOpen(true);
                     }}
-                    className="w-full max-w-[200px] py-2 px-3 bg-white/20 hover:bg-white/30 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
-                    title={lang === 'bn' ? 'ক্রপ ও এডিট করুন' : 'Crop & Adjust'}
+                    className="w-full max-w-[190px] py-2 px-3 bg-white/20 hover:bg-white/30 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
                   >
                     <Crop className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'ক্রপ ও এডিট' : 'Crop & Adjust'}</span>
@@ -472,9 +425,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 type="button"
                 disabled={isUpdatingCover}
                 onClick={() => coverFileInputRef.current?.click()}
-                className="flex-1 py-2 px-3 bg-[var(--brand)]/10 hover:bg-[var(--brand)]/15 border border-[var(--brand)]/30 text-[var(--brand)] text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 min-h-[38px] py-1.5 px-3 bg-[var(--surface)] hover:bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-3.5 h-3.5 text-[var(--brand)]" />
                 <span>
                   {currentCoverUrl
                     ? lang === 'bn' ? 'কভার পরিবর্তন' : 'Change Cover'
@@ -490,7 +443,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     setCoverFileForEditor(null);
                     setIsCoverEditorOpen(true);
                   }}
-                  className="py-2 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs hover:bg-[var(--brand)]/5 disabled:opacity-50"
+                  className="min-h-[38px] py-1.5 px-3 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                   title={lang === 'bn' ? 'ক্রপ ও রিসাইজ করুন' : 'Crop & Resize'}
                 >
                   <Crop className="w-3.5 h-3.5" />
@@ -502,12 +455,12 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </div>
 
         {/* Info Column */}
-        <div className="md:col-span-8 lg:col-span-8 flex flex-col gap-6">
+        <div className="md:col-span-8 flex flex-col gap-6">
           <div>
-            <span className="text-xs font-mono font-bold text-[var(--brand)] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-[var(--brand)]">
               {book.category}
             </span>
-            <h1 className="text-2xl sm:text-4xl font-display font-bold text-[var(--ink)] tracking-tight mt-1.5 leading-[1.25]">
+            <h1 className="text-2xl sm:text-4xl font-display font-bold text-[var(--ink)] tracking-tight mt-1 leading-[1.22]">
               {book.title}
             </h1>
             <p className="text-base sm:text-lg text-[var(--muted)] mt-1.5 font-normal">
@@ -517,9 +470,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
             {/* Contributor / Uploader Link */}
             {book.uploader_id && (
-              <div className="flex items-center gap-2 mt-2.5">
+              <div className="flex items-center gap-2 mt-3">
                 <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'কন্ট্রিবিউটর: ' : 'Contributor: '}
+                  {lang === 'bn' ? 'কন্ট্রিবিউটর:' : 'Contributed by'}
                 </span>
                 <button
                   type="button"
@@ -533,7 +486,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       className="w-5 h-5 rounded-full object-cover border border-[var(--line)]"
                     />
                   ) : (
-                    <span className="w-5 h-5 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-5 h-5 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] flex items-center justify-center font-semibold text-[10px]">
                       {(uploaderProfile?.display_name || 'U').charAt(0).toUpperCase()}
                     </span>
                   )}
@@ -544,40 +497,40 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             )}
           </div>
 
-          {/* Key Metrics Strip (Clean unboxed typography) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--line)] text-xs sm:text-sm">
+          {/* Archival Specification Strip */}
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--line)] text-xs sm:text-sm">
             <div>
-              <span className="text-[var(--text-muted)] block text-xs">{t.book.pages}</span>
-              <span className="font-semibold text-[var(--ink)] font-mono text-sm">
+              <dt className="text-[var(--text-muted)] text-xs">{t.book.pages}</dt>
+              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
                 {book.pages ? formatNumber(book.pages) : '—'}
-              </span>
+              </dd>
             </div>
             <div>
-              <span className="text-[var(--text-muted)] block text-xs">{t.book.size}</span>
-              <span className="font-semibold text-[var(--ink)] font-mono text-sm">
+              <dt className="text-[var(--text-muted)] text-xs">{t.book.size}</dt>
+              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
                 {formatFileSize(book.size_bytes)}
-              </span>
+              </dd>
             </div>
             <div>
-              <span className="text-[var(--text-muted)] block text-xs">{t.book.downloads}</span>
-              <span className="font-semibold text-[var(--ink)] font-mono text-sm">
+              <dt className="text-[var(--text-muted)] text-xs">{t.book.downloads}</dt>
+              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
                 {formatNumber(book.download_count)}
-              </span>
+              </dd>
             </div>
             <div>
-              <span className="text-[var(--text-muted)] block text-xs">{t.book.rating}</span>
-              <div className="flex items-center gap-1 font-mono font-semibold text-[var(--ink)]">
-                <span className="text-amber-500">★</span>
+              <dt className="text-[var(--text-muted)] text-xs">{t.book.rating}</dt>
+              <dd className="flex items-center gap-1 font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
+                <span className="text-amber-600 dark:text-amber-400" aria-hidden="true">★</span>
                 <span>{book.rating_avg.toFixed(1)}</span>
-                <span className="text-[var(--text-muted)] text-[11px] font-normal">
+                <span className="text-[var(--text-muted)] text-xs font-normal">
                   ({formatNumber(book.rating_count)})
                 </span>
-              </div>
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          {/* Primary Action Buttons: Download PDF, Bookmark, Like */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          {/* Primary Action Row (Includes Share cleanly in-flow) */}
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <Button
               size="lg"
               variant="primary"
@@ -585,10 +538,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               disabled={isDownloading}
               icon={
                 isDownloading ? (
-                  <CircularLoader size="sm" strokeWidth={2} color="text-white" />
+                  <CircularLoader size="sm" strokeWidth={2} color="text-current" />
                 ) : (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                   </svg>
                 )
               }
@@ -598,13 +551,12 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 : t.book.downloadPdf}
             </Button>
 
-            {/* Bookmark button */}
             <IconButton
               icon={
                 <svg
                   className={`w-5 h-5 transition-colors ${
                     bookmarked
-                      ? 'text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
+                      ? 'text-amber-600 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
                       : 'text-[var(--muted)]'
                   }`}
                   fill={bookmarked ? 'currentColor' : 'none'}
@@ -616,11 +568,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               }
               aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
               variant="secondary"
-              className={bookmarked ? '!bg-amber-500/15 !border-amber-500/40 text-amber-600 dark:text-amber-400' : ''}
+              className={bookmarked ? '!bg-amber-500/10 !border-amber-500/40' : ''}
               onClick={handleToggleBookmark}
             />
 
-            {/* Favorite / Like button */}
             <Button
               size="md"
               variant="secondary"
@@ -636,13 +587,26 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 </svg>
               }
             >
-              <span>{formatNumber(likeCount)}</span>
+              <span className="tabular-nums">{formatNumber(likeCount)}</span>
+            </Button>
+
+            <Button
+              size="md"
+              variant="secondary"
+              onClick={handleShare}
+              icon={
+                <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                </svg>
+              }
+            >
+              <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
             </Button>
           </div>
 
           {/* Description / Synopsis */}
-          <div className="flex flex-col gap-2 pt-2">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+          <div className="flex flex-col gap-2 pt-2 max-w-prose">
+            <h3 className="text-sm font-semibold text-[var(--muted)]">
               {t.book.description}
             </h3>
             <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal">
@@ -653,18 +617,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       </div>
 
       {/* Reader Reviews Section */}
-      <section className="flex flex-col gap-6 pt-6 border-t border-[var(--line)]">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight">
+      <section className="flex flex-col gap-6 pt-8 border-t border-[var(--line)]">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xl sm:text-2xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.reviews}
           </h2>
-          <span className="text-xs text-[var(--muted)] font-mono">
+          <span className="text-xs text-[var(--muted)] tabular-nums">
             {formatNumber(reviews.length)} {lang === 'bn' ? 'টি রিভিউ' : 'reviews'}
           </span>
         </div>
 
         {/* Review Submission Form */}
-        <form onSubmit={handleReviewSubmit} className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-4 shadow-2xs">
+        <form onSubmit={handleReviewSubmit} className="p-5 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold text-[var(--ink)]">{t.book.yourRating}:</span>
             <Rating value={reviewRating} onChange={setReviewRating} size="md" />
@@ -695,29 +659,29 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
         {/* Reviews List */}
         {reviews.length === 0 ? (
-          <p className="text-xs sm:text-sm text-[var(--muted)] italic py-2">
+          <p className="text-xs sm:text-sm text-[var(--muted)] py-2">
             {t.book.noReviewsYet}
           </p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] divide-y divide-[var(--line)]">
             {reviews.map((rev) => (
               <div
                 key={rev.id}
-                className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-2 shadow-2xs"
+                className="p-4 sm:p-5 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] font-semibold text-[10px] flex items-center justify-center">
+                    <div className="w-6 h-6 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-[10px] flex items-center justify-center">
                       {rev.author_name?.charAt(0) || 'R'}
                     </div>
                     <span className="font-semibold text-[var(--ink)]">{rev.author_name}</span>
                   </div>
-                  <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                  <span className="text-xs text-[var(--text-muted)] tabular-nums">
                     {formatDate(rev.created_at)}
                   </span>
                 </div>
                 <Rating value={rev.rating} readonly size="sm" />
-                <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed mt-0.5">
+                <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed mt-0.5 max-w-prose">
                   {rev.body}
                 </p>
               </div>
@@ -728,11 +692,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       {/* Related Books */}
       {related.length > 0 && (
-        <section className="flex flex-col gap-4 pt-6 border-t border-[var(--line)]">
-          <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight">
+        <section className="flex flex-col gap-5 pt-8 border-t border-[var(--line)]">
+          <h2 className="text-xl sm:text-2xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.relatedBooks}
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 items-start">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-start">
             {related.map((rb) => (
               <BookCard
                 key={rb.id}
@@ -802,23 +766,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </Suspense>
       )}
 
-      {/* Floating Share Button */}
-      <button
-        type="button"
-        onClick={handleShare}
-        aria-label={lang === 'bn' ? 'বইটি শেয়ার করুন' : 'Share this book'}
-        className="fixed bottom-22 right-4 sm:bottom-8 sm:right-8 z-40 p-3.5 sm:px-4 sm:py-3 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-elevated hover:scale-105 active:scale-95 transition-all flex items-center gap-2 group cursor-pointer border border-white/20"
-        title={lang === 'bn' ? 'শেয়ার করুন' : 'Share'}
-      >
-        <svg className="w-5 h-5 transition-transform group-hover:rotate-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
-        </svg>
-        <span className="text-xs font-bold font-display hidden sm:inline-block">
-          {lang === 'bn' ? 'শেয়ার' : 'Share'}
-        </span>
-      </button>
-
-      {/* Details Share Handler Modal */}
+      {/* Share Modal */}
       {isShareOpen && (
         <Suspense fallback={null}>
           <ShareModal

@@ -2,8 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { Book, Category, Tag } from '../../types';
 import { searchBooks, getCategories, getTags } from '../../api/supabase';
 import { BookCard } from '../ui/BookCard';
-import { BookListSkeleton, EmptyState, ErrorState, CircularLoader } from '../ui/States';
-import { Button } from '../ui/Button';
+import { BookListSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
 
@@ -12,7 +11,6 @@ interface BrowseScreenProps {
   onSelectBook: (book: Book) => void;
 }
 
-// Module-scoped filter, page and scroll position cache (preserved across navigation)
 const saved = {
   q: '',
   cat: '',
@@ -54,12 +52,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showMobileTopics, setShowMobileTopics] = useState(false);
 
   const [currentPage, setCurrentPage] = useState<number>(getInitialPage);
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 20;
 
-  // Persist current browse state into module scope
   useEffect(() => {
     saved.q = query;
     saved.cat = selectedCategory;
@@ -68,14 +66,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     saved.page = currentPage;
   }, [query, selectedCategory, selectedTag, sortBy, currentPage]);
 
-  // Save scroll position on unmount
   useEffect(() => {
     return () => {
       saved.scrollY = window.scrollY;
     };
   }, []);
 
-  // Restore scroll position after initial data load if returning to browse
   const restoredScroll = useRef(false);
   useEffect(() => {
     if (!loading && books.length > 0 && !restoredScroll.current && saved.scrollY > 0) {
@@ -84,7 +80,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     }
   }, [loading, books.length]);
 
-  // S3: 300ms search debounce that only resets page to 1 when query actually changes
   const lastQ = useRef(query);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -100,13 +95,11 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     return () => clearTimeout(timer);
   }, [query]);
 
-  // Load categories and tags
   useEffect(() => {
     getCategories().then(setCategories).catch(console.warn);
     getTags().then(setTags).catch(console.warn);
   }, []);
 
-  // Handle explicit initialCategory reset
   useEffect(() => {
     if (initialCategory) {
       saved.q = '';
@@ -124,7 +117,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     }
   }, [initialCategory]);
 
-  // Fetch books for current page (lang removed from deps, uses langRef for errors)
   useEffect(() => {
     let active = true;
     const offset = (currentPage - 1) * PAGE_SIZE;
@@ -185,46 +177,65 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     setCurrentPage(1);
   };
 
+  const hasActiveFilters = Boolean(query.trim() || selectedCategory || selectedTag);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
-      {/* Search Bar & Primary Filters */}
-      <div className="flex flex-col gap-4">
-        {/* Search Input */}
-        <div className="relative w-full">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 sm:pb-16 flex flex-col gap-6">
+      {/* Page Title & Search Bar */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--line)] pb-6">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+            {t.nav.browse}
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--muted)]">
+            {lang === 'bn'
+              ? 'বিষয়, লেখক বা শিরোনাম অনুযায়ী পূর্ণ সংগ্রহশালা অনুসন্ধান করুন'
+              : 'Search the full catalog by title, author, category, or topic'}
+          </p>
+        </div>
+
+        <div className="relative w-full md:w-[400px] shrink-0">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.browse.searchPlaceholder}
-            className="w-full min-h-[50px] pl-11 pr-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-base transition-colors shadow-2xs"
+            aria-label={t.browse.searchPlaceholder}
+            className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-sm sm:text-base transition-colors"
           />
           <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded-lg flex items-center justify-center transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Clear search"
             >
-              ✕
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </button>
           )}
         </div>
+      </div>
 
-        {/* Categories Horizontal Scroller */}
+      {/* Mobile / Tablet Compact Filter Controls (< lg) */}
+      <div className="flex flex-col gap-3 lg:hidden">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar">
           <button
+            type="button"
             onClick={() => {
               setSelectedCategory('');
               setCurrentPage(1);
             }}
-            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap touch-press ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
               selectedCategory === ''
-                ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs'
-                : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)]/50 hover:text-[var(--ink)]'
+                ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
             }`}
           >
             {t.browse.allCategories}
@@ -234,14 +245,15 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             return (
               <button
                 key={cat.slug}
+                type="button"
                 onClick={() => {
                   setSelectedCategory(cat.name);
                   setCurrentPage(1);
                 }}
-                className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium transition-all shrink-0 whitespace-nowrap touch-press ${
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold shadow-xs'
-                    : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)]/50 hover:text-[var(--ink)]'
+                    ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
+                    : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
                 }`}
               >
                 {cat.name}
@@ -250,120 +262,220 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           })}
         </div>
 
-        {/* Tag Filters Strip */}
         {tags.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar text-xs">
-            <span className="text-[var(--text-muted)] font-mono font-medium shrink-0 uppercase text-[11px]">
-              {lang === 'bn' ? 'টপিক:' : 'Topics:'}
-            </span>
-            {selectedTag && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
               <button
-                onClick={() => {
-                  setSelectedTag('');
-                  setCurrentPage(1);
-                }}
-                className="px-3 py-1 rounded-lg bg-[var(--danger-bg)] text-[var(--danger)] font-semibold shrink-0 flex items-center gap-1.5 min-h-[36px]"
+                type="button"
+                onClick={() => setShowMobileTopics(!showMobileTopics)}
+                className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1.5 cursor-pointer"
               >
-                <span>✕ {lang === 'bn' ? 'সব ট্যাগ' : 'Clear Topic'}</span>
+                <span>{lang === 'bn' ? 'বিষয়ভিত্তিক টপিক' : 'Filter by Topic'}</span>
+                {selectedTag && <span className="text-[var(--brand)]">({selectedTag})</span>}
+                <span aria-hidden="true">{showMobileTopics ? '▴' : '▾'}</span>
               </button>
-            )}
-            {tags.map((tg) => {
-              const isSelected = selectedTag === tg.slug;
-              return (
+              {hasActiveFilters && (
                 <button
-                  key={tg.id || tg.slug}
-                  onClick={() => {
-                    setSelectedTag(isSelected ? '' : tg.slug);
-                    setCurrentPage(1);
-                  }}
-                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs transition-colors shrink-0 whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold shadow-xs'
-                      : 'bg-[var(--surface-subtle)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
-                  }`}
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="text-xs font-medium text-[var(--danger)] hover:underline cursor-pointer"
                 >
-                  #{tg.name}
+                  {t.browse.clearFilters}
                 </button>
-              );
-            })}
+              )}
+            </div>
+
+            {showMobileTopics && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {tags.map((tg) => {
+                  const isSelected = selectedTag === tg.slug;
+                  return (
+                    <button
+                      key={tg.id || tg.slug}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTag(isSelected ? '' : tg.slug);
+                        setCurrentPage(1);
+                      }}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold'
+                          : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {tg.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
+      </div>
 
-        {/* Sort & Result Count Bar */}
-        <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--line)]">
-          <div className="flex items-center gap-2 text-xs text-[var(--muted)] font-mono">
-            {loading && (
-              <CircularLoader size="xs" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
-            )}
-            <span>
+      {/* Desktop Split Architecture: Left Curatorial Filter Rail + Right Catalog Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+        {/* Left Filter Rail (Desktop) */}
+        <aside aria-label="Catalog Filters" className="hidden lg:flex lg:col-span-3 flex-col gap-6 sticky top-24">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
+              <h2 className="text-sm font-display font-bold text-[var(--ink)]">
+                {t.home.categories}
+              </h2>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="text-xs text-[var(--brand)] hover:underline font-medium cursor-pointer"
+                >
+                  {t.browse.clearFilters}
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-0.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('');
+                  setCurrentPage(1);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
+                  selectedCategory === ''
+                    ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
+                }`}
+              >
+                {t.browse.allCategories}
+              </button>
+              {categories.map((cat) => {
+                const isActive = selectedCategory === cat.name;
+                return (
+                  <button
+                    key={cat.slug}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat.name);
+                      setCurrentPage(1);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
+                    }`}
+                  >
+                    <span className="truncate">{cat.name}</span>
+                    {typeof cat.book_count === 'number' && cat.book_count > 0 && (
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                        {formatNumber(cat.book_count)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {tags.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <h2 className="text-sm font-display font-bold text-[var(--ink)] pb-2 border-b border-[var(--line)]">
+                {lang === 'bn' ? 'বিষয় ও টপিক' : 'Topics'}
+              </h2>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {tags.map((tg) => {
+                  const isSelected = selectedTag === tg.slug;
+                  return (
+                    <button
+                      key={tg.id || tg.slug}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTag(isSelected ? '' : tg.slug);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--ink)] text-[var(--bg)] font-semibold'
+                          : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {tg.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* Right Catalog Content */}
+        <div className="lg:col-span-9 flex flex-col gap-5">
+          {/* Sort & Result Count Bar */}
+          <div className="flex items-center justify-between gap-4 pb-3 border-b border-[var(--line)]">
+            <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums">
               {loading
                 ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
                 : t.browse.resultsCount(formatNumber(books.length))}
-            </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="sort-select" className="text-xs text-[var(--muted)] whitespace-nowrap hidden sm:inline">
+                {t.browse.sort}:
+              </label>
+              <select
+                id="sort-select"
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value as any);
+                  setCurrentPage(1);
+                }}
+                className="min-h-[38px] px-3 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)]"
+              >
+                <option value="newest">{t.browse.sortNewest}</option>
+                <option value="popular">{t.browse.sortPopular}</option>
+                <option value="downloads">{t.browse.sortDownloads}</option>
+                <option value="rating">{t.browse.sortRating}</option>
+                {query && <option value="relevance">{t.browse.sortRelevance}</option>}
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label htmlFor="sort-select" className="text-xs text-[var(--muted)] whitespace-nowrap hidden sm:inline">
-              {t.browse.sort}:
-            </label>
-            <select
-              id="sort-select"
-              value={sortBy}
-              onChange={(e) => {
-                setSortBy(e.target.value as any);
-                setCurrentPage(1);
-              }}
-              className="min-h-[38px] px-3 py-1 text-xs rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] focus:outline-hidden focus:ring-1 focus:ring-[var(--brand)] font-medium"
-            >
-              <option value="newest">{t.browse.sortNewest}</option>
-              <option value="popular">{t.browse.sortPopular}</option>
-              <option value="downloads">{t.browse.sortDownloads}</option>
-              <option value="rating">{t.browse.sortRating}</option>
-              {query && <option value="relevance">{t.browse.sortRelevance}</option>}
-            </select>
-          </div>
+          {/* Main Catalog Book Grid */}
+          {loading ? (
+            <BookListSkeleton count={8} showSpinner={false} />
+          ) : error ? (
+            <ErrorState message={error} onRetry={() => setCurrentPage(1)} />
+          ) : books.length === 0 ? (
+            <EmptyState
+              title={t.browse.noResults}
+              description={t.browse.noResultsAction}
+              actionLabel={t.browse.clearFilters}
+              onAction={handleClearFilters}
+            />
+          ) : (
+            <div className="flex flex-col gap-8">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-5 items-start">
+                {books.map((book, index) => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    onClick={onSelectBook}
+                    priority={index < 4}
+                  />
+                ))}
+              </div>
+
+              <Pagination
+                currentPage={currentPage}
+                hasNextPage={hasMore}
+                hasPrevPage={currentPage > 1}
+                onPageChange={handlePageChange}
+                itemsPerPage={PAGE_SIZE}
+              />
+            </div>
+          )}
         </div>
       </div>
-
-      {/* Main Catalog Book Grid */}
-      {loading ? (
-        <BookListSkeleton
-          count={10}
-          label={lang === 'bn' ? 'ক্যাটালগ থেকে বই লোড হচ্ছে...' : 'Loading catalog volumes...'}
-          showSpinner={true}
-        />
-      ) : error ? (
-        <ErrorState message={error} onRetry={() => setCurrentPage(1)} />
-      ) : books.length === 0 ? (
-        <EmptyState
-          title={t.browse.noResults}
-          description={t.browse.noResultsAction}
-          actionLabel={t.browse.clearFilters}
-          onAction={handleClearFilters}
-        />
-      ) : (
-        <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-            {books.map((book, index) => (
-              <BookCard
-                key={book.id}
-                book={book}
-                onClick={onSelectBook}
-                priority={index < 4}
-              />
-            ))}
-          </div>
-
-          {/* Catalog Pagination */}
-          <Pagination
-            currentPage={currentPage}
-            hasNextPage={hasMore}
-            hasPrevPage={currentPage > 1}
-            onPageChange={handlePageChange}
-            itemsPerPage={PAGE_SIZE}
-          />
-        </div>
-      )}
     </div>
   );
 };

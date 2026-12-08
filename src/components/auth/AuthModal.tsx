@@ -215,7 +215,7 @@ export const AuthModal: React.FC = () => {
             <div>
               <h2
                 id="auth-modal-title"
-                className="text-base sm:text-lg font-bold text-[var(--ink)] tracking-tight font-serif"
+                className="text-base sm:text-lg font-bold text-[var(--ink)] tracking-tight font-display"
               >
                 {mode === 'signin'
                   ? (t.auth?.signInTitle || 'Welcome Back')
@@ -284,7 +284,7 @@ export const AuthModal: React.FC = () => {
           {errorMsg && (
             <div
               role="alert"
-              className="p-3 text-xs sm:text-sm rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 flex items-start gap-2"
+              className="p-3 text-xs sm:text-sm rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] border border-[var(--danger)]/20 flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -296,7 +296,7 @@ export const AuthModal: React.FC = () => {
           {successMsg && (
             <div
               role="status"
-              className="p-3 text-xs sm:text-sm rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50 flex items-start gap-2"
+              className="p-3 text-xs sm:text-sm rounded-xl bg-[var(--ok-bg)] text-[var(--ok)] border border-[var(--ok)]/20 flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />

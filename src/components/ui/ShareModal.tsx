@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
+import { BookCoverVisual } from './BookCard';
 
 interface ShareModalProps {
   book: Book;
@@ -202,24 +203,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         </div>
 
         {/* Book Preview Card */}
-        <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-3.5">
-          <div className="w-12 h-16 rounded-md overflow-hidden bg-[var(--surface-subtle)] border border-[var(--line)] shrink-0 book-spine-effect">
-            {book.cover_url ? (
-              <img
-                src={book.cover_url}
-                alt={book.title}
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] to-[#0A1413] flex items-center justify-center text-[#8CE0D6] font-display font-bold text-lg select-none">
-                {book.title.charAt(0)}
-              </div>
-            )}
+        <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-3.5">
+          <div className="w-11 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] shrink-0 book-spine-effect">
+            <BookCoverVisual book={book} size="sm" />
           </div>
 
           <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-[10px] font-mono font-bold text-[var(--brand)] uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
               {book.category || (lang === 'bn' ? 'বই' : 'Book')}
             </span>
             <h3 className="text-sm font-bold text-[var(--ink)] truncate font-display">
@@ -230,9 +220,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 {book.author}
               </p>
             )}
-            <div className="flex items-center gap-2 mt-1 text-[11px] font-mono text-[var(--text-muted)]">
+            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
               {book.pages && <span>{formatNumber(book.pages)} {lang === 'bn' ? 'পৃষ্ঠা' : 'pp'}</span>}
-              {book.pages && <span>·</span>}
+              {book.pages && <span aria-hidden="true">·</span>}
               <span>{(book.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
             </div>
           </div>
@@ -243,7 +233,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs sm:text-sm bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm"
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-semibold text-xs sm:text-sm bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
@@ -263,10 +253,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 key={channel.name}
                 type="button"
                 onClick={channel.action}
-                className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] hover:border-[var(--brand)] hover:scale-105 active:scale-95 transition-all text-center group"
+                className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
                 title={channel.name}
               >
-                <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center shadow-xs transition-transform group-hover:scale-105`}>
+                <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-colors`}>
                   {channel.icon}
                 </div>
                 <span className="text-[11px] font-medium text-[var(--ink)] truncate max-w-full">

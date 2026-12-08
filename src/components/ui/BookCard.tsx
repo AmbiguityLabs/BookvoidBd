@@ -2,27 +2,119 @@ import React from 'react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 
+/**
+ * Curated literary edition palettes for books without an uploaded cover image.
+ * Designed to evoke cloth-bound / paperback editions (Bengal / Penguin editorial feel).
+ */
+const BOOK_EDITIONS = [
+  { bg: 'bg-[#1B332F]', border: 'border-[#335A53]', text: 'text-[#ECF4F2]', muted: 'text-[#A8CBC4]', rule: 'bg-[#4E8077]' }, // Deep Pine Cloth
+  { bg: 'bg-[#2C1E1A]', border: 'border-[#543A33]', text: 'text-[#F7EFEA]', muted: 'text-[#D6B8AD]', rule: 'bg-[#8F5F51]' }, // Terracotta Buckram
+  { bg: 'bg-[#1A2433]', border: 'border-[#334663]', text: 'text-[#EEF3FA]', muted: 'text-[#AFC2DB]', rule: 'bg-[#526F99]' }, // Indigo Folio
+  { bg: 'bg-[#2A261F]', border: 'border-[#4D4539]', text: 'text-[#F5F1E8]', muted: 'text-[#CEC5B4]', rule: 'bg-[#877961]' }, // Archival Linen
+  { bg: 'bg-[#2B1B24]', border: 'border-[#523546]', text: 'text-[#F6ECF2]', muted: 'text-[#D4B0C5]', rule: 'bg-[#8C5875]' }, // Plum Edition
+];
+
+interface BookCoverVisualProps {
+  book: Pick<Book, 'title' | 'author' | 'category' | 'cover_url' | 'language' | 'pages'>;
+  size?: 'sm' | 'md' | 'lg';
+  priority?: boolean;
+  className?: string;
+}
+
+export const BookCoverVisual: React.FC<BookCoverVisualProps> = ({
+  book,
+  size = 'md',
+  priority = false,
+  className = '',
+}) => {
+  const { lang } = useI18n();
+  const [imgFailed, setImgFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [book.cover_url]);
+
+  const titleStr = book.title || '';
+  const hash = (titleStr.charCodeAt(0) || 0) + (titleStr.charCodeAt(titleStr.length - 1) || 0) + titleStr.length;
+  const edition = BOOK_EDITIONS[hash % BOOK_EDITIONS.length];
+
+  if (book.cover_url && !imgFailed) {
+    return (
+      <img
+        src={book.cover_url}
+        alt={book.title}
+        width={size === 'lg' ? 600 : 400}
+        height={size === 'lg' ? 900 : 600}
+        loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : 'auto'}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`w-full h-full object-cover ${className}`}
+      />
+    );
+  }
+
+  // Compact thumbnail mode (e.g. list rows)
+  if (size === 'sm') {
+    return (
+      <div className={`w-full h-full ${edition.bg} ${edition.text} flex flex-col items-center justify-center p-1.5 text-center select-none relative overflow-hidden ${className}`}>
+        <div className={`w-full h-full border ${edition.border} flex items-center justify-center px-1`}>
+          <span className="font-display font-bold text-sm leading-tight line-clamp-2">
+            {titleStr.trim().charAt(0) || 'ব'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Authentic typographic editorial jacket for medium & large covers
+  const isLarge = size === 'lg';
+
+  return (
+    <div
+      className={`w-full h-full ${edition.bg} ${edition.text} ${isLarge ? 'p-4 sm:p-5' : 'p-2.5 sm:p-3'} flex flex-col justify-between select-none relative overflow-hidden ${className}`}
+    >
+      {/* Inner recessed archival frame */}
+      <div className={`w-full h-full border ${edition.border} ${isLarge ? 'p-4 sm:p-5' : 'p-2.5 sm:p-3'} flex flex-col justify-between relative z-10`}>
+        {/* Top edition / category line */}
+        <div className="flex items-center justify-between gap-2">
+          <span className={`${isLarge ? 'text-[11px]' : 'text-[9px]'} tracking-wide ${edition.muted} truncate font-medium`}>
+            {book.category || (book.language === 'bn' ? 'বাংলা সংস্করণ' : 'Digital Edition')}
+          </span>
+        </div>
+
+        {/* Center typeset book title */}
+        <div className="my-auto py-2">
+          <div className={`w-6 h-px ${edition.rule} mb-2.5`} />
+          <div
+            className={`font-display font-bold leading-snug ${edition.text} ${
+              isLarge ? 'text-xl sm:text-2xl line-clamp-4' : 'text-sm sm:text-[15px] line-clamp-3'
+            }`}
+          >
+            {book.title}
+          </div>
+        </div>
+
+        {/* Bottom author credit */}
+        <div className="pt-2 border-t border-white/10">
+          <p className={`${isLarge ? 'text-xs' : 'text-[10px]'} ${edition.muted} truncate font-medium`}>
+            {book.author || (lang === 'bn' ? 'অজ্ঞাত লেখক' : 'Unknown Author')}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface BookCardProps {
   book: Book;
   onClick: (book: Book) => void;
   priority?: boolean;
 }
 
-// Curated literary palettes for books without an uploaded cover (module-scoped)
-const BOOK_COVERS = [
-  { bg: 'from-[#1A2E2B] via-[#0F1E1C] to-[#0A1413]', spine: '#26423E', accent: '#D8EDE9', initial: '#8CE0D6' }, // Forest
-  { bg: 'from-[#2B1B17] via-[#1D120F] to-[#120B09]', spine: '#3D2823', accent: '#F5D0C5', initial: '#E09F8C' }, // Terracotta
-  { bg: 'from-[#18212D] via-[#101720] to-[#0A0E14]', spine: '#253245', accent: '#D2E0F5', initial: '#8CB4E0' }, // Navy Slate
-  { bg: 'from-[#241A28] via-[#18111B] to-[#0E0A10]', spine: '#35273B', accent: '#EAD5F0', initial: '#D19CE0' }, // Plum
-  { bg: 'from-[#23201B] via-[#181613] to-[#0F0E0C]', spine: '#36322B', accent: '#EDE6D8', initial: '#D8C59E' }, // Sepia Leather
-];
-
 const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false }) => {
   const { formatNumber, lang } = useI18n();
-
-  const titleCode = (book.title.charCodeAt(0) || 0) + (book.title.charCodeAt(book.title.length - 1) || 0);
-  const theme = BOOK_COVERS[titleCode % BOOK_COVERS.length];
-  const initialLetter = book.title.trim().charAt(0) || 'B';
 
   const warmDetail = () => {
     import('../screens/BookDetailScreen');
@@ -41,86 +133,31 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
           onClick(book);
         }
       }}
-      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-2xl transition-transform duration-200 select-none touch-press"
+      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg select-none touch-press"
     >
-      {/* 2:3 Fixed Aspect Ratio Realistic Physical Book Frame */}
-      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/50">
-        {book.cover_url ? (
-          <img
-            src={book.cover_url}
-            alt={book.title}
-            width={400}
-            height={600}
-            loading={priority ? 'eager' : 'lazy'}
-            fetchPriority={priority ? 'high' : 'auto'}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
-            onError={(e) => {
-              (e.currentTarget as HTMLElement).style.display = 'none';
-            }}
-          />
-        ) : (
-          <div
-            className={`w-full h-full bg-gradient-to-br ${theme.bg} p-4 flex flex-col justify-between text-white relative select-none overflow-hidden`}
-          >
-            {/* Top language indicator */}
-            <div className="flex justify-between items-start relative z-10 opacity-70">
-              <span className="text-[10px] font-mono tracking-widest uppercase">
-                {book.language === 'bn' ? 'বাংলা' : book.language?.toUpperCase() || 'PDF'}
-              </span>
-            </div>
+      {/* 2:3 Physical Book Frame */}
+      <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
+        <BookCoverVisual book={book} size="md" priority={priority} />
 
-            {/* Central prominent literary initial letter */}
-            <div className="flex flex-col items-center justify-center my-auto relative z-10 text-center px-1">
-              <span
-                className="text-4xl sm:text-5xl font-display italic font-semibold leading-none drop-shadow-md transition-transform duration-300 group-hover:scale-105"
-                style={{ color: theme.initial }}
-              >
-                {initialLetter}
-              </span>
-              {book.pages && (
-                <span className="text-[9px] font-mono tracking-wider text-white/50 mt-2">
-                  {formatNumber(book.pages)} {lang === 'bn' ? 'পৃষ্ঠা' : 'pages'}
-                </span>
-              )}
-            </div>
-
-            {/* Bottom spacer to keep initial letter centered */}
-            <div className="h-4 relative z-10" />
-          </div>
-        )}
-
-        {/* Status badge for pending items if visible to admin */}
         {book.status === 'pending' && (
-          <div className="absolute top-2 left-3 bg-amber-600/90 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow z-20">
-            {lang === 'bn' ? 'পর্যালোচনাধীন' : 'Queued Review'}
+          <div className="absolute top-2 left-3 bg-amber-700/90 text-white text-[10px] font-semibold px-2 py-0.5 rounded z-20">
+            {lang === 'bn' ? 'পর্যালোচনাধীন' : 'Pending Review'}
           </div>
         )}
-
-        {/* Top-Right Soft Read/View Indicator on Hover */}
-        <div className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20">
-          <div className="w-7 h-7 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shadow-md">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-            </svg>
-          </div>
-        </div>
       </div>
 
-      {/* Book Metadata - Strictly aligned rows */}
+      {/* Clean Unboxed Book Metadata */}
       <div className="mt-2.5 flex flex-col gap-0.5 w-full min-w-0">
-        <h4 className="text-sm font-semibold text-[var(--ink)] line-clamp-2 min-h-[2.5rem] leading-snug group-hover:text-[var(--brand)] transition-colors">
+        <h4 className="text-sm font-semibold text-[var(--ink)] line-clamp-2 min-h-[2.4rem] leading-snug group-hover:text-[var(--brand)] transition-colors">
           {book.title}
         </h4>
         <p className="text-xs text-[var(--muted)] truncate font-normal leading-4">
           {book.author || (lang === 'bn' ? 'অজ্ঞাত লেখক' : 'Unknown Author')}
         </p>
 
-        {/* Clean Typographic Separator Line: Category · Rating / Downloads */}
-        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4">
+        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
           {book.category && (
-            <span className="truncate text-[var(--muted)] shrink-0 max-w-[55%]">
+            <span className="truncate shrink-0 max-w-[55%]">
               {book.category}
             </span>
           )}
@@ -130,12 +167,10 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
           )}
 
           {book.rating_avg > 0 ? (
-            <div className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-medium shrink-0">
-              <svg className="w-3 h-3 fill-current shrink-0" viewBox="0 0 20 20">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
+            <span className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-400 font-medium shrink-0">
+              <span aria-hidden="true">★</span>
               <span>{book.rating_avg.toFixed(1)}</span>
-            </div>
+            </span>
           ) : book.download_count > 0 ? (
             <span className="truncate shrink min-w-0">
               {formatNumber(book.download_count)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}

@@ -19,10 +19,10 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
+import { BookCoverVisual } from '../ui/BookCard';
 import type { ImageEditorResult } from '../../utils/image';
-import type { Book, ContinueReadingItem } from '../../types';
+import type { Book } from '../../types';
 import { useToast } from '../../utils/useToast';
-import { CircularLoader } from '../ui/States';
 
 interface NotificationItem {
   id: number;
@@ -486,9 +486,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-8">
       {/* Feedback Toast Notification */}
       {feedbackToast && (
-        <div className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--brand)] px-4 py-3 rounded-2xl shadow-elevated flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-200">
-          <span className="w-2 h-2 rounded-full bg-[var(--brand)] animate-ping" />
-          <span className="text-xs sm:text-sm font-semibold">{feedbackToast}</span>
+        <div
+          role="status"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-3 rounded-xl shadow-elevated flex items-center gap-2.5 animate-fade-in"
+        >
+          <span className="text-xs sm:text-sm font-medium">{feedbackToast}</span>
         </div>
       )}
 
@@ -531,7 +533,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             className="rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card overflow-hidden"
           >
             {/* Rich Gradient or Custom Uploaded Banner Header Canvas */}
-            <div className="h-36 sm:h-52 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative p-4 sm:p-6 flex items-start justify-between overflow-hidden">
+            <div className="h-32 sm:h-48 w-full bg-gradient-to-r from-[#0F5E54] via-[#145952] to-[#0A332E] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-4 sm:p-6 flex items-start justify-end overflow-hidden">
               {/* Custom Uploaded Banner Image */}
               {activeBanner && (
                 <img
@@ -542,11 +544,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               )}
 
               {/* Gradient Scrim for Contrast & Legibility */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/25 to-black/35 pointer-events-none" />
-
-              {/* Subtle Ambient Decorative Circles (Fallback Depth) */}
-              <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-2xl pointer-events-none -mr-20 -mt-20" />
-              <div className="absolute bottom-0 left-1/4 w-40 h-40 bg-teal-400/10 rounded-full blur-xl pointer-events-none -mb-10" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/25 pointer-events-none" />
 
               {/* Hidden Banner File Input */}
               <input
@@ -556,13 +554,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 onChange={handleBannerFileChange}
                 className="hidden"
               />
-
-              {/* Top Banner Left Brand Pill */}
-              <div className="relative z-10 flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-mono tracking-wider uppercase font-semibold border border-white/15">
-                  {lang === 'bn' ? 'ই-বুকবিডি পাঠক কার্ড' : 'e-bookBd Reader ID'}
-                </span>
-              </div>
 
               {/* Top Banner Right Controls (Upload Banner, Remove Banner, Notifications) */}
               <div className="relative z-10 flex items-center gap-1.5 sm:gap-2">
@@ -722,20 +713,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           )}
 
           {/* ========================================================================= */}
-          {/* 2. ORGANIZED CARD-BASED SECTION: USER STATISTICS */}
+          {/* 2. ORGANIZED SECTION: USER STATISTICS */}
           {/* ========================================================================= */}
           <section
             aria-label="User Statistics"
-            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-4"
+            className="p-5 sm:p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-4"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold font-display text-[var(--ink)]">
-                {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity Stats'}
-              </h2>
-              <span className="text-xs text-[var(--text-muted)] font-mono">
-                {lang === 'bn' ? 'লাইভ ডাটা' : 'Live Activity'}
-              </span>
-            </div>
+            <h2 className="text-base font-bold font-display text-[var(--ink)]">
+              {lang === 'bn' ? 'পাঠক পরিসংখ্যান' : 'Reading & Activity'}
+            </h2>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {/* Stat 1: Uploads */}
@@ -745,14 +731,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   setActiveUploadFilter('all');
                   uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[92px] cursor-pointer"
+                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
               >
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}</span>
-                  <span className="w-2 h-2 rounded-full bg-[var(--brand)]" />
-                </div>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                <span className="text-xs text-[var(--muted)]">
+                  {lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}
+                </span>
+                <div className="flex items-baseline gap-1 mt-2 tabular-nums">
+                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'books'}</span>
@@ -762,14 +747,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 2: Books Read / In-Progress */}
               <a
                 href="#/library"
-                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-emerald-500/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'পড়া চলমান' : 'Books Reading'}</span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                </div>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                <span className="text-xs text-[var(--muted)]">
+                  {lang === 'bn' ? 'পড়া চলমান' : 'Books Reading'}
+                </span>
+                <div className="flex items-baseline gap-1 mt-2 tabular-nums">
+                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(readingCount)}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'books'}</span>
@@ -779,14 +763,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 3: Bookmarks */}
               <a
                 href="#/library"
-                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-amber-500/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা' : 'Bookmarked'}</span>
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                </div>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                <span className="text-xs text-[var(--muted)]">
+                  {lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা' : 'Bookmarked'}
+                </span>
+                <div className="flex items-baseline gap-1 mt-2 tabular-nums">
+                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'saved'}</span>
@@ -796,14 +779,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 4: Requests */}
               <a
                 href="#/demand"
-                className="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--vote)]/60 transition-colors text-left flex flex-col justify-between min-h-[92px]"
+                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}</span>
-                  <span className="w-2 h-2 rounded-full bg-[var(--vote)]" />
-                </div>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-2xl font-bold font-mono text-[var(--ink)]">
+                <span className="text-xs text-[var(--muted)]">
+                  {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}
+                </span>
+                <div className="flex items-baseline gap-1 mt-2 tabular-nums">
+                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">{lang === 'bn' ? 'টি' : 'requests'}</span>
@@ -813,24 +795,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           </section>
 
           {/* ========================================================================= */}
-          {/* 3. CARD-BASED SECTION: MY UPLOADED VOLUMES (The core focus) */}
+          {/* 3. SECTION: MY UPLOADED VOLUMES */}
           {/* ========================================================================= */}
           <section
             ref={uploadsSectionRef}
             aria-label="My Uploaded Books"
-            className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--line)] shadow-card flex flex-col gap-5 scroll-mt-20"
+            className="p-5 sm:p-6 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-5 scroll-mt-20"
           >
             {/* Header row */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)]">
-                    {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'}
-                  </h2>
-                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-[var(--brand)]/10 text-[var(--brand)]">
-                    {formatNumber(uploadedBooks.length)}
-                  </span>
-                </div>
+                <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
+                  {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'} ({formatNumber(uploadedBooks.length)})
+                </h2>
                 <p className="text-xs text-[var(--muted)] mt-0.5">
                   {lang === 'bn'
                     ? 'আপনার আপলোড করা বইয়ের অনুমোদনের অবস্থা ও পাঠকদের পড়ার সংখ্যা।'
@@ -840,7 +817,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
               <a
                 href="#/upload"
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 shadow-2xs"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity shrink-0 whitespace-nowrap"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
@@ -849,80 +826,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </a>
             </div>
 
-            {/* Filter Pills */}
+            {/* Filter Tabs */}
             <div
               role="tablist"
-              className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] overflow-x-auto text-xs"
+              className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] overflow-x-auto no-scrollbar text-xs w-fit max-w-full"
             >
               <button
                 type="button"
                 onClick={() => setActiveUploadFilter('all')}
-                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'all'
-                    ? 'bg-[var(--surface)] text-[var(--brand)] shadow-xs'
+                    ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span>{lang === 'bn' ? 'সব' : 'All'}</span>
-                <span className="font-mono text-[11px] opacity-80">({formatNumber(uploadedBooks.length)})</span>
+                {lang === 'bn' ? 'সব' : 'All'} ({formatNumber(uploadedBooks.length)})
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveUploadFilter('approved')}
-                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'approved'
-                    ? 'bg-[var(--surface)] text-emerald-600 dark:text-emerald-400 shadow-xs'
+                    ? 'bg-[var(--surface)] text-[var(--ok)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                <span>{lang === 'bn' ? 'অনুমোদিত' : 'Approved'}</span>
-                <span className="font-mono text-[11px] opacity-80">({formatNumber(approvedUploads.length)})</span>
+                {lang === 'bn' ? 'অনুমোদিত' : 'Approved'} ({formatNumber(approvedUploads.length)})
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveUploadFilter('pending')}
-                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'pending'
-                    ? 'bg-[var(--surface)] text-amber-600 dark:text-amber-400 shadow-xs'
+                    ? 'bg-[var(--surface)] text-amber-700 dark:text-amber-400 shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                <span>{lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}</span>
-                <span className="font-mono text-[11px] opacity-80">({formatNumber(pendingUploads.length)})</span>
+                {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'} ({formatNumber(pendingUploads.length)})
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveUploadFilter('rejected')}
-                className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   activeUploadFilter === 'rejected'
-                    ? 'bg-[var(--surface)] text-red-600 dark:text-red-400 shadow-xs'
+                    ? 'bg-[var(--surface)] text-[var(--danger)] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                <span>{lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}</span>
-                <span className="font-mono text-[11px] opacity-80">({formatNumber(rejectedUploads.length)})</span>
+                {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'} ({formatNumber(rejectedUploads.length)})
               </button>
             </div>
 
             {/* Uploaded List */}
             {uploadsLoading ? (
               <div className="flex flex-col gap-3 animate-fade-in">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] w-fit text-xs text-[var(--muted)] select-none shadow-2xs">
-                  <CircularLoader size="xs" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
-                  <span>{lang === 'bn' ? 'আপলোডকৃত বই লোড হচ্ছে...' : 'Loading contributed volumes...'}</span>
-                </div>
                 {[1, 2].map((i) => (
-                  <div key={i} className="h-20 rounded-2xl bg-[var(--surface-subtle)] animate-pulse" />
+                  <div key={i} className="h-20 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
                 ))}
               </div>
             ) : filteredUploads.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] text-center flex flex-col items-center gap-2">
+              <div className="p-8 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] text-center flex flex-col items-center gap-2">
                 <p className="text-xs sm:text-sm text-[var(--muted)] max-w-sm">
                   {activeUploadFilter === 'all'
                     ? (lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any books yet.')
@@ -938,64 +904,60 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 )}
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="rounded-xl border border-[var(--line)] divide-y divide-[var(--line)] overflow-hidden">
                 {filteredUploads.map((b) => (
                   <div
                     key={b.id}
-                    className="p-3.5 sm:p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--line)] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 transition-all hover:border-[var(--brand)]/40"
+                    className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 hover:bg-[var(--surface-subtle)]/40 transition-colors"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
+                    <div className="flex items-start gap-3.5 min-w-0">
                       {/* Thumbnail */}
-                      <div className="w-11 h-15 rounded-md overflow-hidden bg-[var(--line)] shrink-0 border border-[var(--line)] book-spine-effect">
-                        {b.cover_url ? (
-                          <img src={b.cover_url} alt={b.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] to-[#0A1413] text-[#8CE0D6] flex items-center justify-center font-display font-bold text-base">
-                            {b.title.charAt(0)}
-                          </div>
-                        )}
+                      <div className="w-11 aspect-[2/3] rounded-md overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                        <BookCoverVisual book={b} size="sm" />
                       </div>
 
                       <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-sm font-bold font-display text-[var(--ink)] truncate">
-                            {b.title}
-                          </h3>
-
+                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
+                          {b.category && <span className="text-[var(--brand)] font-medium">{b.category}</span>}
+                          {b.category && <span aria-hidden="true">·</span>}
                           {b.status === 'approved' && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            <span className="font-semibold text-[var(--ok)]">
                               {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
                             </span>
                           )}
                           {b.status === 'pending' && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                            <span className="font-semibold text-amber-700 dark:text-amber-400">
                               {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
                             </span>
                           )}
                           {b.status === 'rejected' && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30">
+                            <span className="font-semibold text-[var(--danger)]">
                               {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
                             </span>
                           )}
                         </div>
 
-                        {b.author && <p className="text-xs text-[var(--muted)] truncate mt-0.5">{b.author}</p>}
+                        <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] truncate mt-0.5">
+                          {b.title}
+                        </h3>
 
-                        <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-[var(--text-muted)] flex-wrap">
-                          {b.category && <span className="text-[var(--brand)] font-semibold">{b.category}</span>}
-                          <span>·</span>
-                          <span>{formatDate(b.created_at)}</span>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--muted)] tabular-nums flex-wrap">
+                          {b.author && <span className="truncate max-w-[200px]">{b.author}</span>}
+                          {b.author && <span aria-hidden="true">·</span>}
+                          <span className="text-[var(--text-muted)]">{formatDate(b.created_at)}</span>
                           {b.status === 'approved' && (
                             <>
-                              <span>·</span>
-                              <span>{formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[var(--text-muted)]">
+                                {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                              </span>
                             </>
                           )}
                         </div>
 
                         {/* Rejection notice */}
                         {b.status === 'rejected' && b.reject_reason && (
-                          <div className="mt-2 p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-700 dark:text-red-300">
+                          <div className="mt-2 p-2.5 rounded-lg bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
                             <span className="font-bold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
                             <span>{b.reject_reason}</span>
                           </div>

@@ -5,25 +5,25 @@
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-serif: 'Literata', Georgia, Cambria, serif;
+    --font-serif: 'Noto Serif Bengali', 'Literata', Georgia, Cambria, serif;
     --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    
-    /* Tactile Paper & Deep Forest Ink Design Tokens (Light Mode) */
-    --bg: #FBF9F5;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Archival Paper & Forest Ink Design Tokens (Light Mode) */
+    --bg: #F8F7F4;
     --surface: #FFFFFF;
     --surface-elevated: #FFFFFF;
-    --surface-subtle: #F4F1EA;
-    --ink: #18191B;
-    --muted: #565E67;
-    --text-muted: #7E8792;
-    --line: #E8E5DD;
-    --line-subtle: #F0EDE5;
+    --surface-subtle: #F1EFEA;
+    --ink: #18181B;
+    --muted: #57585C;
+    --text-muted: #76787D;
+    --line: #E5E2DA;
+    --line-subtle: #EEECE6;
 
     /* Evergreen Library Brand */
     --brand: #0F5E54;
     --brand-ink: #FFFFFF;
-    --brand-50: #F0F7F6;
+    --brand-50: #EFF6F5;
     --brand-100: #D8EDE9;
     --brand-200: #B2DDD6;
     --brand-500: #197C6F;
@@ -33,15 +33,15 @@
     --brand-900: #052320;
     --brand-950: #021412;
 
-    /* Warm Terracotta & Amber for Demands & Bookmarks */
-    --vote: #BA5427;
-    --vote-bg: #FDF3EC;
-    --ok: #196D3D;
-    --ok-bg: #EAF7EF;
+    /* Warm Rust & Status Accents */
+    --vote: #9A3412;
+    --vote-bg: #FAF1EC;
+    --ok: #166534;
+    --ok-bg: #ECF7EF;
     --danger: #B42318;
-    --danger-bg: #FEE4E2;
+    --danger-bg: #FEF2F2;
 
-    --radius: 14px;
+    --radius: 12px;
     --radius-sm: 8px;
     --space: 4px;
 
@@ -51,62 +51,61 @@
     --text-primary: var(--ink);
     --text-secondary: var(--muted);
     --border-subtle: var(--line);
-    --border-strong: #CDC9BF;
+    --border-strong: #C9C5BB;
 
-    /* Soft realistic shadows */
-    --shadow-soft: 0 4px 20px -2px rgba(28, 25, 23, 0.05);
-    --shadow-card: 0 2px 8px -2px rgba(28, 25, 23, 0.04), 0 10px 24px -4px rgba(28, 25, 23, 0.06);
-    --shadow-book: 2px 6px 16px -2px rgba(28, 25, 23, 0.15), 0 2px 4px -1px rgba(28, 25, 23, 0.08);
-    --shadow-elevated: 0 12px 32px -8px rgba(28, 25, 23, 0.12), 0 4px 12px -2px rgba(28, 25, 23, 0.06);
+    /* Restrained realistic shadows */
+    --shadow-soft: 0 2px 12px -2px rgba(24, 24, 27, 0.05);
+    --shadow-card: 0 1px 3px 0 rgba(24, 24, 27, 0.04), 0 4px 14px -4px rgba(24, 24, 27, 0.05);
+    --shadow-book: 2px 5px 14px -2px rgba(24, 24, 27, 0.16), 0 1px 3px 0 rgba(24, 24, 27, 0.08);
+    --shadow-elevated: 0 12px 30px -8px rgba(24, 24, 27, 0.14), 0 4px 10px -2px rgba(24, 24, 27, 0.06);
   }
 
   :root.dark,
   .dark {
-    /* Pure Dark Mode (OLED Pure Black & Precision Contrast) */
-    --bg: #000000;
-    --surface: #0A0C0E;
-    --surface-elevated: #111417;
-    --surface-subtle: #050607;
-    --ink: #F3F4F6;
-    --muted: #9CA3AF;
-    --text-muted: #6B7280;
-    --line: #1C2024;
-    --line-subtle: #121518;
+    /* Refined Ink Dark Mode (Preserves surface separation & AA legibility) */
+    --bg: #0A0B0D;
+    --surface: #121417;
+    --surface-elevated: #181B1F;
+    --surface-subtle: #16191D;
+    --ink: #F2F3F5;
+    --muted: #A1A6AF;
+    --text-muted: #7C828C;
+    --line: #23272D;
+    --line-subtle: #1A1D22;
 
-    /* Luminous Emerald / Sage */
-    --brand: #38A99B;
-    --brand-ink: #021412;
-    --brand-50: #021815;
-    --brand-100: #062B26;
-    --brand-200: #0C423B;
+    /* Luminous Sage Brand */
+    --brand: #3CB3A3;
+    --brand-ink: #041916;
+    --brand-50: #081F1C;
+    --brand-100: #0C2E2A;
+    --brand-200: #144741;
     --brand-500: #2C9386;
-    --brand-600: #38A99B;
+    --brand-600: #3CB3A3;
     --brand-700: #5DC0B4;
     --brand-800: #8CE0D6;
     --brand-900: #C2F3ED;
-    --brand-950: #E6FBF8;
+    --brand-950: #082320;
 
     --vote: #F59E0B;
-    --vote-bg: #201507;
-    --ok: #22C55E;
-    --ok-bg: #071D12;
+    --vote-bg: #221708;
+    --ok: #34D399;
+    --ok-bg: #082015;
     --danger: #F87171;
-    --danger-bg: #230B0D;
+    --danger-bg: #270F12;
 
     --bg-canvas: var(--bg);
     --bg-surface: var(--surface);
     --text-primary: var(--ink);
     --text-secondary: var(--muted);
     --border-subtle: var(--line);
-    --border-strong: #2D333B;
+    --border-strong: #323740;
 
-    --shadow-soft: 0 4px 20px -2px rgba(0, 0, 0, 0.7);
-    --shadow-card: 0 2px 8px -2px rgba(0, 0, 0, 0.6), 0 10px 24px -4px rgba(0, 0, 0, 0.75);
-    --shadow-book: 4px 8px 24px -2px rgba(0, 0, 0, 0.85), 0 2px 6px 0 rgba(0, 0, 0, 0.6);
-    --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, 0.9);
+    --shadow-soft: 0 4px 18px -2px rgba(0, 0, 0, 0.5);
+    --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.45);
+    --shadow-book: 3px 8px 20px -2px rgba(0, 0, 0, 0.75), 0 2px 5px 0 rgba(0, 0, 0, 0.5);
+    --shadow-elevated: 0 16px 36px -8px rgba(0, 0, 0, 0.8);
   }
 
-  /* Optional Palette Variations */
   /* Optional Palette Variations */
   [data-palette="indigo"]:not(.dark) {
     --brand: #364FC7;
@@ -121,14 +120,14 @@
     --brand-ink: #FFFFFF;
   }
   [data-palette="crimson"]:not(.dark) {
-    --brand: #A61E4D;
-    --brand-50: #FFF0F6;
-    --brand-100: #FFDEEB;
-    --brand-200: #FCC2D7;
-    --brand-500: #C2255C;
-    --brand-600: #A61E4D;
-    --brand-700: #86163D;
-    --brand-800: #590E28;
+    --brand: #9F1239;
+    --brand-50: #FFF1F2;
+    --brand-100: #FFE4E6;
+    --brand-200: #FECDD3;
+    --brand-500: #E11D48;
+    --brand-600: #9F1239;
+    --brand-700: #881337;
+    --brand-800: #4C0519;
     --brand-900: #330717;
     --brand-ink: #FFFFFF;
   }
@@ -160,28 +159,28 @@
   }
   .dark[data-palette="crimson"],
   :root.dark[data-palette="crimson"] {
-    --brand: #F06595;
+    --brand: #FB7185;
     --brand-50: #290815;
     --brand-100: #4A1028;
     --brand-200: #731A40;
-    --brand-500: #E64980;
-    --brand-600: #F06595;
-    --brand-700: #FAA2C1;
-    --brand-800: #FCC7D9;
-    --brand-900: #FEE7EF;
+    --brand-500: #F43F5E;
+    --brand-600: #FB7185;
+    --brand-700: #FDA4AF;
+    --brand-800: #FECDD3;
+    --brand-900: #FFE4E6;
     --brand-ink: #2B0715;
   }
   .dark[data-palette="amber"],
   :root.dark[data-palette="amber"] {
-    --brand: #F59F00;
+    --brand: #F59E0B;
     --brand-50: #2E1A03;
     --brand-100: #4D2D06;
     --brand-200: #78470B;
-    --brand-500: #FAB005;
-    --brand-600: #F59F00;
-    --brand-700: #FFD43B;
-    --brand-800: #FFE485;
-    --brand-900: #FFF3C4;
+    --brand-500: #FBBF24;
+    --brand-600: #F59E0B;
+    --brand-700: #FCD34D;
+    --brand-800: #FDE68A;
+    --brand-900: #FEF3C7;
     --brand-ink: #261601;
   }
 
@@ -203,6 +202,16 @@
     min-height: 100vh;
   }
 
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  .dark body,
+  .dark p,
+  .dark span {
+    letter-spacing: 0.005em;
+  }
+
   :focus-visible {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
@@ -219,69 +228,66 @@
   font-style: normal;
 }
 
-/* 3D Realistic Book Spine & Paper Edge Styling */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly where used */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Realistic Physical Book Spine & Subtle Paper Edge Styling */
 .book-cover-depth {
   box-shadow: var(--shadow-book);
 }
 
 @media (hover: hover) {
   .book-cover-depth {
-    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  .group:hover .book-cover-depth,
   .book-cover-depth:hover {
-    transform: translateY(-4px) scale(1.015);
-    box-shadow: 0 16px 32px -4px rgba(28, 25, 23, 0.22), 0 4px 10px -2px rgba(28, 25, 23, 0.12);
+    transform: translateY(-3px);
+    box-shadow: 0 14px 28px -6px rgba(24, 24, 27, 0.22), 0 4px 8px -2px rgba(24, 24, 27, 0.1);
   }
 
+  .dark .group:hover .book-cover-depth,
   .dark .book-cover-depth:hover {
-    box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.75), 0 4px 12px 0 rgba(0, 0, 0, 0.5);
+    box-shadow: 0 14px 32px -4px rgba(0, 0, 0, 0.8), 0 4px 10px 0 rgba(0, 0, 0, 0.55);
   }
 }
 
-/* Spine shadow on left side of book */
+/* Spine crease shadow on left side of book */
 .book-spine-effect::before {
   content: '';
   position: absolute;
   top: 0;
   left: 0;
   bottom: 0;
-  width: 14px;
+  width: 11px;
   background: linear-gradient(
     90deg,
-    rgba(0, 0, 0, 0.32) 0%,
-    rgba(0, 0, 0, 0.16) 25%,
-    rgba(255, 255, 255, 0.15) 45%,
-    rgba(0, 0, 0, 0.18) 75%,
+    rgba(0, 0, 0, 0.26) 0%,
+    rgba(0, 0, 0, 0.12) 30%,
+    rgba(255, 255, 255, 0.12) 52%,
+    rgba(0, 0, 0, 0.12) 78%,
     transparent 100%
   );
   z-index: 10;
   pointer-events: none;
 }
 
-/* Subtle gloss finish across book front */
-.book-spine-effect::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0.04) 30%,
-    transparent 60%
-  );
-  z-index: 11;
-  pointer-events: none;
-}
-
-/* High-Performance, Battery-Optimized Animations (Zero CPU Reflow) */
+/* Compositor-Only Fast Animations (<= 200ms) */
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
@@ -290,13 +296,13 @@
 }
 
 .animate-fade-in {
-  animation: fade-in 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes scale-in {
   from {
     opacity: 0;
-    transform: scale3d(0.96, 0.96, 1);
+    transform: scale3d(0.97, 0.97, 1);
   }
   to {
     opacity: 1;
@@ -305,42 +311,16 @@
 }
 
 .animate-scale-in {
-  animation: scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-
-@keyframes float-gentle {
-  0%, 100% {
-    transform: translate3d(0, 0px, 0) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(0, -4px, 0) rotate(0.6deg);
-  }
-}
-
-.animate-float-gentle {
-  animation: float-gentle 5s ease-in-out infinite;
-}
-
-@keyframes pulse-subtle {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.85;
-  }
-}
-
-.animate-pulse-subtle {
-  animation: pulse-subtle 2.5s ease-in-out infinite;
+  animation: scale-in 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 /* Tactile Click Feedback */
 .touch-press:active {
-  transform: scale(0.975);
-  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: scale(0.98);
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Accessibility & Battery Savings: respect reduced motion preferences */
+/* Accessibility: respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

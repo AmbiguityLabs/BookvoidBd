@@ -78,6 +78,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
   const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(0);
   const [showCompare, setShowCompare] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [img, setImg] = useState<ImageBitmap | null>(null);
   const [origUrl, setOrigUrl] = useState<string | null>(null);
@@ -92,6 +93,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
   // Enforce default standard ratio
   useEffect(() => {
     setRatio(getDefaultRatio(mode));
+    setErrorMsg(null);
   }, [mode, isOpen]);
 
   // Handle direct file upload from within the modal
@@ -101,13 +103,14 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
     if (!file) return;
 
     if (file.size > 15 * 1024 * 1024) {
-      alert(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
+      setErrorMsg(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
       return;
     }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      alert(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+      setErrorMsg(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
       return;
     }
+    setErrorMsg(null);
 
     if (activeObjectUrlRef.current) {
       URL.revokeObjectURL(activeObjectUrlRef.current);
@@ -293,7 +296,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
       onClose();
     } catch (e) {
       console.error(e);
-      alert(lang === 'bn' ? 'ছবি প্রক্রিয়া করতে সমস্যা হয়েছে।' : 'Failed to process image.');
+      setErrorMsg(lang === 'bn' ? 'ছবি প্রক্রিয়া করতে সমস্যা হয়েছে।' : 'Failed to process image.');
     } finally {
       setBusy(false);
     }
@@ -331,7 +334,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
               <Crop className="w-4.4 h-4.4" />
             </div>
-            <h2 className="text-base font-bold text-[var(--ink)]">
+            <h2 className="text-base font-display font-bold text-[var(--ink)]">
               {lang === 'bn'
                 ? mode === 'avatar'
                   ? 'প্রোফাইল ছবি'
@@ -393,6 +396,11 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
 
         {/* Workspace Canvas */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-center gap-4">
+          {errorMsg && (
+            <div role="alert" className="w-full max-w-md px-3.5 py-2.5 rounded-xl bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium text-center">
+              {errorMsg}
+            </div>
+          )}
           <div
             ref={containerRef}
             style={{ aspectRatio: getContainerAspectRatio() }}
@@ -403,7 +411,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                 onClick={() => filePickerRef.current?.click()}
                 className="w-full h-full flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-neutral-900/80 transition-colors group select-none"
               >
-                <div className="w-12 h-12 rounded-full bg-[var(--brand)]/15 text-[var(--brand)] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <div className="w-12 h-12 rounded-full bg-[var(--brand)]/15 text-[var(--brand)] flex items-center justify-center mb-3">
                   <Upload className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-semibold text-white">

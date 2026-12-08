@@ -41,7 +41,7 @@ export const Rating: React.FC<RatingProps> = ({
               key={starNum}
               aria-hidden="true"
               className={`${starSizes} inline-flex items-center justify-center ${
-                isFilled ? 'text-amber-500' : 'text-neutral-300 dark:text-neutral-700'
+                isFilled ? 'text-amber-500' : 'text-[var(--line)]'
               }`}
             >
               ★
@@ -59,8 +59,8 @@ export const Rating: React.FC<RatingProps> = ({
             onClick={() => onChange && onChange(starNum)}
             onMouseEnter={() => setHoverVal(starNum)}
             onMouseLeave={() => setHoverVal(null)}
-            className={`min-h-[44px] min-w-[36px] inline-flex items-center justify-center text-xl transition-transform active:scale-125 focus-visible:outline-2 focus-visible:outline-emerald-600 ${
-              isFilled ? 'text-amber-500' : 'text-neutral-300 dark:text-neutral-700'
+            className={`min-h-[44px] min-w-[36px] inline-flex items-center justify-center text-xl transition-transform active:scale-110 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer ${
+              isFilled ? 'text-amber-500' : 'text-[var(--line)]'
             }`}
           >
             ★

@@ -61,7 +61,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-6 pb-2 border-t border-[var(--line)] ${className}`}
     >
       {/* Information text */}
-      <div className="text-xs sm:text-sm text-[var(--muted)] font-mono">
+      <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums">
         {totalItems !== undefined && itemsPerPage !== undefined ? (
           <span>
             {lang === 'bn' ? 'মোট ' : 'Showing '}
@@ -93,9 +93,9 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasPrevPage}
           onClick={() => hasPrevPage && onPageChange(currentPage - 1)}
           aria-label={lang === 'bn' ? 'আগের পাতা' : 'Previous page'}
-          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all border ${
+          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors border whitespace-nowrap ${
             hasPrevPage
-              ? 'bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)] shadow-2xs cursor-pointer'
+              ? 'bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)] cursor-pointer'
               : 'bg-[var(--surface)] text-[var(--muted)]/40 border-[var(--line)]/50 cursor-not-allowed opacity-50'
           }`}
         >
@@ -113,7 +113,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 return (
                   <span
                     key={`ellipsis-${idx}`}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center text-xs text-[var(--muted)] font-mono select-none"
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center text-xs text-[var(--muted)] tabular-nums select-none"
                   >
                     ...
                   </span>
@@ -129,10 +129,10 @@ export const Pagination: React.FC<PaginationProps> = ({
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => onPageChange(pageNum)}
-                  className={`min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs sm:text-sm font-mono font-semibold transition-all border ${
+                  className={`min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs sm:text-sm tabular-nums font-semibold transition-colors border cursor-pointer ${
                     isActive
-                      ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)] shadow-2xs'
-                      : 'bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)]'
+                      : 'bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]'
                   }`}
                 >
                   {formatNumber(pageNum)}
@@ -148,9 +148,9 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasNextPage}
           onClick={() => hasNextPage && onPageChange(currentPage + 1)}
           aria-label={lang === 'bn' ? 'পরের পাতা' : 'Next page'}
-          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all border ${
+          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors border whitespace-nowrap ${
             hasNextPage
-              ? 'bg-[var(--brand)] hover:opacity-90 text-[var(--brand-ink)] border-[var(--brand)] shadow-2xs cursor-pointer'
+              ? 'bg-[var(--brand)] hover:opacity-90 text-[var(--brand-ink)] border-[var(--brand)] cursor-pointer'
               : 'bg-[var(--surface)] text-[var(--muted)]/40 border-[var(--line)]/50 cursor-not-allowed opacity-50'
           }`}
         >

@@ -5,11 +5,11 @@
 
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { I18nProvider } from './context/I18nContext';
+import { I18nProvider, useI18n } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
-import { OfflineBanner, CircularLoader } from './components/ui/States';
+import { OfflineBanner } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -215,6 +215,8 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const { lang, toggleLang } = useI18n();
+
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
       {/* Offline Alert if user loses connection */}
@@ -222,7 +224,7 @@ function MainApp() {
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-[var(--brand-50)] dark:bg-[var(--brand-950)]/40 border-b border-[var(--brand-200)] dark:border-[var(--brand-800)]/30 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
+        <div className="bg-[var(--brand-50)] border-b border-[var(--line)] px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -233,23 +235,20 @@ function MainApp() {
         onNavigate={handleTabChange}
       />
 
-      {/* Main Content Area with instant responsive skeleton fallback */}
+      {/* Main Content Area with responsive skeleton fallback */}
       <main className="flex-1 w-full" id="main-content">
         <Suspense
           fallback={
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-20 flex flex-col gap-6 animate-fade-in">
-              {/* Circular standard loader alongside the skeleton */}
-              <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none">
-                <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] shrink-0" />
-                <span className="text-xs font-medium text-[var(--muted)]">লোড হচ্ছে...</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
-                <div className="md:col-span-4 max-w-[280px] w-full mx-auto md:mx-0 aspect-[2/3] bg-[var(--surface-subtle)] rounded-2xl border border-[var(--line)] animate-pulse" />
-                <div className="md:col-span-8 flex flex-col gap-4">
-                  <div className="h-8 w-3/4 bg-[var(--line)]/60 rounded-xl animate-pulse" />
-                  <div className="h-5 w-1/2 bg-[var(--line)]/40 rounded-lg animate-pulse" />
-                  <div className="h-24 w-full bg-[var(--line)]/30 rounded-xl animate-pulse mt-4" />
-                </div>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6 animate-fade-in">
+              <div className="h-8 w-48 bg-[var(--surface-subtle)] rounded animate-pulse" />
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="flex flex-col gap-2">
+                    <div className="aspect-[2/3] w-full rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] animate-pulse" />
+                    <div className="h-4 w-4/5 bg-[var(--surface-subtle)] rounded animate-pulse" />
+                    <div className="h-3 w-1/2 bg-[var(--surface-subtle)] rounded animate-pulse" />
+                  </div>
+                ))}
               </div>
             </div>
           }
@@ -303,6 +302,53 @@ function MainApp() {
           )}
         </Suspense>
       </main>
+
+      {/* Quiet Editorial Footer */}
+      <footer className="border-t border-[var(--line)] bg-[var(--surface)] pb-20 md:pb-8 pt-8 px-4 sm:px-6 text-xs text-[var(--muted)]">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="font-display font-bold text-sm text-[var(--ink)]">
+              e-bookBd
+            </span>
+            <p className="text-xs text-[var(--text-muted)]">
+              {lang === 'bn'
+                ? 'বাংলা ও বিশ্বসাহিত্যের উন্মুক্ত পিডিএফ সংগ্রহশালা'
+                : 'Open-access Bengali & literary PDF archive'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-xs">
+            <button
+              type="button"
+              onClick={() => handleTabChange('browse')}
+              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              {lang === 'bn' ? 'ক্যাটালগ' : 'Catalog'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('demand')}
+              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('upload')}
+              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              {lang === 'bn' ? 'বই আপলোড' : 'Contribute'}
+            </button>
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="hover:text-[var(--ink)] transition-colors font-medium cursor-pointer"
+            >
+              {lang === 'bn' ? 'English' : 'বাংলা'}
+            </button>
+          </div>
+        </div>
+      </footer>
 
       {/* Mobile Bottom Navigation */}
       <BottomNav

@@ -10,20 +10,20 @@ export { CircularLoader, Spinner, type CircularLoaderProps };
  * Skeleton Loader for individual Book Cards
  */
 export const BookCardSkeleton: React.FC<{ withSpinner?: boolean }> = ({ withSpinner = false }) => (
-  <div className="flex flex-col gap-2.5 animate-pulse w-full rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-2.5">
-    <div className="aspect-[2/3] w-full rounded-xl bg-[var(--surface-subtle)] relative overflow-hidden flex items-center justify-center">
+  <div className="flex flex-col gap-2 animate-pulse w-full">
+    <div className="aspect-[2/3] w-full rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] relative overflow-hidden flex items-center justify-center">
       {withSpinner && (
         <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)] opacity-60" />
       )}
     </div>
-    <div className="h-4 bg-[var(--line)]/60 rounded-lg w-4/5 mt-1" />
-    <div className="h-3 bg-[var(--line)]/40 rounded-md w-3/5" />
-    <div className="h-3 bg-[var(--line)]/25 rounded-md w-2/5" />
+    <div className="h-4 bg-[var(--surface-subtle)] rounded w-4/5 mt-1" />
+    <div className="h-3 bg-[var(--surface-subtle)] rounded w-3/5" />
+    <div className="h-3 bg-[var(--surface-subtle)] rounded w-2/5" />
   </div>
 );
 
 /**
- * Skeleton Loader for Book Grid with standard circular loader animation alongside
+ * Skeleton Loader for Book Grid
  */
 export interface BookListSkeletonProps {
   count?: number;
@@ -34,24 +34,14 @@ export interface BookListSkeletonProps {
 export const BookListSkeleton: React.FC<BookListSkeletonProps> = ({
   count = 5,
   label,
-  showSpinner = true,
 }) => (
-  <div className="flex flex-col gap-4 w-full animate-fade-in">
-    {showSpinner && (
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-2xs w-fit select-none">
-        <div className="flex items-center gap-2.5">
-          <CircularLoader size="sm" strokeWidth={2} className="text-[var(--brand)]" />
-          <span className="text-xs font-medium text-[var(--muted)]">
-            {label || bn.states.loading}
-          </span>
-        </div>
-      </div>
-    )}
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-      {Array.from({ length: count }).map((_, i) => (
-        <BookCardSkeleton key={i} />
-      ))}
-    </div>
+  <div
+    className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 w-full animate-fade-in"
+    aria-label={label || bn.states.loading}
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <BookCardSkeleton key={i} />
+    ))}
   </div>
 );
 
@@ -127,11 +117,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   const btnLabel = actionLabel || actionText;
   return (
-  <div className="flex flex-col items-center justify-center text-center p-8 rounded-2xl bg-neutral-50 dark:bg-neutral-900/50 border border-dashed border-neutral-300 dark:border-neutral-800 my-6">
+  <div className="flex flex-col items-center justify-center text-center p-8 rounded-2xl bg-[var(--surface)] border border-dashed border-[var(--line)] my-4">
     {icon ? (
-      <div className="text-neutral-400 mb-3">{icon}</div>
+      <div className="text-[var(--muted)] mb-3">{icon}</div>
     ) : (
-      <div className="w-12 h-12 rounded-full bg-neutral-200 dark:bg-neutral-800 flex items-center justify-center text-neutral-400 mb-3">
+      <div className="w-12 h-12 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--muted)] mb-3">
         <svg
           className="w-6 h-6"
           xmlns="http://www.w3.org/2000/svg"
@@ -148,10 +138,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         </svg>
       </div>
     )}
-    <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+    <h3 className="text-base font-display font-bold text-[var(--ink)]">
       {title}
     </h3>
-    <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1 max-w-sm">
+    <p className="text-sm text-[var(--muted)] mt-1 max-w-sm">
       {description}
     </p>
     {btnLabel && onAction && (
@@ -179,9 +169,9 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 }) => (
   <div
     role="alert"
-    className="flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 my-6"
+    className="flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-[var(--danger-bg)] border border-[var(--danger)]/20 my-4"
   >
-    <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 flex items-center justify-center mb-2">
+    <div className="w-10 h-10 rounded-full bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center mb-2">
       <svg
         className="w-5 h-5"
         xmlns="http://www.w3.org/2000/svg"
@@ -197,10 +187,10 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
         />
       </svg>
     </div>
-    <h3 className="text-base font-semibold text-red-900 dark:text-red-200">
+    <h3 className="text-base font-display font-bold text-[var(--danger)]">
       {bn.states.errorTitle}
     </h3>
-    <p className="text-sm text-red-700 dark:text-red-300 mt-1 max-w-md">
+    <p className="text-sm text-[var(--muted)] mt-1 max-w-md">
       {message}
     </p>
     {onRetry && (

@@ -21,8 +21,9 @@ import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
+import { BookCoverVisual } from '../ui/BookCard';
 import type { ImageEditorResult } from '../../utils/image';
-import { Image as ImageIcon, Crop, Trash2, Edit3, Sparkles } from 'lucide-react';
+import { Image as ImageIcon, Crop, Trash2, Edit3 } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
@@ -88,9 +89,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     const selected = e.target.files?.[0];
     if (!selected) return;
     if (!selected.type.startsWith('image/')) {
-      alert(lang === 'bn' ? 'অনুগ্রহ করে একটি ছবি ফাইল নির্বাচন করুন।' : 'Please select an image file.');
+      setFormErrors((prev) => ({
+        ...prev,
+        cover: lang === 'bn' ? 'অনুগ্রহ করে একটি সঠিক ছবি ফাইল নির্বাচন করুন।' : 'Please select a valid image file.',
+      }));
       return;
     }
+    setFormErrors((prev) => {
+      const next = { ...prev };
+      delete next.cover;
+      return next;
+    });
     setCoverFileForEditor(selected);
     setIsCoverEditorOpen(true);
     e.target.value = '';
@@ -120,14 +129,26 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     const isPdfMime = selected.type === 'application/pdf' || selected.type.includes('pdf');
 
     if (!isPdfExt && !isPdfMime) {
-      alert(t.upload?.invalidPdf || 'Please select a valid PDF file.');
+      setFormErrors((prev) => ({
+        ...prev,
+        file: t.upload?.invalidPdf || 'Please select a valid PDF file.',
+      }));
       return;
     }
 
     if (selected.size > 1024 * 1024 * 1024) {
-      alert(t.upload?.sizeExceeded(1024) || 'File exceeds the 1 GB maximum limit.');
+      setFormErrors((prev) => ({
+        ...prev,
+        file: t.upload?.sizeExceeded(1024) || 'File exceeds the 1 GB maximum limit.',
+      }));
       return;
     }
+
+    setFormErrors((prev) => {
+      const next = { ...prev };
+      delete next.file;
+      return next;
+    });
 
     setFile(selected);
     const cleanName = selected.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
@@ -430,8 +451,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-serif">
+      <div className="border-b border-[var(--line)] pb-4">
+        <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink)] tracking-tight font-display">
           {t.upload?.title || 'Contribute a Volume'}
         </h1>
         <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
@@ -441,9 +462,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Guest Auth Gate: User must have an account to upload books */}
       {!user ? (
-        <div className="p-8 sm:p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-xs flex flex-col items-center text-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
-            <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div className="p-8 sm:p-10 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -453,7 +474,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </svg>
           </div>
           <div className="max-w-md">
-            <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] font-serif">
+            <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] font-display">
               {lang === 'bn' ? 'বই আপলোড করতে লগইন বা প্রোফাইল তৈরি করুন' : 'Sign In Required to Contribute'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 leading-relaxed">
@@ -615,19 +636,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
                 <div className="flex-1 flex flex-col justify-between py-1 text-center sm:text-left">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-[var(--brand)]/10 text-[var(--brand)]">
-                      <Sparkles className="w-3 h-3" />
-                      <span>{coverResult.width} × {coverResult.height} px</span>
-                      <span>•</span>
-                      <span>{coverResult.file.type.replace('image/', '').toUpperCase()}</span>
+                    <div className="text-xs font-semibold text-[var(--brand)] tabular-nums">
+                      {coverResult.width} × {coverResult.height} px · {coverResult.file.type.replace('image/', '').toUpperCase()} · {formatFileSize(coverResult.file.size)}
                     </div>
-                    <p className="text-xs text-[var(--muted)] mt-1.5 font-medium">
+                    <p className="text-xs text-[var(--muted)] mt-1 font-medium">
                       {lang === 'bn'
-                        ? 'কভার ছবি প্রস্তুত! নিখুঁত ২:৩ অনুপাতে রিসাইজ করা হয়েছে।'
-                        : 'Cover photo ready! Perfectly cropped to 2:3 ratio.'}
-                    </p>
-                    <p className="text-[11px] text-[var(--muted)] font-mono mt-0.5">
-                      {formatFileSize(coverResult.file.size)}
+                        ? 'কভার ছবি প্রস্তুত — ২:৩ অনুপাতে ক্রপ করা হয়েছে।'
+                        : 'Cover photo ready — cropped to 2:3 ratio.'}
                     </p>
                   </div>
 
@@ -650,7 +665,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     <button
                       type="button"
                       onClick={handleRemoveCover}
-                      className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
+                      className="p-1.5 text-[var(--danger)] hover:bg-[var(--danger-bg)] rounded-lg transition-colors cursor-pointer"
                       title={lang === 'bn' ? 'কভার মুছে ফেলুন' : 'Remove Cover'}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -662,10 +677,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               /* No Cover Chosen yet Dropzone */
               <div
                 onClick={() => coverInputRef.current?.click()}
-                className="border border-dashed border-[var(--line)] hover:border-[var(--brand)] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--bg)]/40 hover:bg-[var(--bg)] transition-colors cursor-pointer group"
+                className="border border-dashed border-[var(--line)] hover:border-[var(--brand)] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--surface-subtle)]/40 hover:bg-[var(--surface-subtle)]/70 transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] group-hover:scale-105 transition-transform flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
                     <ImageIcon className="w-5 h-5" />
                   </div>
                   <div>
@@ -674,8 +689,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     </p>
                     <p className="text-[11px] text-[var(--muted)]">
                       {lang === 'bn'
-                        ? 'প্রস্তাবিত: ৬০০ × ৯০০ px (২:৩ অনুপাত) • JPG, PNG বা WebP'
-                        : 'Recommended: 600 × 900 px (2:3 aspect ratio) • JPG, PNG or WebP'}
+                        ? 'প্রস্তাবিত: ৬০০ × ৯০০ px (২:৩ অনুপাত) · JPG, PNG বা WebP'
+                        : 'Recommended: 600 × 900 px (2:3 aspect ratio) · JPG, PNG or WebP'}
                     </p>
                   </div>
                 </div>
@@ -686,11 +701,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     e.stopPropagation();
                     coverInputRef.current?.click();
                   }}
-                  className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 cursor-pointer"
+                  className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-lg transition-colors shrink-0 cursor-pointer"
                 >
                   {lang === 'bn' ? 'ছবি নির্বাচন করুন' : 'Select Photo'}
                 </button>
               </div>
+            )}
+            {formErrors.cover && (
+              <p className="text-xs text-[var(--danger)] mt-2">{formErrors.cover}</p>
             )}
           </div>
 
@@ -786,19 +804,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 2: Upload Progress */}
       {step === 'uploading' && (
-        <div className="p-8 sm:p-12 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-8 text-center shadow-sm">
+        <div className="p-8 sm:p-12 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-7 text-center">
           <div className="flex flex-col items-center gap-3">
-            <div className="relative flex items-center justify-center w-16 h-16">
-              <div className="w-16 h-16 rounded-full border-3 border-[var(--brand)]/20 border-t-[var(--brand)] border-r-[var(--brand)] animate-spin" />
-              <div className="absolute w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
-                <svg className="w-4 h-4 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-                </svg>
-              </div>
-            </div>
-
+            <div className="w-12 h-12 rounded-full border-2 border-[var(--brand)]/20 border-t-[var(--brand)] animate-spin" />
             <div className="flex flex-col items-center mt-1">
-              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-serif">
+              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display">
                 {lang === 'bn' ? 'বই আপলোড হচ্ছে...' : 'Uploading volume...'}
               </h3>
               {file && (
@@ -810,17 +820,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           </div>
 
           {/* Real Percentage Progress Bar */}
-          <div className="flex flex-col gap-2.5 max-w-md mx-auto w-full">
-            <div className="w-full bg-[var(--bg)] rounded-full h-3 p-0.5 overflow-hidden border border-[var(--line)]">
+          <div className="flex flex-col gap-2 max-w-md mx-auto w-full">
+            <div className="w-full bg-[var(--surface-subtle)] rounded-full h-2.5 overflow-hidden border border-[var(--line)]">
               <div
-                className="h-full rounded-full bg-[var(--brand)] transition-all duration-200 ease-out shadow-xs"
+                className="h-full rounded-full bg-[var(--brand)] transition-all duration-200 ease-out"
                 style={{ width: `${Math.max(2, uploadPercent)}%` }}
               />
             </div>
 
-            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums px-1">
+            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums px-0.5">
               <span className="font-bold text-[var(--ink)] text-sm">
-                {uploadPercent}%
+                {formatNumber(uploadPercent)}%
               </span>
               {totalBytes > 0 && uploadedBytes > 0 && (
                 <span className="font-medium text-[var(--muted)]">
@@ -840,13 +850,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 3: Success Screen */}
       {step === 'completed' && completedResult && (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-emerald-500/30 flex flex-col items-center text-center gap-5 shadow-sm">
-          <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center text-2xl shadow-sm">
-            ✓
+        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-5">
+          <div className="w-12 h-12 rounded-full bg-[var(--ok-bg)] text-[var(--ok)] flex items-center justify-center">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 13l4 4L19 7" />
+            </svg>
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
+            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
               {t.upload?.successTitle || 'Book Submitted Successfully'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1.5">
@@ -856,24 +868,34 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </p>
           </div>
 
-          <div className="w-full max-w-md p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-4 text-left">
-            <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0 font-serif shadow-xs">
-              {(completedResult.meta?.title || completedResult.name).charAt(0)}
+          <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-4 text-left">
+            <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+              <BookCoverVisual
+                book={{
+                  title: completedResult.meta?.title || completedResult.name,
+                  author: completedResult.meta?.author || 'Unknown',
+                  category: completedResult.meta?.category || 'General',
+                  cover_url: coverResult?.previewUrl || null,
+                  language: 'bn',
+                  pages: null,
+                }}
+                size="sm"
+              />
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-[var(--brand)] font-semibold">
                 {completedResult.meta?.category || 'General'}
               </span>
-              <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
+              <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
                 {completedResult.meta?.title || completedResult.name}
               </h3>
-              <span className="text-xs text-[var(--muted)]">
+              <span className="text-xs text-[var(--muted)] tabular-nums">
                 {completedResult.meta?.author || 'Unknown'} · {formatFileSize(completedResult.size)}
               </span>
-              <span className="text-[11px] mt-1 font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="text-xs mt-1 font-semibold text-[var(--ok)]">
                 {isAutoApproved || completedResult.status === 'approved'
-                  ? (lang === 'bn' ? '✓ ক্যাটালগে উন্মুক্ত' : '✓ Live in Catalog')
-                  : (lang === 'bn' ? '⏳ পর্যালোচনার জন্য অপেক্ষমাণ' : '⏳ Awaiting Editorial Review')}
+                  ? (lang === 'bn' ? 'ক্যাটালগে উন্মুক্ত' : 'Live in Catalog')
+                  : (lang === 'bn' ? 'পর্যালোচনার জন্য অপেক্ষমাণ' : 'Awaiting Editorial Review')}
               </span>
             </div>
           </div>
@@ -895,13 +917,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 4: Duplicate Book Found */}
       {step === 'duplicate' && (
-        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-amber-300 dark:border-amber-700/60 flex flex-col items-center text-center gap-5 shadow-sm">
-          <div className="w-14 h-14 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center text-2xl">
-            📖
+        <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-5">
+          <div className="w-12 h-12 rounded-full bg-[var(--vote-bg)] text-[var(--vote)] flex items-center justify-center">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-serif">
+            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
               {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।' : 'This book is already in the library.')}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1">
@@ -912,18 +936,18 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           </div>
 
           {duplicateBook && (
-            <div className="w-full max-w-md p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-4 text-left">
-              <div className="w-14 h-20 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center font-bold text-2xl shrink-0 font-serif">
-                {duplicateBook.title.charAt(0)}
+            <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] flex items-center gap-4 text-left">
+              <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                <BookCoverVisual book={duplicateBook} size="sm" />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-xs text-[var(--brand)] font-semibold">
                   {duplicateBook.category}
                 </span>
-                <h3 className="text-base font-bold text-[var(--ink)] truncate font-serif">
+                <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
                   {duplicateBook.title}
                 </h3>
-                <span className="text-xs text-[var(--muted)]">
+                <span className="text-xs text-[var(--muted)] tabular-nums">
                   {duplicateBook.author} · {formatFileSize(duplicateBook.size_bytes || 0)}
                 </span>
               </div>
@@ -949,15 +973,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Step 5: Error Screen with Retry */}
       {step === 'error' && (
-        <div className="p-6 rounded-2xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50 flex flex-col gap-4 text-center">
-          <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-300 flex items-center justify-center mx-auto text-xl font-bold">
+        <div className="p-6 rounded-2xl bg-[var(--danger-bg)] border border-[var(--danger)]/20 flex flex-col gap-4 text-center">
+          <div className="w-10 h-10 rounded-full bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center mx-auto font-bold">
             !
           </div>
           <div>
-            <h3 className="text-base font-bold text-red-900 dark:text-red-100 font-serif">
+            <h3 className="text-base font-bold text-[var(--danger)] font-display">
               {uploadError || (lang === 'bn' ? 'বই আপলোড করতে সমস্যা হয়েছে' : 'Upload Failed')}
             </h3>
-            <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1 max-w-md mx-auto">
+            <p className="text-xs text-[var(--muted)] mt-1 max-w-md mx-auto">
               {lang === 'bn'
                 ? 'অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।'
                 : 'Please check your connection and try again.'}

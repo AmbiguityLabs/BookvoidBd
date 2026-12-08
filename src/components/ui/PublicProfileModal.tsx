@@ -11,6 +11,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { getPublicProfile, getPublicUploaderBooks } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
+import { BookCoverVisual } from './BookCard';
 import type { Book } from '../../types';
 
 interface PublicProfileModalProps {
@@ -140,9 +141,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* ========================================================================= */}
-        {/* 1. YOUTUBE-STYLE PANORAMIC CHANNEL BANNER */}
+        {/* 1. PANORAMIC CONTRIBUTOR BANNER */}
         {/* ========================================================================= */}
-        <div className="h-32 sm:h-44 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#052522] dark:via-[#0B3A35] dark:to-[#021412] relative shrink-0 p-4 sm:p-6 flex items-start justify-between overflow-hidden">
+        <div className="h-28 sm:h-40 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative shrink-0 p-4 sm:p-5 flex items-start justify-end overflow-hidden">
           {customBannerUrl && (
             <>
               <img
@@ -154,30 +155,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                 className="absolute inset-0 w-full h-full object-cover"
                 onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-black/30 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/25 to-black/20 pointer-events-none" />
             </>
           )}
-
-          {/* Subtle Ambient Glow */}
-          {!customBannerUrl && (
-            <>
-              <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none -mr-16 -mt-16" />
-              <div className="absolute bottom-0 left-1/3 w-40 h-40 bg-teal-300/10 rounded-full blur-xl pointer-events-none" />
-            </>
-          )}
-
-          <div className="relative z-10 flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-xs text-white text-[11px] font-mono tracking-wider font-semibold border border-white/15">
-              {lang === 'bn' ? 'কন্ট্রিবিউটর চ্যানেল' : 'Creator Channel'}
-            </span>
-          </div>
 
           {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="relative z-10 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15"
+            className="relative z-10 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 18L18 6M6 6l12 12" />
@@ -225,15 +212,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-center sm:justify-start gap-2 text-xs font-mono text-[var(--muted)] mt-0.5">
-                  <span className="font-semibold text-[var(--brand)]">
+                <div className="flex items-center justify-center sm:justify-start gap-2 text-xs text-[var(--muted)] mt-0.5 tabular-nums flex-wrap">
+                  <span className="font-mono font-semibold text-[var(--brand)]">
                     @{profile?.username || 'contributor'}
                   </span>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <span>
                     {formatNumber(books.length)} {lang === 'bn' ? 'টি বই' : 'books'}
                   </span>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <span>
                     {formatNumber(totalDownloads)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
                   </span>
@@ -241,15 +228,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
               </div>
             </div>
 
-            {/* Member Tenure Badge */}
+            {/* Member Tenure */}
             {profile?.created_at && (
               <div className="text-center sm:text-right shrink-0">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-xs text-[var(--muted)] font-mono">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--ok)]" />
-                  <span>
-                    {lang === 'bn' ? 'যুক্ত হয়েছেন: ' : 'Joined: '}
-                    {formatDate(profile.created_at)}
-                  </span>
+                <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                  {lang === 'bn' ? 'যুক্ত হয়েছেন: ' : 'Joined '}
+                  {formatDate(profile.created_at)}
                 </span>
               </div>
             )}
@@ -268,14 +252,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
         {/* ========================================================================= */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-7 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h4 className="text-base sm:text-lg font-bold font-display text-[var(--ink)]">
-                {lang === 'bn' ? 'অবদানকৃত বইসমূহ' : 'Contributed Catalog'}
-              </h4>
-              <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--brand)]/10 text-[var(--brand)]">
-                {formatNumber(books.length)}
-              </span>
-            </div>
+            <h4 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
+              {lang === 'bn' ? 'অবদানকৃত বইসমূহ' : 'Contributed Catalog'} ({formatNumber(books.length)})
+            </h4>
 
             {/* Quick search if creator has multiple books */}
             {books.length > 4 && (
@@ -320,63 +299,50 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {filteredBooks.map((book) => {
-                const bookInitial = book.title?.trim().charAt(0) || 'ব';
-                return (
-                  <div
-                    key={book.id}
-                    onClick={() => {
-                      onClose();
-                      onSelectBook(book);
-                    }}
-                    className="p-3.5 rounded-2xl bg-[var(--surface-subtle)] hover:bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center justify-between gap-3.5 cursor-pointer transition-all shadow-2xs group hover:scale-[1.01]"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {/* Mini Book Cover */}
-                      <div className="w-12 h-16 rounded-lg overflow-hidden bg-[var(--line)] shrink-0 border border-[var(--line)] book-spine-effect">
-                        {book.cover_url ? (
-                          <img
-                            src={book.cover_url}
-                            alt={book.title}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full bg-gradient-to-br from-[#1A2E2B] to-[#0A1413] text-[#8CE0D6] flex items-center justify-center font-display font-bold text-base">
-                            {bookInitial}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <span className="text-[10px] font-mono font-bold text-[var(--brand)] uppercase tracking-wider">
-                          {book.category || (lang === 'bn' ? 'বই' : 'Book')}
-                        </span>
-                        <h5 className="text-sm font-bold font-display text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
-                          {book.title}
-                        </h5>
-                        {book.author && (
-                          <p className="text-xs text-[var(--muted)] truncate mt-0.5">
-                            {book.author}
-                          </p>
-                        )}
-                        <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-                          <span>{formatNumber(book.download_count || 0)} {lang === 'bn' ? 'পাঠক' : 'downloads'}</span>
-                          <span>·</span>
-                          <span>{(book.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                        </div>
-                      </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {filteredBooks.map((book) => (
+                <div
+                  key={book.id}
+                  onClick={() => {
+                    onClose();
+                    onSelectBook(book);
+                  }}
+                  className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/60 hover:bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center justify-between gap-3.5 cursor-pointer transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {/* Mini Book Cover */}
+                    <div className="w-11 aspect-[2/3] rounded-md overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                      <BookCoverVisual book={book} size="sm" />
                     </div>
 
-                    <div className="flex items-center gap-1 text-xs font-semibold text-[var(--brand)] shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span className="hidden sm:inline-block">{lang === 'bn' ? 'পড়ুন' : 'Read'}</span>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
-                      </svg>
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
+                        {book.category || (lang === 'bn' ? 'বই' : 'Book')}
+                      </span>
+                      <h5 className="text-sm font-bold font-display text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
+                        {book.title}
+                      </h5>
+                      {book.author && (
+                        <p className="text-xs text-[var(--muted)] truncate mt-0.5">
+                          {book.author}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <span>{formatNumber(book.download_count || 0)} {lang === 'bn' ? 'পাঠক' : 'downloads'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{(book.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
+                      </div>
                     </div>
                   </div>
-                );
-              })}
+
+                  <div className="flex items-center gap-1 text-xs font-semibold text-[var(--brand)] shrink-0">
+                    <span className="hidden sm:inline-block">{lang === 'bn' ? 'পড়ুন' : 'Read'}</span>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

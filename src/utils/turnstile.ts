@@ -113,7 +113,10 @@ function getTurnstileContainer(): HTMLElement {
  * Acquire a fresh Turnstile verification token in invisible mode.
  * Resolves with a verified token or throws a friendly WorkerApiError.
  */
-export async function getTurnstileToken(action: 'download' | 'read' = 'download'): Promise<string> {
+export async function getTurnstileToken(
+  action: 'download' | 'read' | 'upload' = 'download',
+  sitekeyOverride?: string
+): Promise<string> {
   if (typeof window === 'undefined') return '';
 
   await ensureTurnstileLoaded();
@@ -122,6 +125,7 @@ export async function getTurnstileToken(action: 'download' | 'read' = 'download'
     throw new WorkerApiError(403, 'টার্নস্টাইল স্ক্রিপ্ট লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
   }
 
+  const activeSitekey = (sitekeyOverride && sitekeyOverride.trim()) || TURNSTILE_SITEKEY;
   const container = getTurnstileContainer();
 
   return new Promise<string>((resolve, reject) => {
@@ -154,7 +158,7 @@ export async function getTurnstileToken(action: 'download' | 'read' = 'download'
 
     try {
       widgetId = turnstile.render(container, {
-        sitekey: TURNSTILE_SITEKEY,
+        sitekey: activeSitekey,
         size: 'invisible',
         action,
         callback: (token: string) => {

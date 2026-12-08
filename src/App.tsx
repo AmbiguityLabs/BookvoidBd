@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider, useI18n } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner } from './components/ui/States';
@@ -21,6 +22,7 @@ const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
 
 const BrowseScreen     = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
 const BookDetailScreen = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
+const PdfReaderScreen  = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
 const UploadScreen     = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
 const LibraryScreen    = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
 const DemandScreen     = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
@@ -32,12 +34,15 @@ function MainApp() {
 
   const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
+  const [readingBook, setReadingBook] = useState<Book | null>(null);
   const [browseCategory, setBrowseCategory] = useState<string>('');
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
   const selectedBookRef = useRef<Book | null>(null);
   selectedBookRef.current = selectedBook;
+  const readingBookRef = useRef<Book | null>(null);
+  readingBookRef.current = readingBook;
   const authRef = useRef({ user, isAdminOrMod, authLoading });
   authRef.current = { user, isAdminOrMod, authLoading };
 
@@ -100,8 +105,47 @@ function MainApp() {
       const [path] = rawHash.split('?');
       const cleanPath = path.toLowerCase();
 
+      // Check if it's an in-app PDF reader route: read/:id
+      if (cleanPath.startsWith('read/')) {
+        const bookId = rawHash.split('/')[1]?.split('?')[0];
+        if (bookId) {
+          const cached =
+            (readingBookRef.current && String(readingBookRef.current.id) === String(bookId)
+              ? readingBookRef.current
+              : null) ||
+            (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)
+              ? selectedBookRef.current
+              : null);
+
+          if (cached) {
+            selectedBookRef.current = cached;
+            setSelectedBook(cached);
+            readingBookRef.current = cached;
+            setReadingBook(cached);
+            document.title = `পড়ুন: ${cached.title} | e-bookBd`;
+            return;
+          }
+
+          try {
+            const fetched = await getBookById(bookId);
+            if (fetched) {
+              selectedBookRef.current = fetched;
+              setSelectedBook(fetched);
+              readingBookRef.current = fetched;
+              setReadingBook(fetched);
+              document.title = `পড়ুন: ${fetched.title} | e-bookBd`;
+              return;
+            }
+          } catch (e) {
+            console.warn('Failed to load book for reader route:', e);
+          }
+        }
+      }
+
       // Check if it's a book detail route: book/:id
       if (cleanPath.startsWith('book/')) {
+        readingBookRef.current = null;
+        setReadingBook(null);
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
           if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
@@ -149,6 +193,8 @@ function MainApp() {
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
         setSelectedBook(null);
+        readingBookRef.current = null;
+        setReadingBook(null);
         document.title = getTabTitle(targetTab);
       }
     };
@@ -167,6 +213,8 @@ function MainApp() {
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
+    readingBookRef.current = null;
+    setReadingBook(null);
     selectedBookRef.current = book;
     setSelectedBook(book);
     document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
@@ -177,7 +225,34 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const handleOpenReader = useCallback((book: Book) => {
+    selectedBookRef.current = book;
+    setSelectedBook(book);
+    readingBookRef.current = book;
+    setReadingBook(book);
+    document.title = `পড়ুন: ${book.title} | e-bookBd`;
+    const targetHash = `#/read/${book.id}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, []);
+
+  const handleCloseReader = useCallback(() => {
+    const book = readingBookRef.current || selectedBookRef.current;
+    readingBookRef.current = null;
+    setReadingBook(null);
+    if (book) {
+      window.location.hash = `#/book/${book.id}`;
+    } else if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.hash = '#/';
+    }
+  }, []);
+
   const handleBackFromBook = () => {
+    readingBookRef.current = null;
+    setReadingBook(null);
     selectedBookRef.current = null;
     setSelectedBook(null);
     if (window.history.length > 1) {
@@ -252,6 +327,7 @@ function MainApp() {
                 book={selectedBook}
                 onBack={handleBackFromBook}
                 onSelectRelatedBook={handleSelectBook}
+                onReadBook={handleOpenReader}
               />
             </div>
           ) : (
@@ -348,6 +424,22 @@ function MainApp() {
         onNavigate={handleTabChange}
       />
 
+      {/* Fullscreen Strict-Range PDF Reader Overlay */}
+      {readingBook && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[var(--bg)] flex items-center justify-center">
+              <BookOpeningLoader size="lg" />
+            </div>
+          }
+        >
+          <PdfReaderScreen
+            book={readingBook}
+            onClose={handleCloseReader}
+          />
+        </Suspense>
+      )}
+
       {/* Supabase Live Auth Modal */}
       <AuthModal />
     </div>
@@ -356,12 +448,14 @@ function MainApp() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <I18nProvider>
-        <ThemeProvider>
-          <MainApp />
-        </ThemeProvider>
-      </I18nProvider>
-    </AuthProvider>
+    <AppConfigProvider>
+      <AuthProvider>
+        <I18nProvider>
+          <ThemeProvider>
+            <MainApp />
+          </ThemeProvider>
+        </I18nProvider>
+      </AuthProvider>
+    </AppConfigProvider>
   );
 }

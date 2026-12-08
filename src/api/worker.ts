@@ -1,12 +1,57 @@
 /**
- * Worker API Integration Client
- * Base: https://e-bookbdbackend.pasamaraooo49.workers.dev
- * Handles upload/init, upload/complete, admin/approve, admin/reject, book/event
+ * PDFGate v4.9.1 Worker API Integration Client
+ * Base: WORKER_BASE_URL (default: https://e-bookbdbackend.pasamaraooo49.workers.dev)
+ * Handles /app/config, /me/quota, /download/ticket, /book/event,
+ * resumable /upload/init -> direct/proxy PUT -> /upload/complete,
+ * and /admin/* endpoints.
  */
 
 import { WORKER_BASE_URL } from './config';
 import { invalidate, invalidateCatalogCaches } from './cache';
-import type { UploadInitResponse, UploadCompleteResponse, UploadPlanSingle, UploadPlanMulti } from '../types';
+import type {
+  AppConfig,
+  UserQuota,
+  PdfTicketResponse,
+  UploadInitResponse,
+  UploadCompleteResponse,
+  UploadPlanSingle,
+  UploadPlanMulti,
+  HfAccount,
+} from '../types';
+
+export const DEFAULT_APP_CONFIG: AppConfig = {
+  ok: true,
+  version: 'PDFGate v4.9.1',
+  max_upload_mb: 500,
+  proxy_max_mb: 95,
+  allow_anon: false,
+  edge_cache: false,
+  device_cache_sec: 604800,
+  turnstile_sitekey:
+    (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_TURNSTILE_SITEKEY) ||
+    '0x4AAAAAAFn18Pcbur-M0UOb',
+  turnstile_download: true,
+  turnstile_upload: false,
+  resumable: {
+    upload_ttl_sec: 21600,
+    download_ttl_sec: 43200,
+  },
+  read: {
+    strict_range: true,
+    max_chunk_mb: 4,
+    ticket_ttl_sec: 7200,
+  },
+  quotas: {
+    dl_per_day: 30,
+    view_per_day: 100,
+    uploads_per_user_day: 20,
+    max_pending: 10,
+  },
+  embed: {
+    enabled: true,
+    guest_ready: true,
+  },
+};
 
 export class WorkerApiError extends Error {
   status: number;
@@ -33,7 +78,7 @@ async function request<T>(
 ): Promise<T> {
   const url = `${WORKER_BASE_URL.replace(/\/$/, '')}${path}`;
   const headers = new Headers(options.headers || {});
-  
+
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
@@ -58,14 +103,16 @@ async function request<T>(
           detail = errorJson.message;
         }
       } catch {
-        // Fallback for non-JSON response
-        if (res.status === 401) detail = 'লগইন সেশন মেয়াদোত্তীর্ণ বা লগইন করা নেই।';
-        else if (res.status === 403) detail = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
+        if (res.status === 400) detail = 'ভুল ইনপুট বা প্যারামিটার।';
+        else if (res.status === 401) detail = 'লগইন সেশন মেয়াদোত্তীর্ণ বা লগইন করা নেই।';
+        else if (res.status === 403) detail = 'অনুমতি নেই বা ভেরিফিকেশন ব্যর্থ হয়েছে।';
+        else if (res.status === 404) detail = 'বই বা ফাইল পাওয়া যায়নি।';
         else if (res.status === 409) detail = 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।';
-        else if (res.status === 413) detail = 'ফাইলের আকার অনুমোদিত সীমার চেয়ে বেশি।';
+        else if (res.status === 410) detail = 'সেশন বা টিকেটের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
+        else if (res.status === 413) detail = 'ফাইলের আকার অনুমোদিত সীমার (৫০০ MB) চেয়ে বেশি।';
         else if (res.status === 415) detail = 'শুধুমাত্র পিডিএফ ফাইল অনুমোদিত।';
         else if (res.status === 422) detail = 'পিডিএফ ফাইলটি অসম্পূর্ণ বা ক্ষতিগ্রস্ত।';
-        else if (res.status === 429) detail = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
+        else if (res.status === 429) detail = 'দৈনিক কোটা বা রেট লিমিট শেষ হয়ে গেছে, অনুগ্রহ করে পরে চেষ্টা করুন।';
         else if (res.status >= 500) detail = 'সার্ভারে সাময়িক ত্রুটি দেখা দিয়েছে।';
       }
       throw new WorkerApiError(res.status, detail);
@@ -79,11 +126,53 @@ async function request<T>(
 }
 
 /**
+ * GET /app/config (Public)
+ * Fetch live server limits, Turnstile flags, cache TTL, and feature flags.
+ */
+export async function getAppConfig(): Promise<AppConfig> {
+  try {
+    const data = await request<Partial<AppConfig>>('/app/config', { method: 'GET' });
+    return {
+      ...DEFAULT_APP_CONFIG,
+      ...data,
+      resumable: {
+        ...DEFAULT_APP_CONFIG.resumable,
+        ...(data.resumable || {}),
+      },
+      read: {
+        ...DEFAULT_APP_CONFIG.read,
+        ...(data.read || {}),
+      },
+      quotas: {
+        ...DEFAULT_APP_CONFIG.quotas,
+        ...(data.quotas || {}),
+      },
+      embed: {
+        ...DEFAULT_APP_CONFIG.embed,
+        ...(data.embed || {}),
+      },
+    };
+  } catch (err) {
+    console.warn('[PDFGate] Failed to fetch /app/config, using defaults:', err);
+    return DEFAULT_APP_CONFIG;
+  }
+}
+
+/**
+ * GET /me/quota (Auth)
+ * Fetch authenticated user's daily download, view, upload, and pending quotas.
+ */
+export async function getMyQuota(token: string): Promise<UserQuota> {
+  return request<UserQuota>('/me/quota', { method: 'GET' }, token);
+}
+
+/**
  * Check Worker health
  */
-export async function checkWorkerHealth(): Promise<boolean> {
+export async function checkWorkerHealth(healthKey?: string): Promise<boolean> {
   try {
-    const data = await request<{ ok: boolean }>('/health', { method: 'GET' });
+    const query = healthKey ? `?k=${encodeURIComponent(healthKey)}` : '';
+    const data = await request<{ ok: boolean }>(`/health${query}`, { method: 'GET' });
     return Boolean(data.ok);
   } catch {
     return false;
@@ -103,6 +192,7 @@ export interface UploadInitPayload {
   tag_ids?: number[];
   description?: string;
   cover_url?: string;
+  turnstile?: string;
 }
 
 /**
@@ -113,10 +203,14 @@ export async function initUpload(
   token?: string | null
 ): Promise<UploadInitResponse> {
   const t0 = performance.now();
-  const resp = await request<UploadInitResponse>('/upload/init', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  }, token);
+  const resp = await request<UploadInitResponse>(
+    '/upload/init',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
   const elapsed = Math.round(performance.now() - t0);
   if (import.meta.env.DEV) {
     console.log(`[Upload Timing] /upload/init: ${elapsed}ms (Plan: ${resp.plan.mode})`);
@@ -125,32 +219,110 @@ export async function initUpload(
 }
 
 /**
- * Decide where a part goes: through the Worker's streaming proxy (/upload/part, signed ticket
- * from /upload/init) when the Worker allows it, otherwise straight to the storage URL.
+ * Build Worker streaming proxy URL (/upload/part) for CORS fallback when plan.canProxy is true.
  */
-function partEndpoint(plan: UploadPlanSingle | UploadPlanMulti, index: number): { url: string; viaWorker: boolean } {
+function buildProxyUrl(plan: UploadPlanSingle | UploadPlanMulti, index: number): string | null {
   const target = plan.mode === 'multi' ? plan.urls[index] : plan.url;
   const sig = plan.mode === 'multi' ? plan.psigs?.[index] : plan.psig;
   if (plan.canProxy && sig && plan.pexp) {
     const base = WORKER_BASE_URL.replace(/\/$/, '');
-    return {
-      url: `${base}/upload/part?u=${encodeURIComponent(target)}&s=${encodeURIComponent(sig)}&e=${plan.pexp}`,
-      viaWorker: true,
-    };
+    return `${base}/upload/part?u=${encodeURIComponent(target)}&s=${encodeURIComponent(sig)}&e=${plan.pexp}`;
   }
-  return { url: target, viaWorker: false };
+  return null;
+}
+
+function normalizeEtag(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
+  return `"${trimmed.replace(/^"|"$/g, '')}"`;
+}
+
+function sendXhrPut(
+  url: string,
+  body: Blob,
+  headers: Record<string, string>,
+  onProgress: (loaded: number) => void,
+  abortSignal?: AbortSignal
+): Promise<{ status: number; etag: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(new Error('আপলোড বাতিল করা হয়েছে'));
+    };
+
+    if (abortSignal) {
+      if (abortSignal.aborted) {
+        return reject(new Error('আপলোড বাতিল করা হয়েছে'));
+      }
+      abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        onProgress(e.loaded);
+      }
+    };
+
+    xhr.onload = () => {
+      if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(body.size);
+        let etag = xhr.getResponseHeader('ETag') || '';
+        if (!etag && xhr.responseText) {
+          try {
+            const parsed = JSON.parse(xhr.responseText);
+            if (parsed && typeof parsed.etag === 'string') {
+              etag = parsed.etag;
+            }
+          } catch {
+            // Non-JSON 2xx body is fine
+          }
+        }
+        resolve({ status: xhr.status, etag: normalizeEtag(etag) });
+      } else {
+        const err = new Error(`আপলোড ব্যর্থ হয়েছে (${xhr.status})`) as Error & { status?: number };
+        err.status = xhr.status;
+        reject(err);
+      }
+    };
+
+    xhr.onerror = () => {
+      if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
+      const err = new Error('নেটওয়ার্ক বা CORS ত্রুটি দেখা দিয়েছে।') as Error & {
+        status?: number;
+        isNetworkOrCors?: boolean;
+      };
+      err.status = 0;
+      err.isNetworkOrCors = true;
+      reject(err);
+    };
+
+    xhr.open('PUT', url);
+    for (const [k, v] of Object.entries(headers)) {
+      if (/^(content-length|host)$/i.test(k)) continue;
+      xhr.setRequestHeader(k, String(v));
+    }
+    xhr.send(body);
+  });
 }
 
 /**
- * Helper to upload an individual part with isolated 5x retry & exponential backoff
+ * Helper to upload an individual part with Direct-first + Worker Proxy fallback
+ * and isolated retry with exponential backoff.
  */
 async function uploadPartWithRetry(
   partIndex: number,
   chunkBlob: Blob,
-  endpoint: { url: string; viaWorker: boolean },
+  directUrl: string,
+  proxyUrl: string | null,
+  preferProxy: { value: boolean },
   onPartProgress: (loaded: number) => void,
   abortSignal?: AbortSignal,
-  maxRetries = 5
+  forwardHeaders?: Record<string, string>,
+  maxRetries = 4
 ): Promise<string> {
   let lastError: any = null;
 
@@ -161,204 +333,217 @@ async function uploadPartWithRetry(
 
     if (attempt > 0) {
       const backoff = 500 * Math.pow(2, attempt - 1) + Math.random() * 200;
-      console.warn(`[Upload Retry] Part ${partIndex + 1} failed. Retrying attempt ${attempt}/${maxRetries} after ${Math.round(backoff)}ms...`);
       await new Promise((res, rej) => {
         const timer = setTimeout(res, backoff);
         if (abortSignal) {
-          abortSignal.addEventListener('abort', () => {
-            clearTimeout(timer);
-            rej(new Error('আপলোড বাতিল করা হয়েছে'));
-          }, { once: true });
+          abortSignal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              rej(new Error('আপলোড বাতিল করা হয়েছে'));
+            },
+            { once: true }
+          );
         }
       });
     }
 
+    const useProxy = Boolean(proxyUrl && preferProxy.value);
+    const targetUrl = useProxy && proxyUrl ? proxyUrl : directUrl;
+    const headers: Record<string, string> = {};
+    if (forwardHeaders) {
+      if (useProxy) {
+        headers['X-Forward-Headers'] = JSON.stringify(forwardHeaders);
+      } else {
+        Object.assign(headers, forwardHeaders);
+      }
+    }
+
     try {
-      const etag = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-
-        const onAbort = () => {
-          xhr.abort();
-          reject(new Error('আপলোড বাতিল করা হয়েছে'));
-        };
-
-        if (abortSignal) {
-          if (abortSignal.aborted) {
-            return reject(new Error('আপলোড বাতিল করা হয়েছে'));
-          }
-          abortSignal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            onPartProgress(e.loaded);
-          }
-        };
-
-        xhr.onload = () => {
-          if (abortSignal) {
-            abortSignal.removeEventListener('abort', onAbort);
-          }
-          if (xhr.status >= 200 && xhr.status < 300) {
-            onPartProgress(chunkBlob.size);
-            const rawEtag = xhr.getResponseHeader('ETag') || '';
-            const cleanEtag = rawEtag.replace(/^"|"$/g, '');
-            resolve(cleanEtag);
-          } else {
-            reject(new Error(`পার্ট ${partIndex + 1} আপলোড ব্যর্থ হয়েছে (${xhr.status})`));
-          }
-        };
-
-        xhr.onerror = () => {
-          if (abortSignal) {
-            abortSignal.removeEventListener('abort', onAbort);
-          }
-          reject(new Error(`ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে (পার্ট ${partIndex + 1})`));
-        };
-
-        xhr.open('PUT', endpoint.url);
-        xhr.send(chunkBlob);
-      });
-
+      const { etag } = await sendXhrPut(targetUrl, chunkBlob, headers, onPartProgress, abortSignal);
       return etag;
     } catch (err: any) {
       if (abortSignal?.aborted) throw err;
+
+      // Direct PUT failed due to CORS/network -> immediately fall back to Worker proxy for this and future parts
+      if (!useProxy && proxyUrl && (err?.isNetworkOrCors || err?.status === 0 || err?.status === 403)) {
+        preferProxy.value = true;
+        onPartProgress(0);
+        try {
+          const proxyHeaders: Record<string, string> = {};
+          if (forwardHeaders) {
+            proxyHeaders['X-Forward-Headers'] = JSON.stringify(forwardHeaders);
+          }
+          const { etag } = await sendXhrPut(proxyUrl, chunkBlob, proxyHeaders, onPartProgress, abortSignal);
+          return etag;
+        } catch (proxyErr: any) {
+          if (abortSignal?.aborted) throw proxyErr;
+          lastError = proxyErr;
+          continue;
+        }
+      }
+
+      // Expired signed URL (410) — don't spin retries
+      if (err?.status === 410) {
+        throw new WorkerApiError(410, 'আপলোড সেশনের মেয়াদ শেষ হয়ে গেছে। নতুন করে আপলোড শুরু করুন।');
+      }
+
       lastError = err;
     }
   }
 
-  throw lastError || new Error(`পার্ট ${partIndex + 1} আপলোড ৩ বার চেষ্টার পরও ব্যর্থ হয়েছে`);
+  throw lastError || new Error(`পার্ট ${partIndex + 1} আপলোড ব্যর্থ হয়েছে।`);
+}
+
+export interface UploadTransferOptions {
+  /** Pre-uploaded part ETags for resuming an interrupted multipart upload */
+  initialEtags?: Record<number, string>;
+  /** Fired immediately after each part succeeds so caller can persist resume state */
+  onPartUploaded?: (partIndex: number, etag: string) => void;
 }
 
 /**
- * Step 2: Upload direct to Hugging Face per plan with parallel pool and progress tracking
+ * Step 2: Resumable upload per PDFGate v4.9.1 plan.
+ * Tries Direct PUT first; falls back automatically to Worker proxy (/upload/part) on CORS error.
+ * Skips any multipart indices already present in options.initialEtags.
  */
 export async function uploadToHuggingFace(
   file: File,
   plan: UploadInitResponse['plan'],
   onProgress?: (percent: number, loaded: number, total: number) => void,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  options?: UploadTransferOptions
 ): Promise<string[]> {
   const t0 = performance.now();
 
   // 1. Plan mode === 'exists': Skip uploading entirely
   if (plan.mode === 'exists') {
-    if (onProgress) onProgress(100, file.size, file.size);
-    if (import.meta.env.DEV) {
-      console.log(`[Upload Timing] Part Upload skipped: File already exists on storage.`);
-    }
+    onProgress?.(100, file.size, file.size);
     return [];
   }
 
-  // 2. Plan mode === 'single': Upload full file with headers
+  const preferProxy = { value: false };
+
+  // 2. Plan mode === 'single': Upload full file (direct first, proxy fallback if canProxy & size <= proxyMax)
   if (plan.mode === 'single') {
-    const xhr = new XMLHttpRequest();
-    const etags = await new Promise<string[]>((resolve, reject) => {
-      if (abortSignal) {
-        abortSignal.addEventListener('abort', () => {
-          xhr.abort();
-          reject(new Error('আপলোড বাতিল করা হয়েছে'));
-        });
-      }
+    const canUseProxy =
+      Boolean(plan.canProxy) && (!plan.proxyMax || file.size <= plan.proxyMax);
+    const proxyUrl = canUseProxy ? buildProxyUrl(plan, 0) : null;
 
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-          const percent = Math.min(100, Math.max(0, Math.round((e.loaded / e.total) * 100)));
-          if (onProgress) onProgress(percent, e.loaded, e.total);
-        }
-      };
+    const etag = await uploadPartWithRetry(
+      0,
+      file,
+      plan.url,
+      proxyUrl,
+      preferProxy,
+      (loaded) => {
+        const percent = file.size > 0 ? Math.min(100, Math.round((loaded / file.size) * 100)) : 100;
+        onProgress?.(percent, loaded, file.size);
+      },
+      abortSignal,
+      plan.headers,
+      3
+    );
 
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve([]);
-        } else {
-          reject(new Error(`ফাইল আপলোড ব্যর্থ হয়েছে (${xhr.status})`));
-        }
-      };
-
-      xhr.onerror = () => reject(new Error('ইন্টারনেট সংযোগে ত্রুটি দেখা দিয়েছে।'));
-
-      const ep = partEndpoint(plan, 0);
-      xhr.open('PUT', ep.url);
-      if (plan.headers) {
-        if (ep.viaWorker) {
-          xhr.setRequestHeader('x-forward-headers', JSON.stringify(plan.headers));
-        } else {
-          for (const [k, v] of Object.entries(plan.headers)) {
-            if (/^(content-length|host)$/i.test(k)) continue;
-            xhr.setRequestHeader(k, String(v));
-          }
-        }
-      }
-      xhr.send(file);
-    });
-
-    const elapsed = Math.round(performance.now() - t0);
-    if (import.meta.env.DEV) {
-      console.log(`[Upload Timing] Single Part Upload: ${elapsed}ms`);
+    if (etag) {
+      options?.onPartUploaded?.(0, etag);
     }
-    return etags;
+
+    if (import.meta.env.DEV) {
+      console.log(`[Upload Timing] Single Part Upload: ${Math.round(performance.now() - t0)}ms`);
+    }
+    return etag ? [etag] : [];
   }
 
-  // 3. Plan mode === 'multi': Parallel upload pool (Concurrency 4) with independent retries
+  // 3. Plan mode === 'multi': Parallel resumable pool (Concurrency 4)
   if (plan.mode === 'multi') {
     const multiPlan = plan;
     const CONCURRENCY = 4;
-    const { chunk: chunkSize, urls: partUrls } = plan;
+    const { chunk: chunkSize, urls: partUrls } = multiPlan;
     const totalParts = partUrls.length;
     const etags: string[] = new Array(totalParts);
     const loadedBytesPerPart: number[] = new Array(totalParts).fill(0);
+    const initialEtags = options?.initialEtags || {};
+
+    // Pre-populate already uploaded parts so they are skipped
+    const pendingIndices: number[] = [];
+    for (let i = 0; i < totalParts; i++) {
+      const start = i * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      const partSize = Math.max(0, end - start);
+      if (initialEtags[i]) {
+        etags[i] = normalizeEtag(initialEtags[i]);
+        loadedBytesPerPart[i] = partSize;
+      } else {
+        pendingIndices.push(i);
+      }
+    }
 
     const updateOverallProgress = () => {
       if (!onProgress) return;
       const currentTotalLoaded = loadedBytesPerPart.reduce((acc, bytes) => acc + bytes, 0);
-      const percent = file.size > 0 ? Math.min(100, Math.round((currentTotalLoaded / file.size) * 100)) : 100;
+      const percent =
+        file.size > 0 ? Math.min(100, Math.round((currentTotalLoaded / file.size) * 100)) : 100;
       onProgress(percent, currentTotalLoaded, file.size);
     };
 
-    let nextIndex = 0;
+    // Emit initial resumed progress immediately
+    updateOverallProgress();
+
+    if (pendingIndices.length === 0) {
+      return etags;
+    }
+
+    let cursor = 0;
 
     async function workerThread() {
-      while (nextIndex < totalParts) {
+      while (cursor < pendingIndices.length) {
         if (abortSignal?.aborted) {
           throw new Error('আপলোড বাতিল করা হয়েছে');
         }
 
-        const i = nextIndex++;
+        const i = pendingIndices[cursor++];
         const start = i * chunkSize;
         const end = Math.min(file.size, start + chunkSize);
-        // Zero-copy slice: creates a light Blob chunk without reading entire file into RAM
         const chunkBlob = file.slice(start, end);
-        const endpoint = partEndpoint(multiPlan, i);
+        const directUrl = multiPlan.urls[i];
+        const canUseProxy =
+          Boolean(multiPlan.canProxy) && (!multiPlan.proxyMax || chunkBlob.size <= multiPlan.proxyMax);
+        const proxyUrl = canUseProxy ? buildProxyUrl(multiPlan, i) : null;
 
         const etag = await uploadPartWithRetry(
           i,
           chunkBlob,
-          endpoint,
+          directUrl,
+          proxyUrl,
+          preferProxy,
           (partLoaded) => {
             loadedBytesPerPart[i] = partLoaded;
             updateOverallProgress();
           },
           abortSignal,
-          5
+          undefined,
+          4
         );
 
         etags[i] = etag;
         loadedBytesPerPart[i] = chunkBlob.size;
+        options?.onPartUploaded?.(i, etag);
         updateOverallProgress();
       }
     }
 
     const workerPool = Array.from(
-      { length: Math.min(CONCURRENCY, totalParts) },
+      { length: Math.min(CONCURRENCY, pendingIndices.length) },
       () => workerThread()
     );
 
     await Promise.all(workerPool);
 
-    const elapsed = Math.round(performance.now() - t0);
     if (import.meta.env.DEV) {
-      console.log(`[Upload Timing] Part Upload (${totalParts} parts, concurrency ${CONCURRENCY}): ${elapsed}ms`);
+      console.log(
+        `[Upload Timing] Multipart (${pendingIndices.length}/${totalParts} uploaded, concurrency ${CONCURRENCY}): ${Math.round(performance.now() - t0)}ms`
+      );
     }
     return etags;
   }
@@ -367,7 +552,7 @@ export async function uploadToHuggingFace(
 }
 
 /**
- * Step 3: Finalize upload session with the Worker
+ * Step 3: Finalize upload session with the Worker (idempotent)
  */
 export async function completeUpload(
   token: string,
@@ -375,10 +560,14 @@ export async function completeUpload(
   authToken?: string | null
 ): Promise<UploadCompleteResponse> {
   const t0 = performance.now();
-  const resp = await request<UploadCompleteResponse>('/upload/complete', {
-    method: 'POST',
-    body: JSON.stringify({ token, etags }),
-  }, authToken);
+  const resp = await request<UploadCompleteResponse>(
+    '/upload/complete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ token, etags }),
+    },
+    authToken
+  );
   const elapsed = Math.round(performance.now() - t0);
   if (import.meta.env.DEV) {
     console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
@@ -390,11 +579,18 @@ export async function completeUpload(
 /**
  * Admin / Moderator: Approve book
  */
-export async function adminApproveBook(bookId: string, token: string): Promise<{ ok: boolean; book_id: string; status: string }> {
-  const res = await request<{ ok: boolean; book_id: string; status: string }>('/admin/approve', {
-    method: 'POST',
-    body: JSON.stringify({ book_id: bookId }),
-  }, token);
+export async function adminApproveBook(
+  bookId: string,
+  token: string
+): Promise<{ ok: boolean; book_id: string; status: string }> {
+  const res = await request<{ ok: boolean; book_id: string; status: string }>(
+    '/admin/approve',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId }),
+    },
+    token
+  );
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
   return res;
@@ -403,34 +599,85 @@ export async function adminApproveBook(bookId: string, token: string): Promise<{
 /**
  * Admin / Moderator: Reject book
  */
-export async function adminRejectBook(bookId: string, reason: string, token: string): Promise<{ ok: boolean; book_id: string; status: string }> {
-  const res = await request<{ ok: boolean; book_id: string; status: string }>('/admin/reject', {
-    method: 'POST',
-    body: JSON.stringify({ book_id: bookId, reason }),
-  }, token);
+export async function adminRejectBook(
+  bookId: string,
+  reason: string,
+  token: string
+): Promise<{ ok: boolean; book_id: string; status: string }> {
+  const res = await request<{ ok: boolean; book_id: string; status: string }>(
+    '/admin/reject',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId, reason }),
+    },
+    token
+  );
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
   return res;
 }
 
-export interface PdfTicketResponse {
-  url: string;
+/**
+ * Admin only: Permanently delete a book from Supabase, R2, and HF storage.
+ */
+export async function adminDeleteBook(
+  bookId: string,
+  token: string
+): Promise<{ ok: boolean; book_id?: string }> {
+  const res = await request<{ ok: boolean; book_id?: string }>(
+    '/admin/delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId }),
+    },
+    token
+  );
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  return res;
 }
 
 /**
- * Request a temporary secure ticket before serving any PDF.
- * POST WORKER_URL/download/ticket
- * Body: { book_id, scope: 'download' | 'read', turnstile: '<token>' }
- * Response: { url: string }
- *
- * Scope "download" expires in ~5 minutes; scope "read" expires in ~2 hours.
+ * Admin only: Fetch configured multi-HF storage accounts
+ */
+export async function adminGetHfAccounts(token: string): Promise<HfAccount[]> {
+  const res = await request<{ ok?: boolean; accounts?: HfAccount[] } | HfAccount[]>(
+    '/admin/hf-accounts',
+    { method: 'GET' },
+    token
+  );
+  if (Array.isArray(res)) return res;
+  return res.accounts || [];
+}
+
+/**
+ * Admin only: Create or update an HF storage account
+ */
+export async function adminSaveHfAccount(
+  payload: Record<string, unknown>,
+  token: string
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    '/admin/hf-account',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+/**
+ * POST /download/ticket (Auth + Turnstile)
+ * Returns the full PDFGate v4.9.1 ticket metadata:
+ * { ok, scope, book_id, title, author, size_bytes, sha256, last_page, read_strict, max_chunk_bytes, device_cache_sec, exp, url }
  */
 export async function requestPdfTicket(
   bookId: string,
   scope: 'download' | 'read',
   authToken?: string | null,
   turnstileToken?: string
-): Promise<string> {
+): Promise<PdfTicketResponse> {
   if (!authToken) {
     throw new WorkerApiError(401, 'ডাউনলোড বা পড়ার জন্য প্রথমে লগইন করুন।');
   }
@@ -452,22 +699,17 @@ export async function requestPdfTicket(
     );
 
     if (!res || !res.url) {
-      throw new Error('সার্ভার থেকে ফাইলের লিংক পাওয়া যায়নি।');
+      throw new WorkerApiError(500, 'সার্ভার থেকে ফাইলের লিংক পাওয়া যায়নি।');
     }
 
-    return res.url;
+    return res;
   } catch (err: any) {
     if (err instanceof WorkerApiError) {
-      if (err.status === 401) {
-        err.detail = 'ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
-      } else if (
-        err.status === 403 ||
-        err.status === 400 ||
-        (err.detail && err.detail.includes('বট যাচাই')) ||
-        (err.message && err.message.includes('বট যাচাই'))
-      ) {
-        err.detail = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
-      } else if (err.status === 429) {
+      if (err.status === 401 && !err.detail) {
+        err.detail = 'পড়া বা ডাউনলোড করার জন্য প্রথমে লগইন করুন।';
+      } else if (err.status === 410) {
+        err.detail = err.detail || 'টিকেটের মেয়াদ শেষ হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।';
+      } else if (err.status === 429 && !err.detail) {
         err.detail = 'দৈনিক সীমা শেষ হয়ে গেছে, অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।';
       }
       throw err;
@@ -477,16 +719,15 @@ export async function requestPdfTicket(
 }
 
 /**
- * Send reading progress event to Worker.
- * Server now records 'view' and 'download' automatically via ticket issuance.
- * Client only reports 'read' along with last_page for page progress.
+ * POST /book/event (Auth)
+ * Send debounced reading progress (`last_page`) to Worker.
  */
 export async function reportBookEvent(
   params: { book_id: string; action: 'view' | 'download' | 'read'; last_page?: number },
-  token?: string | null
+  token?: string | null,
+  options?: { keepalive?: boolean }
 ): Promise<void> {
-  // Only action "read" with last_page is sent from client
-  if (params.action !== 'read' || !params.last_page || !token) {
+  if (params.action !== 'read' || !params.last_page || params.last_page < 1 || !token) {
     return;
   }
 
@@ -495,10 +736,11 @@ export async function reportBookEvent(
       '/book/event',
       {
         method: 'POST',
+        keepalive: options?.keepalive,
         body: JSON.stringify({
           book_id: params.book_id,
           action: 'read',
-          last_page: params.last_page,
+          last_page: Math.floor(params.last_page),
         }),
       },
       token
@@ -508,3 +750,4 @@ export async function reportBookEvent(
   }
 }
 
+export type { PdfTicketResponse };

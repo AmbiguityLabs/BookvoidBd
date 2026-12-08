@@ -7,6 +7,8 @@
 import React, { useState } from 'react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
+import { useAppConfig } from '../../context/AppConfigContext';
+import { WORKER_BASE_URL } from '../../api/config';
 import { BookCoverVisual } from './BookCard';
 
 interface ShareModalProps {
@@ -23,9 +25,23 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onToast,
 }) => {
   const { lang, formatNumber } = useI18n();
+  const { config } = useAppConfig();
   const [copied, setCopied] = useState(false);
+  const [showEmbed, setShowEmbed] = useState(false);
+  const [embedCopied, setEmbedCopied] = useState(false);
 
   if (!isOpen) return null;
+
+  const embedCode = `<iframe src="${WORKER_BASE_URL.replace(/\/$/, '')}/embed/${book.id}?m=download&th=light" width="100%" height="64" style="border:0;border-radius:10px;" loading="lazy" title="${(book.title || 'e-bookBd').replace(/"/g, '&quot;')}"></iframe>`;
+
+  const handleCopyEmbed = async () => {
+    try {
+      await navigator.clipboard?.writeText(embedCode);
+      setEmbedCopied(true);
+      onToast?.(lang === 'bn' ? 'এম্বেড কোড কপি হয়েছে!' : 'Embed code copied!');
+      setTimeout(() => setEmbedCopied(false), 2500);
+    } catch {}
+  };
 
   // Build clean canonical URL and share metadata
   const shareUrl = `${window.location.origin}${window.location.pathname}#/book/${book.id}`;
@@ -293,6 +309,50 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               )}
             </button>
           </div>
+
+          {config.embed?.enabled && (
+            <div className="pt-2 border-t border-[var(--line)]/60 mt-1 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEmbed((v) => !v)}
+                className="text-left text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer w-fit"
+              >
+                {showEmbed
+                  ? lang === 'bn'
+                    ? 'এম্বেড কোড লুকান ▴'
+                    : 'Hide embed code ▴'
+                  : lang === 'bn'
+                  ? 'ওয়েবসাইটে এম্বেড করুন ▾'
+                  : 'Embed on your website ▾'}
+              </button>
+              {showEmbed && (
+                <div className="flex flex-col gap-1.5">
+                  <textarea
+                    readOnly
+                    rows={2}
+                    value={embedCode}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--surface-subtle)]/75 border border-[var(--line)]/75 text-[11px] font-mono text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)] resize-none select-all"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleCopyEmbed}
+                      className="px-3.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] cursor-pointer"
+                    >
+                      {embedCopied
+                        ? lang === 'bn'
+                          ? 'কপি হয়েছে ✓'
+                          : 'Copied ✓'
+                        : lang === 'bn'
+                        ? 'এম্বেড কোড কপি'
+                        : 'Copy Embed Code'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

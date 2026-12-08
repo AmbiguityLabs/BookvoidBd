@@ -217,7 +217,78 @@ export type UploadPlan = UploadPlanSingle | UploadPlanMulti | UploadPlanExists;
 
 export interface UploadInitResponse {
   token: string;
+  session_exp?: number;
   plan: UploadPlan;
+}
+
+export interface AppConfig {
+  ok: boolean;
+  version: string;
+  max_upload_mb: number;
+  proxy_max_mb: number;
+  allow_anon: boolean;
+  edge_cache: boolean;
+  device_cache_sec: number;
+  turnstile_sitekey: string;
+  turnstile_download: boolean;
+  turnstile_upload: boolean;
+  resumable: {
+    upload_ttl_sec: number;
+    download_ttl_sec: number;
+  };
+  read: {
+    strict_range: boolean;
+    max_chunk_mb: number;
+    ticket_ttl_sec: number;
+  };
+  quotas: {
+    dl_per_day: number;
+    view_per_day: number;
+    uploads_per_user_day: number;
+    max_pending: number;
+  };
+  embed: {
+    enabled: boolean;
+    guest_ready: boolean;
+  };
+}
+
+export interface UserQuota {
+  ok: boolean;
+  user_id: string;
+  role: UserRole;
+  banned: boolean;
+  unlimited: boolean;
+  downloads: { used: number; limit: number };
+  views: { used: number; limit: number };
+  uploads: { used: number; limit: number };
+  pending: { count: number; limit: number };
+}
+
+export interface PdfTicketResponse {
+  ok?: boolean;
+  scope?: 'read' | 'download';
+  book_id?: string;
+  title?: string;
+  author?: string;
+  size_bytes?: number;
+  sha256?: string;
+  last_page?: number;
+  read_strict?: boolean;
+  max_chunk_bytes?: number;
+  device_cache_sec?: number;
+  exp?: number;
+  url: string;
+}
+
+export interface HfAccount {
+  id?: string;
+  label?: string;
+  repo?: string;
+  active?: boolean;
+  used_bytes?: number;
+  limit_bytes?: number;
+  [key: string]: unknown;
 }
 
 export interface UploadCompleteResponse {

@@ -100,7 +100,7 @@ export const bn = {
     subtitle: '',
     selectFile: 'পিডিএফ ফাইল বাছাই করুন',
     dragDrop: 'অথবা ফাইল এখানে ছাড়ুন',
-    fileRequirements: 'শুধুমাত্র .pdf · সর্বোচ্চ ১ জিবি',
+    fileRequirements: 'শুধুমাত্র .pdf · সর্বোচ্চ ৫০০ মেগাবাইট',
     selectedFile: 'বাছাইকৃত ফাইল:',
     computingHash: 'যাচাই চলছে...',
     hashDone: 'প্রস্তুত',

@@ -26,10 +26,11 @@ import {
   adminResolveReport,
 } from '../../api/supabase';
 import { invalidate } from '../../api/cache';
-import { adminApproveBook, adminRejectBook, requestPdfTicket } from '../../api/worker';
+import { adminApproveBook, adminRejectBook, adminDeleteBook, requestPdfTicket } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { useAppConfig } from '../../context/AppConfigContext';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
@@ -46,6 +47,8 @@ const ADMIN_PAGE_SIZE = 20;
 export const AdminScreen: React.FC = () => {
   const { user, token, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatNumber, formatFileSize } = useI18n();
+  const { config } = useAppConfig();
+  const isAdmin = user?.role === 'admin';
 
   const [activeTab, setActiveTab] = useState<AdminTab>('approvals');
   const [loading, setLoading] = useState(false);
@@ -58,6 +61,7 @@ export const AdminScreen: React.FC = () => {
   const [approvalsHasMore, setApprovalsHasMore] = useState(false);
   const [rejectingBook, setRejectingBook] = useState<Book | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [deletingBook, setDeletingBook] = useState<Book | null>(null);
 
   // Requests state
   const [bookRequests, setBookRequests] = useState<BookRequest[]>([]);
@@ -104,11 +108,13 @@ export const AdminScreen: React.FC = () => {
   const handleDownloadPendingFile = async (book: Book) => {
     if (!token) return;
     try {
-      const turnstileToken = await getTurnstileToken('download');
-      const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      const turnstileToken = config.turnstile_download
+        ? await getTurnstileToken('download', config.turnstile_sitekey)
+        : '';
+      const ticket = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = `${book.title}.pdf`;
+      link.href = ticket.url;
+      link.download = `${ticket.title || book.title}.pdf`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       document.body.appendChild(link);
@@ -116,6 +122,26 @@ export const AdminScreen: React.FC = () => {
       document.body.removeChild(link);
     } catch (err: any) {
       showError(err.detail || err.message || (lang === 'bn' ? 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।' : 'Could not download file.'));
+    }
+  };
+
+  const handleConfirmDeleteBook = async () => {
+    if (!token || !deletingBook || !isAdmin) return;
+    setActionInProgress(true);
+    try {
+      await adminDeleteBook(deletingBook.id, token);
+      setPendingBooks((prev) => prev.filter((b) => b.id !== deletingBook.id));
+      showToast(
+        lang === 'bn'
+          ? `"${deletingBook.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
+          : `"${deletingBook.title}" was permanently deleted.`
+      );
+      setDeletingBook(null);
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showError(err.detail || err.message || (lang === 'bn' ? 'স্থায়ীভাবে মোছা যায়নি।' : 'Permanent delete failed.'));
+    } finally {
+      setActionInProgress(false);
     }
   };
 
@@ -595,6 +621,16 @@ export const AdminScreen: React.FC = () => {
                         >
                           {t.admin?.reject || 'Decline'}
                         </Button>
+                        {isAdmin && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setDeletingBook(book)}
+                            disabled={actionInProgress}
+                          >
+                            {lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete'}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1222,6 +1258,40 @@ export const AdminScreen: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+      {/* Permanent Delete Confirmation Modal (Admin only — /admin/delete) */}
+      <Modal
+        isOpen={Boolean(deletingBook)}
+        onClose={() => !actionInProgress && setDeletingBook(null)}
+        title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
+            {lang === 'bn'
+              ? `"${deletingBook?.title || ''}" ডাটাবেস ও স্টোরেজ (Supabase, R2, HF) থেকে স্থায়ীভাবে মুছে ফেলা হবে। এটি আর ফিরিয়ে আনা যাবে না।`
+              : `"${deletingBook?.title || ''}" will be permanently removed from Supabase, R2, and HF storage. This cannot be undone.`}
+          </p>
+          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDeletingBook(null)}
+              disabled={actionInProgress}
+            >
+              {t.states.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={actionInProgress}
+              onClick={handleConfirmDeleteBook}
+            >
+              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

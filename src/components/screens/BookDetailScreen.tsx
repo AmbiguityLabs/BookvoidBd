@@ -18,6 +18,8 @@ import { requestPdfTicket, WorkerApiError } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { useAppConfig } from '../../context/AppConfigContext';
+import { getBookCacheMeta, makePdfCacheKey, type CachedBookMeta } from '../../utils/pdfCache';
 import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
@@ -27,7 +29,7 @@ import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import type { ImageEditorResult } from '../../utils/image';
-import { Crop, Camera, Upload } from 'lucide-react';
+import { Crop, Camera, Upload, BookOpen, HardDrive } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
@@ -43,15 +45,19 @@ interface BookDetailScreenProps {
   book: Book;
   onBack: () => void;
   onSelectRelatedBook: (book: Book) => void;
+  onReadBook?: (book: Book) => void;
 }
 
 export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   book: initialBook,
   onBack,
   onSelectRelatedBook,
+  onReadBook,
 }) => {
   const { user, token, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
+  const { config } = useAppConfig();
+  const [cachedMeta, setCachedMeta] = useState<CachedBookMeta | null>(null);
 
   const [book, setBook] = useState<Book>(initialBook);
   const [bookmarked, setBookmarked] = useState(false);
@@ -214,6 +220,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setUploaderProfile(null);
     }
 
+    getBookCacheMeta(makePdfCacheKey(initialBook.id, initialBook.sha256))
+      .then((meta) => active && setCachedMeta(meta))
+      .catch(() => active && setCachedMeta(null));
+
     return () => {
       active = false;
       downloadAbortRef.current?.abort();
@@ -347,8 +357,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         totalBytes: book.size_bytes || null,
       });
 
-      const turnstileToken = await getTurnstileToken();
-      if (controller.signal.aborted) return;
+      let turnstileToken = '';
+      if (config.turnstile_download) {
+        turnstileToken = await getTurnstileToken('download', config.turnstile_sitekey);
+        if (controller.signal.aborted) return;
+      }
 
       setDownloadState({
         progress: 0.22,
@@ -357,11 +370,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         totalBytes: book.size_bytes || null,
       });
 
-      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      const ticket = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       if (controller.signal.aborted) return;
 
-      const filename = `${book.title || 'book'}.pdf`;
-      const canStreamInMemory = !book.size_bytes || book.size_bytes <= 85 * 1024 * 1024;
+      const ticketUrl = ticket.url;
+      const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
+      const filename = `${ticket.title || book.title || 'book'}.pdf`;
+      // For files > 25 MB, use native browser download directly so PDFGate v4.9.1
+      // resumable Pause & Resume (Accept-Ranges + If-Range + ETag, 12h TTL) works natively.
+      const canStreamInMemory = resolvedSize > 0 && resolvedSize <= 25 * 1024 * 1024;
       let savedDirectly = false;
 
       if (canStreamInMemory) {
@@ -730,11 +747,33 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </div>
           </dl>
 
-          {/* Primary Action Row (Includes Share cleanly in-flow) */}
+          {/* Primary Action Row (Read Online + Resumable Download + Actions) */}
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {onReadBook && (
+              <Button
+                size="lg"
+                variant="primary"
+                onClick={() => {
+                  if (!user || !token) {
+                    showToast(
+                      lang === 'bn'
+                        ? 'অনলাইনে পড়ার জন্য অনুগ্রহ করে প্রথমে লগইন করুন।'
+                        : 'Please sign in to read this volume online.'
+                    );
+                    openAuthModal('signin');
+                    return;
+                  }
+                  onReadBook(book);
+                }}
+                icon={<BookOpen className="w-5 h-5 shrink-0" />}
+              >
+                {t.book.readOnline}
+              </Button>
+            )}
+
             <Button
               size="lg"
-              variant="primary"
+              variant={onReadBook ? 'secondary' : 'primary'}
               onClick={handleDownload}
               disabled={isDownloading}
               aria-busy={isDownloading}
@@ -838,6 +877,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
             </Button>
           </div>
+
+          {/* Subtle Device Cache & Resumable Download Note */}
+          {cachedMeta && cachedMeta.cachedBytes > 0 && (
+            <div className="inline-flex items-center gap-2 text-xs text-[var(--brand)] font-medium">
+              <HardDrive className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {lang === 'bn'
+                  ? `ডিভাইস ক্যাশে ${formatFileSize(cachedMeta.cachedBytes)} সংরক্ষিত — দ্রুত পড়া যাবে`
+                  : `${formatFileSize(cachedMeta.cachedBytes)} cached on this device for instant reading`}
+              </span>
+            </div>
+          )}
 
           {/* Live Inline Book & Inkpot Signature Desk (Driven by real processing & download bytes) */}
           {downloadState && (

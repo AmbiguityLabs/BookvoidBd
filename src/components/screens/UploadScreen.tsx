@@ -13,8 +13,20 @@ import {
   adminApproveBook,
 } from '../../api/worker';
 import { getCategories, supabase } from '../../api/supabase';
+import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { useAppConfig } from '../../context/AppConfigContext';
+import {
+  getFileFingerprint,
+  listActiveUploadSessions,
+  findUploadSession,
+  saveUploadSession,
+  recordUploadedPartEtag,
+  removeUploadSession,
+  getSessionPartStats,
+  type SavedUploadSession,
+} from '../../utils/uploadSession';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
@@ -24,7 +36,7 @@ import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
-import { Image as ImageIcon, Crop, Trash2, Edit3 } from 'lucide-react';
+import { Image as ImageIcon, Crop, Trash2, Edit3, RotateCcw, X } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
@@ -41,6 +53,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 }) => {
   const { user, token, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatFileSize, formatNumber } = useI18n();
+  const { config } = useAppConfig();
+  const maxUploadMb = config.max_upload_mb || 500;
+  const maxUploadBytes = maxUploadMb * 1024 * 1024;
 
   const [step, setStep] = useState<UploadStep>('form');
   const [phase, setPhase] = useState<UploadPhase>('preparing');
@@ -72,9 +87,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   // Duplicate Book State
   const [duplicateBook, setDuplicateBook] = useState<Book | null>(null);
 
-  // Retry token
+  // Retry & persistent resumable session state (PDFGate v4.9.1)
   const [pendingSessionToken, setPendingSessionToken] = useState<string | null>(null);
   const [pendingEtags, setPendingEtags] = useState<string[]>([]);
+  const [savedSessions, setSavedSessions] = useState<SavedUploadSession[]>([]);
+  const [matchedSession, setMatchedSession] = useState<SavedUploadSession | null>(null);
+  const activeFingerprintRef = useRef<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -112,6 +130,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   useEffect(() => {
+    setSavedSessions(listActiveUploadSessions());
     getCategories()
       .then((cats) => {
         setCategories(cats);
@@ -137,10 +156,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       return;
     }
 
-    if (selected.size > 1024 * 1024 * 1024) {
+    if (selected.size > maxUploadBytes) {
       setFormErrors((prev) => ({
         ...prev,
-        file: t.upload?.sizeExceeded(1024) || 'File exceeds the 1 GB maximum limit.',
+        file:
+          t.upload?.sizeExceeded(maxUploadMb) ||
+          (lang === 'bn'
+            ? `ফাইলের আকার সর্বোচ্চ ${formatNumber(maxUploadMb)} MB হতে পারবে।`
+            : `File exceeds the ${maxUploadMb} MB maximum limit.`),
       }));
       return;
     }
@@ -152,6 +175,22 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     });
 
     setFile(selected);
+
+    // Check if there is a valid saved resumable upload session for this exact file
+    const existingSession = findUploadSession(selected);
+    if (existingSession) {
+      setMatchedSession(existingSession);
+      setSha256(existingSession.sha256);
+      if (existingSession.meta.title) setTitle(existingSession.meta.title);
+      if (existingSession.meta.author) setAuthor(existingSession.meta.author);
+      if (existingSession.meta.category) setCategory(existingSession.meta.category);
+      if (existingSession.meta.description) setDescription(existingSession.meta.description);
+      setIsHashing(false);
+      setHashProgress(100);
+      return;
+    }
+
+    setMatchedSession(null);
     const cleanName = selected.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ');
     if (!title) {
       setTitle(cleanName);
@@ -235,99 +274,164 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     const selectedCatObj = categories.find((c) => c.name === category);
     const catId = selectedCatObj?.id;
 
+    const fingerprint = getFileFingerprint(file!);
+    activeFingerprintRef.current = fingerprint;
+
     try {
-      let currentSha256 = sha256;
-      let currentHead = headBase64;
-      if (!currentSha256) {
-        setPhase('preparing');
-        currentSha256 = await computeSHA256(file!, (pct) => {
-          setUploadPercent(pct);
-        });
-        currentHead = await getFileHeadBase64(file!);
-        setSha256(currentSha256);
-        setHeadBase64(currentHead);
-      }
+      // Resume directly from a valid saved session if available
+      const resumable =
+        matchedSession && matchedSession.fingerprint === fingerprint
+          ? matchedSession
+          : findUploadSession(file!);
 
-      // Upload Cover Photo if selected
-      let coverPublicUrl: string | undefined = undefined;
-      if (coverResult && user) {
-        try {
-          const ext = coverResult.file.name.split('.').pop() || 'webp';
-          const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
-          const { error: storageErr } = await supabase.storage
-            .from('avatars')
-            .upload(coverPath, coverResult.file, { upsert: true, cacheControl: '31536000', contentType: coverResult.file.type });
+      let activeToken: string;
+      let activePlan: SavedUploadSession['plan'];
+      let initialEtags: Record<number, string> = {};
+      let coverPublicUrl: string | undefined = resumable?.meta.coverPublicUrl;
 
-          if (!storageErr) {
-            const { data: urlData } = supabase.storage
-              .from('avatars')
-              .getPublicUrl(coverPath);
-            coverPublicUrl = urlData.publicUrl;
-          }
-        } catch (covErr) {
-          console.warn('Cover photo upload notice:', covErr);
+      if (resumable) {
+        activeToken = resumable.token;
+        activePlan = resumable.plan;
+        initialEtags = { ...(resumable.etags || {}) };
+      } else {
+        let currentSha256 = sha256;
+        let currentHead = headBase64;
+        if (!currentSha256) {
+          setPhase('preparing');
+          currentSha256 = await computeSHA256(file!, (pct) => {
+            setUploadPercent(pct);
+          });
+          currentHead = await getFileHeadBase64(file!);
+          setSha256(currentSha256);
+          setHeadBase64(currentHead);
         }
-      }
 
-      // Initialize session
-      let initResp;
-      try {
-        initResp = await initUpload(
-          {
-            name: file!.name,
-            size: file!.size,
-            sha256: currentSha256,
-            rights_confirmed: true,
-            head: currentHead,
+        // Upload Cover Photo if selected
+        if (coverResult && user) {
+          try {
+            const ext = coverResult.file.name.split('.').pop() || 'webp';
+            const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
+            const { error: storageErr } = await supabase.storage
+              .from('avatars')
+              .upload(coverPath, coverResult.file, {
+                upsert: true,
+                cacheControl: '31536000',
+                contentType: coverResult.file.type,
+              });
+
+            if (!storageErr) {
+              const { data: urlData } = supabase.storage
+                .from('avatars')
+                .getPublicUrl(coverPath);
+              coverPublicUrl = urlData.publicUrl;
+            }
+          } catch (covErr) {
+            console.warn('Cover photo upload notice:', covErr);
+          }
+        }
+
+        // Conditional Turnstile verification on upload per /app/config
+        let uploadTurnstile: string | undefined = undefined;
+        if (config.turnstile_upload) {
+          uploadTurnstile = await getTurnstileToken('upload', config.turnstile_sitekey);
+        }
+
+        // Step 1: Initialize upload session
+        let initResp;
+        try {
+          initResp = await initUpload(
+            {
+              name: file!.name,
+              size: file!.size,
+              sha256: currentSha256,
+              rights_confirmed: true,
+              head: currentHead,
+              title: title.trim(),
+              author: author.trim(),
+              category: category.trim(),
+              category_id: catId,
+              description: description.trim() || undefined,
+              cover_url: coverPublicUrl,
+              turnstile: uploadTurnstile,
+            },
+            token
+          );
+        } catch (initErr: any) {
+          if (
+            initErr?.status === 409 ||
+            initErr?.message?.includes('আগে থেকেই আছে') ||
+            initErr?.message?.includes('already exists')
+          ) {
+            try {
+              const { data: existing } = await supabase
+                .from('books')
+                .select('*')
+                .eq('sha256', currentSha256)
+                .maybeSingle();
+
+              if (existing) {
+                setDuplicateBook(existing as Book);
+              }
+            } catch (lookupErr) {
+              console.warn('Could not query duplicate book details:', lookupErr);
+            }
+            setStep('duplicate');
+            return;
+          }
+          throw initErr;
+        }
+
+        activeToken = initResp.token;
+        activePlan = initResp.plan;
+
+        // Persist resumable session immediately so phone off / tab close can resume
+        const fallbackExp =
+          Math.floor(Date.now() / 1000) + (config.resumable.upload_ttl_sec || 21600);
+        const sessionToSave: SavedUploadSession = {
+          fingerprint,
+          fileName: file!.name,
+          fileSize: file!.size,
+          lastModified: file!.lastModified,
+          sha256: currentSha256,
+          token: activeToken,
+          session_exp: initResp.session_exp || fallbackExp,
+          plan: activePlan,
+          etags: {},
+          meta: {
             title: title.trim(),
             author: author.trim(),
             category: category.trim(),
-            category_id: catId,
             description: description.trim() || undefined,
-            cover_url: coverPublicUrl,
+            coverPublicUrl,
           },
-          token
-        );
-      } catch (initErr: any) {
-        if (
-          initErr?.status === 409 ||
-          initErr?.message?.includes('আগে থেকেই আছে') ||
-          initErr?.message?.includes('already exists')
-        ) {
-          try {
-            const { data: existing } = await supabase
-              .from('books')
-              .select('*')
-              .eq('sha256', currentSha256)
-              .maybeSingle();
-
-            if (existing) {
-              setDuplicateBook(existing as Book);
-            }
-          } catch (lookupErr) {
-            console.warn('Could not query duplicate book details:', lookupErr);
-          }
-          setStep('duplicate');
-          return;
-        }
-        throw initErr;
+          savedAt: Date.now(),
+        };
+        saveUploadSession(sessionToSave);
+        setMatchedSession(sessionToSave);
+        setSavedSessions(listActiveUploadSessions());
       }
 
-      setPendingSessionToken(initResp.token);
+      setPendingSessionToken(activeToken);
 
-      // Real file transfer with genuine progress
+      // Step 2: Resumable file transfer (Direct PUT -> Proxy fallback, skips completed parts)
       setPhase('transferring');
       let etags: string[] = [];
-      if (initResp.plan.mode !== 'exists') {
+      if (activePlan.mode !== 'exists') {
         etags = await uploadToHuggingFace(
           file!,
-          initResp.plan,
+          activePlan,
           (pct, loaded, total) => {
             setUploadPercent(pct);
             setUploadedBytes(loaded);
             setTotalBytes(total);
           },
-          abortControllerRef.current.signal
+          abortControllerRef.current.signal,
+          {
+            initialEtags,
+            onPartUploaded: (partIndex, etag) => {
+              recordUploadedPartEtag(fingerprint, partIndex, etag);
+            },
+          }
         );
       } else {
         setUploadPercent(100);
@@ -336,19 +440,24 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       setPendingEtags(etags);
 
-      // Finalize
+      // Step 3: Finalize upload (idempotent)
       setPhase('finalizing');
       let completeResp: UploadCompleteResponse;
       try {
-        completeResp = await completeUpload(initResp.token, etags, token);
+        completeResp = await completeUpload(activeToken, etags, token);
       } catch (completeErr: any) {
         if (completeErr?.status === 502) {
           await new Promise((r) => setTimeout(r, 2000));
-          completeResp = await completeUpload(initResp.token, etags, token);
+          completeResp = await completeUpload(activeToken, etags, token);
         } else {
           throw completeErr;
         }
       }
+
+      // Clear saved resumable session on success
+      removeUploadSession(fingerprint);
+      setMatchedSession(null);
+      setSavedSessions(listActiveUploadSessions());
 
       setCompletedResult(completeResp);
 
@@ -376,7 +485,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
+      // Refresh saved sessions list so partial progress shows up if user returns to form
+      setSavedSessions(listActiveUploadSessions());
+      if (err?.status === 410 && activeFingerprintRef.current) {
+        removeUploadSession(activeFingerprintRef.current);
+        setMatchedSession(null);
+        setSavedSessions(listActiveUploadSessions());
+      }
       if (err?.name === 'AbortError' || err?.message?.includes('বাতিল') || err?.message?.includes('abort')) {
+        if (file) {
+          setMatchedSession(findUploadSession(file));
+        }
         setStep('form');
         return;
       }
@@ -385,6 +504,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         err?.message?.includes('আগে থেকেই আছে') ||
         err?.message?.includes('already exists')
       ) {
+        if (activeFingerprintRef.current) {
+          removeUploadSession(activeFingerprintRef.current);
+          setMatchedSession(null);
+          setSavedSessions(listActiveUploadSessions());
+        }
         setStep('duplicate');
         return;
       }
@@ -406,6 +530,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setPhase('finalizing');
     try {
       const completeResp = await completeUpload(pendingSessionToken, pendingEtags, token);
+      if (activeFingerprintRef.current) {
+        removeUploadSession(activeFingerprintRef.current);
+        setMatchedSession(null);
+        setSavedSessions(listActiveUploadSessions());
+      }
       setCompletedResult(completeResp);
 
       if (isAdminOrMod && autoApproveAsAdmin && completeResp.book_id) {
@@ -444,6 +573,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setCompletedResult(null);
     setDuplicateBook(null);
     setIsAutoApproved(false);
+    setMatchedSession(null);
+    setSavedSessions(listActiveUploadSessions());
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -490,6 +621,92 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {/* Step 1: Upload Form */}
           {step === 'form' && (
             <form onSubmit={handleStartUpload} className="flex flex-col gap-5">
+          {/* Resumable Upload Banner (shows interrupted sessions valid under session_exp) */}
+          {savedSessions.length > 0 && !matchedSession && (
+            <div className="p-4 folio-leaf-sm border border-[var(--brand)]/35 bg-[var(--brand-50)]/60 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--brand)]">
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === 'bn'
+                    ? 'অসম্পূর্ণ আপলোড পাওয়া গেছে — একই ফাইল বাছাই করলে যেখান থেকে থেমেছিল সেখান থেকেই চালু হবে'
+                    : 'Interrupted upload found — re-select the same PDF to resume where you left off'}
+                </span>
+              </div>
+              {savedSessions.slice(0, 2).map((s) => {
+                const stats = getSessionPartStats(s);
+                const minsLeft = Math.max(
+                  1,
+                  Math.round((s.session_exp - Math.floor(Date.now() / 1000)) / 60)
+                );
+                return (
+                  <div
+                    key={s.fingerprint}
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)]/70 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-[var(--ink)] truncate">
+                        {s.meta.title || s.fileName}
+                      </p>
+                      <p className="text-[11px] text-[var(--muted)] tabular-nums">
+                        {formatFileSize(s.fileSize)} · {formatNumber(stats.completed)}/{formatNumber(stats.total)}{' '}
+                        {lang === 'bn' ? 'পার্ট সম্পন্ন' : 'parts uploaded'} ({formatNumber(stats.percent)}%) ·{' '}
+                        {lang === 'bn'
+                          ? `${formatNumber(minsLeft)} মিনিট বাকি`
+                          : `${minsLeft}m left`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-3 py-1 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-[11px] font-semibold cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'ফাইল নিন' : 'Resume'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeUploadSession(s.fingerprint);
+                          setSavedSessions(listActiveUploadSessions());
+                        }}
+                        className="p-1 text-[var(--muted)] hover:text-[var(--danger)] cursor-pointer"
+                        title={lang === 'bn' ? 'মুছে ফেলুন' : 'Discard'}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {matchedSession && file && (
+            <div className="p-3.5 folio-leaf-sm border border-[var(--ok)]/40 bg-[var(--ok-bg)] flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-[var(--ok)] font-semibold min-w-0">
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {(() => {
+                    const stats = getSessionPartStats(matchedSession);
+                    return lang === 'bn'
+                      ? `রিজিউম প্রস্তুত: ${formatNumber(stats.completed)}/${formatNumber(stats.total)} পার্ট আগে থেকেই আপলোড করা আছে (${formatNumber(stats.percent)}%)`
+                      : `Ready to resume: ${stats.completed}/${stats.total} parts already uploaded (${stats.percent}%)`;
+                  })()}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  removeUploadSession(matchedSession.fingerprint);
+                  setMatchedSession(null);
+                  setSavedSessions(listActiveUploadSessions());
+                }}
+                className="text-[11px] underline text-[var(--muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
+              >
+                {lang === 'bn' ? 'নতুন করে শুরু' : 'Start fresh'}
+              </button>
+            </div>
+          )}
           {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
@@ -552,8 +769,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <p className="text-sm font-medium text-[var(--ink)]">
                   {t.upload?.selectFile || 'Select a PDF File'}
                 </p>
-                <p className="text-xs text-[var(--muted)] mt-1">
-                  {t.upload?.fileRequirements || 'PDF files only, up to 1 GB in size'}
+                <p className="text-xs text-[var(--muted)] mt-1 tabular-nums">
+                  {lang === 'bn'
+                    ? `শুধুমাত্র .pdf · সর্বোচ্চ ${formatNumber(maxUploadMb)} মেগাবাইট · রিজিউমেবল`
+                    : `PDF only · Max ${maxUploadMb} MB · Resumable`}
                 </p>
               </div>
             )}
@@ -766,6 +985,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <Button type="submit" variant="primary" size="md" loading={isHashing} disabled={!user || isHashing}>
               {!user
                 ? (lang === 'bn' ? 'প্রথমে লগইন করুন' : 'Sign In to Upload')
+                : matchedSession
+                ? (lang === 'bn' ? 'আপলোড রিজিউম করুন' : 'Resume Upload')
                 : (t.upload?.uploadBtn || 'Submit for Moderation')}
             </Button>
           </div>

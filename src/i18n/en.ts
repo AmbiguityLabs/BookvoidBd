@@ -105,7 +105,7 @@ export const en = {
     subtitle: '',
     selectFile: 'Select PDF File',
     dragDrop: 'or drop file here',
-    fileRequirements: 'PDF only · Max 1 GB',
+    fileRequirements: 'PDF only · Max 500 MB',
     selectedFile: 'Selected File:',
     computingHash: 'Verifying file...',
     hashDone: 'Verified',

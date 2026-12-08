@@ -219,11 +219,38 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     };
   }, [user?.id, book.id]);
 
-  // Fullscreen listener
+  // Detect native Fullscreen API support (supported on Android Chrome, desktop browsers, iPadOS)
+  const fullscreenSupported =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.fullscreenEnabled ??
+        (document as any).webkitFullscreenEnabled ??
+        document.documentElement?.requestFullscreen ??
+        (document.documentElement as any)?.webkitRequestFullscreen
+    );
+
+  // Fullscreen listener (standard + webkit)
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const active = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      setIsFullscreen(active);
+    };
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+      // Cleanly exit fullscreen when leaving the reader
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if ((document as any).webkitFullscreenElement) {
+        try {
+          (document as any).webkitExitFullscreen?.();
+        } catch {}
+      }
+    };
   }, []);
 
   // Network & wake-from-sleep ticket renewal
@@ -527,10 +554,38 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     return false;
   }, []);
 
-  const toggleFullscreen = useCallback(() => {
-    if (!rootRef.current) return;
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else rootRef.current.requestFullscreen?.().catch(() => {});
+  const toggleFullscreen = useCallback(async () => {
+    const target = rootRef.current || document.documentElement;
+    if (!target) return;
+    const active = Boolean(
+      document.fullscreenElement || (document as any).webkitFullscreenElement
+    );
+    if (active) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
+      } catch {}
+      return;
+    }
+
+    setIsSettingsOpen(false);
+    setIsTocOpen(false);
+    try {
+      if (target.requestFullscreen) {
+        try {
+          await target.requestFullscreen({ navigationUI: 'hide' });
+        } catch {
+          await target.requestFullscreen();
+        }
+      } else if ((target as any).webkitRequestFullscreen) {
+        (target as any).webkitRequestFullscreen();
+      }
+      // Enter clean edge-to-edge reading mode immediately; 1 tap brings toolbars back
+      setChromeVisible(false);
+    } catch {
+      // If browser blocks fullscreen (e.g. iframe restriction or iOS Safari), still hide reader bars
+      setChromeVisible(false);
+    }
   }, []);
 
   const rotateClockwise = useCallback(() => {
@@ -732,18 +787,22 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 <SlidersHorizontal className="w-4.5 h-4.5" />
               </button>
 
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                aria-label={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
-                className={`hidden sm:flex w-10 h-10 rounded-lg items-center justify-center cursor-pointer transition-colors ${palette.hoverBg}`}
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-4.5 h-4.5" />
-                ) : (
-                  <Maximize2 className="w-4.5 h-4.5" />
-                )}
-              </button>
+              {fullscreenSupported && (
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  aria-label={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
+                  className={`flex w-9 h-9 sm:w-10 sm:h-10 rounded-lg items-center justify-center cursor-pointer transition-colors ${
+                    isFullscreen ? 'text-[var(--brand)] bg-[var(--brand)]/10' : palette.hoverBg
+                  }`}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-4.5 h-4.5" />
+                  ) : (
+                    <Maximize2 className="w-4.5 h-4.5" />
+                  )}
+                </button>
+              )}
             </>
           )}
         </div>

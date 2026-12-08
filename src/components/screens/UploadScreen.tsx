@@ -22,6 +22,7 @@ import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
+import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import { Image as ImageIcon, Crop, Trash2, Edit3 } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
@@ -492,7 +493,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
+            className={`group border-2 border-dashed rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
               file
                 ? 'border-[var(--brand)] bg-[var(--brand)]/5'
                 : 'border-[var(--line)] hover:border-[var(--brand)] bg-[var(--surface)] hover:bg-[var(--bg)]'
@@ -507,7 +508,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             />
 
             <div className="w-12 h-12 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center mb-3">
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-6 h-6 transition-transform duration-200 group-hover:-translate-y-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -526,14 +527,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   {formatFileSize(file.size)}
                 </span>
                 {isHashing ? (
-                  <div className="flex flex-col items-center mt-3 w-full max-w-xs gap-1.5">
-                    <div className="flex items-center gap-2">
-                      <div className="w-3.5 h-3.5 border-2 border-[var(--brand)]/30 border-t-[var(--brand)] rounded-full animate-spin" />
-                      <span className="text-xs font-medium text-[var(--ink)]">
-                        {t.upload?.computingHash || 'Verifying integrity...'}
-                      </span>
-                      <span className="text-xs font-semibold text-[var(--brand)] tabular-nums">
-                        {hashProgress}%
+                  <div className="flex flex-col items-center mt-4 w-full max-w-xs gap-2">
+                    <div className="flex items-center gap-3">
+                      <BookOpeningLoader size="sm" />
+                      <span className="text-xs font-bold text-[var(--brand)] tabular-nums">
+                        {formatNumber(hashProgress)}%
                       </span>
                     </div>
                     <div className="w-full bg-[var(--line)] rounded-full h-1.5 overflow-hidden">
@@ -765,11 +763,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <Button type="button" variant="ghost" size="md" onClick={handleReset}>
               {lang === 'bn' ? 'রিসেট' : 'Reset'}
             </Button>
-            <Button type="submit" variant="primary" size="md" disabled={!user || isHashing}>
+            <Button type="submit" variant="primary" size="md" loading={isHashing} disabled={!user || isHashing}>
               {!user
                 ? (lang === 'bn' ? 'প্রথমে লগইন করুন' : 'Sign In to Upload')
-                : isHashing
-                ? (t.upload?.computingHash || 'Verifying...')
                 : (t.upload?.uploadBtn || 'Submit for Moderation')}
             </Button>
           </div>
@@ -780,17 +776,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       {step === 'uploading' && (
         <div className="p-8 sm:p-12 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col gap-7 text-center">
           <div className="flex flex-col items-center gap-3">
-            <div className="w-12 h-12 rounded-full border-2 border-[var(--brand)]/20 border-t-[var(--brand)] animate-spin" />
-            <div className="flex flex-col items-center mt-1">
-              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display">
-                {lang === 'bn' ? 'বই আপলোড হচ্ছে...' : 'Uploading volume...'}
-              </h3>
-              {file && (
-                <p className="text-xs text-[var(--muted)] mt-1 max-w-sm truncate font-medium">
-                  {file.name}
-                </p>
-              )}
-            </div>
+            <BookOpeningLoader size="lg" />
+            {file && (
+              <p className="text-sm font-bold text-[var(--ink)] mt-2 max-w-sm truncate font-display">
+                {file.name}
+              </p>
+            )}
           </div>
 
           {/* Real Percentage Progress Bar */}
@@ -826,7 +817,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       {step === 'completed' && completedResult && (
         <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center text-center gap-5">
           <div className="w-12 h-12 rounded-full bg-[var(--ok-bg)] text-[var(--ok)] flex items-center justify-center">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-6 h-6 animate-check-draw" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 13l4 4L19 7" />
             </svg>
           </div>

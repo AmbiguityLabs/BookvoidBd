@@ -144,7 +144,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center flex-1 min-h-[44px] py-1 px-1 relative transition-colors touch-press ${
+              className={`group flex flex-col items-center justify-center flex-1 min-h-[44px] py-1 px-1 relative transition-colors touch-press cursor-pointer ${
                 isActive
                   ? 'text-[var(--brand)] font-semibold'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -153,10 +153,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-[var(--brand)]"
+                  className="nav-indicator-in absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-[var(--brand)] rounded-full"
                 />
               )}
-              {item.icon(isActive)}
+              <span className={isActive ? 'animate-icon-pop' : 'transition-transform duration-150 group-hover:-translate-y-0.5'}>
+                {item.icon(isActive)}
+              </span>
               <span className="text-[10px] mt-1 tracking-tight truncate max-w-[64px] whitespace-nowrap">
                 {item.label}
               </span>

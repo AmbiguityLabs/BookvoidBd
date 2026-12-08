@@ -10,6 +10,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner } from './components/ui/States';
+import { BookOpeningLoader } from './components/ui/BookOpeningLoader';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -239,17 +240,8 @@ function MainApp() {
       <main className="flex-1 w-full" id="main-content">
         <Suspense
           fallback={
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6 animate-fade-in">
-              <div className="h-8 w-48 bg-[var(--surface-subtle)] rounded animate-pulse" />
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="flex flex-col gap-2">
-                    <div className="aspect-[2/3] w-full rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] animate-pulse" />
-                    <div className="h-4 w-4/5 bg-[var(--surface-subtle)] rounded animate-pulse" />
-                    <div className="h-3 w-1/2 bg-[var(--surface-subtle)] rounded animate-pulse" />
-                  </div>
-                ))}
-              </div>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center animate-fade-in">
+              <BookOpeningLoader size="lg" />
             </div>
           }
         >

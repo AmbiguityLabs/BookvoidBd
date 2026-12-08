@@ -244,10 +244,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               key={channel.name}
               type="button"
               onClick={channel.action}
-              className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
+              className="group flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)] hover:border-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors text-center cursor-pointer touch-press"
               title={channel.name}
             >
-              <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-colors`}>
+              <div className={`w-9 h-9 rounded-xl ${channel.bg} flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-105`}>
                 {channel.icon}
               </div>
               <span className="text-[11px] font-medium text-[var(--ink)] truncate max-w-full">
@@ -270,7 +270,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <button
               type="button"
               onClick={handleCopyLink}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer touch-press ${
                 copied
                   ? 'bg-emerald-600 text-white'
                   : 'bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)]'
@@ -278,7 +278,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             >
               {copied ? (
                 <>
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="w-3.5 h-3.5 animate-check-draw" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
                   </svg>
                   <span>{lang === 'bn' ? 'কপি হয়েছে' : 'Copied'}</span>

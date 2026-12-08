@@ -36,7 +36,7 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { Pagination } from '../ui/Pagination';
-import { EmptyState } from '../ui/States';
+import { EmptyState, BookOpeningLoader } from '../ui/States';
 import { BookCoverVisual } from '../ui/BookCard';
 
 type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
@@ -104,7 +104,6 @@ export const AdminScreen: React.FC = () => {
   const handleDownloadPendingFile = async (book: Book) => {
     if (!token) return;
     try {
-      showToast(lang === 'bn' ? 'ফাইল তৈরি হচ্ছে...' : 'Preparing document ticket...');
       const turnstileToken = await getTurnstileToken('download');
       const downloadUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       const link = document.createElement('a');
@@ -350,7 +349,6 @@ export const AdminScreen: React.FC = () => {
   const handleDownloadBackup = async () => {
     setExportingBackup(true);
     try {
-      showToast(lang === 'bn' ? 'ডাটাবেস ব্যাকআপ তৈরি হচ্ছে...' : 'Generating full catalog backup...');
       const backupData = await adminExportCatalogBackup();
       const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -429,79 +427,106 @@ export const AdminScreen: React.FC = () => {
         <div className="flex items-center gap-1 p-1 bg-[var(--bg)] border border-[var(--line)] rounded-xl overflow-x-auto max-w-full select-none">
           <button
             onClick={() => setActiveTab('approvals')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'approvals'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.1" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>{t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}</span>
           </button>
           <a
             href="#/upload"
-            className="min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1"
+            className="group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1.5"
           >
-            + {lang === 'bn' ? 'আপলোড' : 'Upload'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>{lang === 'bn' ? 'আপলোড' : 'Upload'}</span>
           </a>
           <button
             onClick={() => setActiveTab('requests')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'requests'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {lang === 'bn' ? 'চাহিদা কিউ' : 'Demand Queue'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-y-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.1" d="M5 15l7-7 7 7" />
+            </svg>
+            <span>{lang === 'bn' ? 'চাহিদা কিউ' : 'Demand Queue'}</span>
           </button>
           <button
             onClick={() => setActiveTab('categories')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'categories'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+            </svg>
+            <span>{lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}</span>
           </button>
           <button
             onClick={() => setActiveTab('users')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'users'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {lang === 'bn' ? 'ইউজার' : 'Readers'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197" />
+            </svg>
+            <span>{lang === 'bn' ? 'ইউজার' : 'Readers'}</span>
           </button>
           <button
             onClick={() => setActiveTab('settings')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'settings'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {t.admin?.statistics || 'Metrics & Settings'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>{t.admin?.statistics || 'Metrics & Settings'}</span>
           </button>
           <button
             onClick={() => setActiveTab('reports')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`group min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'reports'
                 ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {t.admin?.reportsQueue || 'Reports'}
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-rotate-12" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2z" />
+            </svg>
+            <span>{t.admin?.reportsQueue || 'Reports'}</span>
           </button>
         </div>
       </div>
 
       {/* Main Tab Content */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4 animate-fade-in">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] animate-pulse" />
-          ))}
+        <div className="relative py-4 animate-fade-in">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-35" aria-hidden="true">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-28 rounded-2xl bg-[var(--surface)] border border-[var(--line)] shimmer-paper" />
+            ))}
+          </div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <BookOpeningLoader size="md" />
+          </div>
         </div>
       ) : (
         <>

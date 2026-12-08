@@ -16,7 +16,7 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, ErrorState } from '../ui/States';
+import { EmptyState, ErrorState, BookOpeningLoader } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useToast } from '../../utils/useToast';
 
@@ -319,20 +319,24 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
       {/* Main Demands List */}
       {loading ? (
-        <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] animate-fade-in">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="p-4 sm:p-5 flex items-center justify-between gap-4 animate-pulse"
-            >
-              <div className="flex flex-col gap-2 flex-1">
-                <div className="h-3 bg-[var(--surface-subtle)] rounded w-24" />
-                <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3" />
-                <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-1/3" />
+        <div className="relative rounded-2xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden animate-fade-in">
+          <div className="divide-y divide-[var(--line)] opacity-35 pointer-events-none" aria-hidden="true">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="p-4 sm:p-5 flex items-center justify-between gap-4">
+                <div className="flex flex-col gap-2 flex-1">
+                  <div className="h-3 bg-[var(--surface-subtle)] rounded w-24 shimmer-paper" />
+                  <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3 shimmer-paper" />
+                  <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-1/3 shimmer-paper" />
+                </div>
+                <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl shrink-0 shimmer-paper" />
               </div>
-              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-xl shrink-0" />
+            ))}
+          </div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="p-4 rounded-2xl bg-[var(--surface)]/88 backdrop-blur-xs border border-[var(--line)] shadow-elevated">
+              <BookOpeningLoader size="md" />
             </div>
-          ))}
+          </div>
         </div>
       ) : error ? (
         <ErrorState message={error} onRetry={loadRequests} />
@@ -499,11 +503,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
             <Button
               type="submit"
               variant="primary"
+              loading={submitting}
               disabled={submitting || !newTitle.trim()}
             >
-              {submitting
-                ? (lang === 'bn' ? 'জমা হচ্ছে...' : 'Submitting...')
-                : t.demand.submitRequest}
+              {t.demand.submitRequest}
             </Button>
           </div>
         </form>

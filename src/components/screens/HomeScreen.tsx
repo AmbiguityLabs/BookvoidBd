@@ -3,7 +3,7 @@ import type { Book, Category, BookRequest } from '../../types';
 import { getCategories, getRecentlyAddedBooks, getTopRequests } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
-import { BookCardSkeleton } from '../ui/States';
+import { BookCardSkeleton, BookOpeningLoader } from '../ui/States';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -150,10 +150,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={handleSearchFieldClick}
-            className="w-full lg:w-[380px] min-h-[46px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center gap-3 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+            className="group w-full lg:w-[380px] min-h-[46px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center gap-3 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
           >
             <svg
-              className="w-4 h-4 text-[var(--muted)] shrink-0"
+              className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)] transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6 shrink-0"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -176,9 +176,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <button
               type="button"
               onClick={() => handleCategoryClick()}
-              className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
             >
-              {t.home.viewAll} →
+              <span>{t.home.viewAll}</span>
+              <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </button>
           </div>
 
@@ -187,7 +188,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="h-9 w-24 rounded-lg bg-[var(--surface-subtle)] animate-pulse shrink-0"
+                  className="h-9 w-24 rounded-lg bg-[var(--surface-subtle)] shimmer-paper shrink-0"
                 />
               ))}
             </div>
@@ -250,10 +251,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               {latestLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-5">
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                    <BookCardSkeleton key={i} />
-                  ))}
+                <div className="relative py-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-5 opacity-35 pointer-events-none" aria-hidden="true">
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                      <BookCardSkeleton key={i} />
+                    ))}
+                  </div>
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="p-5 rounded-2xl bg-[var(--surface)]/85 backdrop-blur-xs border border-[var(--line)] shadow-elevated">
+                      <BookOpeningLoader size="md" />
+                    </div>
+                  </div>
                 </div>
               ) : latestError ? (
                 <div className="p-6 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col items-center justify-center text-center gap-3">
@@ -303,7 +311,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     {[1, 2, 3, 4].map((i) => (
                       <div
                         key={i}
-                        className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] animate-pulse"
+                        className="h-16 rounded-xl bg-[var(--surface)] border border-[var(--line)] shimmer-paper"
                       />
                     ))}
                   </div>
@@ -364,13 +372,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               {requestsLoading ? (
-                <div className="flex flex-col divide-y divide-[var(--line)]">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="py-3 first:pt-1 last:pb-1">
-                      <div className="h-4 w-3/4 bg-[var(--surface-subtle)] rounded animate-pulse mb-2" />
-                      <div className="h-3 w-1/2 bg-[var(--surface-subtle)] rounded animate-pulse" />
-                    </div>
-                  ))}
+                <div className="py-6 flex items-center justify-center">
+                  <BookOpeningLoader size="sm" />
                 </div>
               ) : requestsError ? (
                 <div className="p-3 rounded-lg bg-[var(--surface-subtle)] text-xs text-[var(--danger)]">
@@ -409,7 +412,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 text-xs font-semibold text-[var(--vote)] tabular-nums shrink-0 pt-0.5">
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                        <svg className="w-3.5 h-3.5 transition-transform duration-150 group-hover:-translate-y-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 15l7-7 7 7" />
                         </svg>
                         <span>{formatNumber(req.vote_count)}</span>
@@ -421,21 +424,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               <a
                 href="#/demand"
-                className="w-full min-h-[40px] py-2 px-4 rounded-lg text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)]/20 text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center touch-press"
+                className="group w-full min-h-[40px] py-2 px-4 rounded-lg text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] border border-[var(--vote)]/20 text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center gap-1.5 touch-press"
               >
-                + {t.demand.newRequestBtn}
+                <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>{t.demand.newRequestBtn}</span>
               </a>
             </div>
 
             {/* Grounded Editorial Contribution Action */}
             <a
               href="#/upload"
-              className="rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors group"
+              className="rounded-xl bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors group touch-press"
             >
-              <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
-                {lang === 'bn' ? 'নতুন বই আপলোড করুন' : 'Contribute a Book'}
-              </span>
-              <span className="text-sm font-semibold text-[var(--brand)] group-hover:translate-x-0.5 transition-transform shrink-0" aria-hidden="true">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-lg bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5">
+                  <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-y-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                  </svg>
+                </span>
+                <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
+                  {lang === 'bn' ? 'নতুন বই আপলোড করুন' : 'Contribute a Book'}
+                </span>
+              </div>
+              <span className="text-sm font-semibold text-[var(--brand)] group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true">
                 →
               </span>
             </a>

@@ -27,6 +27,7 @@ import { Textarea } from '../ui/Textarea';
 import { Pagination } from '../ui/Pagination';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
+import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book } from '../../types';
 import { useToast } from '../../utils/useToast';
@@ -298,7 +299,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     // If outside edit modal, auto-save to storage & user profile directly
     if (!isEditModalOpen && user) {
       try {
-        showFeedbackToast(lang === 'bn' ? 'ব্যানার আপলোড ও অপ্টিমাইজ হচ্ছে...' : 'Optimizing & saving banner...');
         const fileExt = r.file.name.split('.').pop() || 'webp';
         const fileName = `banner_${Date.now()}.${fileExt}`;
         const filePath = `${user.id}/${fileName}`;
@@ -594,10 +594,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={handleOpenNotifications}
-                  className="relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-colors border border-white/20"
+                  className="group relative p-2 rounded-xl bg-black/40 hover:bg-black/60 text-white backdrop-blur-md transition-colors border border-white/20 cursor-pointer"
                   title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
+                  aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      unreadCount > 0 ? 'animate-bell-swing' : 'group-hover:rotate-12'
+                    }`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    aria-hidden="true"
+                  >
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                   </svg>
                   {unreadCount > 0 && (
@@ -733,11 +742,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   handleFilterChange('all');
                   uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
+                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px] cursor-pointer"
               >
-                <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--muted)]">
+                    {lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}
+                  </span>
+                  <svg className="w-3.5 h-3.5 text-[var(--brand)] opacity-70 group-hover:opacity-100 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                  </svg>
+                </div>
                 <div className="flex items-baseline gap-1 mt-2 tabular-nums">
                   <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
@@ -749,11 +763,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 2: Books Read / In-Progress */}
               <a
                 href="#/library"
-                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'পড়া চলমান' : 'Books Reading'}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--muted)]">
+                    {lang === 'bn' ? 'পড়া চলমান' : 'Books Reading'}
+                  </span>
+                  <svg className="w-3.5 h-3.5 text-[var(--brand)] opacity-70 group-hover:opacity-100 group-hover:scale-110 transition-all duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                  </svg>
+                </div>
                 <div className="flex items-baseline gap-1 mt-2 tabular-nums">
                   <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(readingCount)}
@@ -765,11 +784,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 3: Bookmarks */}
               <a
                 href="#/library"
-                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা' : 'Bookmarked'}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--muted)]">
+                    {lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা' : 'Bookmarked'}
+                  </span>
+                  <svg className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 opacity-70 group-hover:opacity-100 group-hover:translate-y-0.5 transition-all duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                  </svg>
+                </div>
                 <div className="flex items-baseline gap-1 mt-2 tabular-nums">
                   <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
@@ -781,11 +805,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Stat 4: Requests */}
               <a
                 href="#/demand"
-                className="p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
+                className="group p-4 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--line)] hover:border-[var(--brand)] transition-colors text-left flex flex-col justify-between min-h-[88px]"
               >
-                <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--muted)]">
+                    {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}
+                  </span>
+                  <svg className="w-3.5 h-3.5 text-[var(--vote)] opacity-70 group-hover:opacity-100 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" />
+                  </svg>
+                </div>
                 <div className="flex items-baseline gap-1 mt-2 tabular-nums">
                   <span className="text-2xl font-display font-bold text-[var(--ink)]">
                     {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
@@ -877,10 +906,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
             {/* Uploaded List */}
             {uploadsLoading ? (
-              <div className="flex flex-col gap-3 animate-fade-in">
-                {[1, 2].map((i) => (
-                  <div key={i} className="h-20 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
-                ))}
+              <div className="relative animate-fade-in">
+                <div className="flex flex-col gap-3 opacity-35" aria-hidden="true">
+                  {[1, 2].map((i) => (
+                    <div key={i} className="h-20 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] shimmer-paper" />
+                  ))}
+                </div>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <BookOpeningLoader size="md" />
+                </div>
               </div>
             ) : uploadedBooks.length === 0 ? (
               <div className="p-8 rounded-xl bg-[var(--surface-subtle)]/60 border border-[var(--line)] text-center flex flex-col items-center gap-2">
@@ -1277,9 +1311,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             <Button
               type="submit"
               variant="primary"
+              loading={editLoading}
               disabled={editLoading}
             >
-              {editLoading ? (lang === 'bn' ? 'সংরক্ষণ হচ্ছে...' : 'Saving...') : (lang === 'bn' ? 'সংরক্ষণ করুন' : 'Save')}
+              {lang === 'bn' ? 'সংরক্ষণ করুন' : 'Save'}
             </Button>
           </div>
         </form>
@@ -1329,10 +1364,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           )}
 
           {notifsLoading ? (
-            <div className="flex flex-col gap-2">
-              {[1, 2].map((i) => (
-                <div key={i} className="h-16 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
-              ))}
+            <div className="py-10 flex items-center justify-center">
+              <BookOpeningLoader size="sm" />
             </div>
           ) : notifications.length === 0 ? (
             <div className="p-8 text-center text-xs sm:text-sm text-[var(--muted)]">

@@ -176,35 +176,44 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('bookmarks')}
-              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'bookmarks'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {t.library.bookmarks} ({formatNumber(counts.bookmarks)})
+              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'bookmarks' ? 'text-[var(--brand)] animate-bookmark-dip' : 'group-hover:-translate-y-0.5'}`} fill={activeTab === 'bookmarks' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+              </svg>
+              <span>{t.library.bookmarks} ({formatNumber(counts.bookmarks)})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('uploads')}
-              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'uploads'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})
+              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'uploads' ? 'text-[var(--brand)] animate-icon-pop' : 'group-hover:-translate-y-0.5'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              <span>{lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+              className={`group min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTab === 'history'
                   ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {t.library.history} ({formatNumber(counts.history)})
+              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'history' ? 'text-[var(--brand)] animate-icon-pop' : 'group-hover:-rotate-12'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>{t.library.history} ({formatNumber(counts.history)})</span>
             </button>
           </div>
 
@@ -212,10 +221,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           {activeTab === 'bookmarks' && (
             <div className="flex flex-col gap-6">
               {loading ? (
-                <BookListSkeleton
-                  count={4}
-                  label={lang === 'bn' ? 'সংরক্ষিত গ্রন্থমালা লোড হচ্ছে...' : 'Loading bookmarks...'}
-                />
+                <BookListSkeleton count={4} />
               ) : bookmarks.length === 0 ? (
                 <EmptyState
                   title={t.library.noBookmarks}
@@ -266,10 +272,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               )}
 
               {loading ? (
-                <BookListSkeleton
-                  count={3}
-                  label={lang === 'bn' ? 'পড়ার ইতিহাস লোড হচ্ছে...' : 'Loading reading history...'}
-                />
+                <BookListSkeleton count={3} />
               ) : historyItems.length === 0 ? (
                 <EmptyState
                   title={t.library.noHistory}
@@ -291,9 +294,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         <div
                           key={item.id}
                           onClick={() => onSelectBook(bk)}
-                          className="flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
+                          className="group flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
                         >
-                          <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0">
+                          <div className="w-12 aspect-[2/3] rounded-md overflow-hidden border border-[var(--line)] book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
                             <BookCoverVisual book={bk} size="sm" />
                           </div>
                           <div className="flex flex-col flex-1 min-w-0">
@@ -302,7 +305,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                               <span aria-hidden="true">·</span>
                               <span className="text-[var(--brand)] font-medium shrink-0">{actionLabel}</span>
                             </div>
-                            <h4 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] truncate mt-0.5">
+                            <h4 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] truncate mt-0.5 group-hover:text-[var(--brand)] transition-colors">
                               {bk.title}
                             </h4>
                             <p className="text-xs text-[var(--muted)] truncate">
@@ -313,8 +316,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                             <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                               {formatDate(item.created_at)}
                             </span>
-                            <span className="text-xs font-semibold text-[var(--brand)]">
-                              {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+                              <span>{lang === 'bn' ? 'বিস্তারিত' : 'Details'}</span>
+                              <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">→</span>
                             </span>
                           </div>
                         </div>
@@ -352,10 +356,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               </div>
 
               {loading ? (
-                <BookListSkeleton
-                  count={4}
-                  label={lang === 'bn' ? 'আপনার আপলোডসমূহ লোড হচ্ছে...' : 'Loading uploads...'}
-                />
+                <BookListSkeleton count={4} />
               ) : myUploads.length === 0 ? (
                 <EmptyState
                   title={lang === 'bn' ? 'কোনো আপলোড নেই' : 'No uploads yet'}

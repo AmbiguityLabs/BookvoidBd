@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { getPublicProfile, getPublicUploaderBooks, getPublicUploaderStats } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { BookCoverVisual } from './BookCard';
+import { BookOpeningLoader } from './BookOpeningLoader';
 import { Pagination } from './Pagination';
 import type { Book } from '../../types';
 
@@ -266,10 +267,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
           </div>
 
           {loading || booksLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-24 rounded-2xl bg-[var(--surface-subtle)] animate-pulse" />
-              ))}
+            <div className="py-10 flex items-center justify-center">
+              <BookOpeningLoader size="md" />
             </div>
           ) : error ? (
             <div className="p-6 rounded-2xl bg-red-500/10 border border-red-500/20 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
@@ -335,7 +334,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
                     <div className="flex items-center gap-1 text-xs font-semibold text-[var(--brand)] shrink-0">
                       <span className="hidden sm:inline-block">{lang === 'bn' ? 'পড়ুন' : 'Read'}</span>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
                       </svg>
                     </div>

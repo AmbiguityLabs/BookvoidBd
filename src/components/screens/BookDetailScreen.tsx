@@ -26,7 +26,6 @@ import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
-import { CircularLoader } from '../ui/CircularLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import { Crop, Camera, Upload } from 'lucide-react';
 
@@ -119,7 +118,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const handleCoverApplied = async (result: ImageEditorResult) => {
     if (!user) return;
     setIsUpdatingCover(true);
-    showToast(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা হচ্ছে...' : 'Saving cover photo...');
     try {
       const ext = result.file.name.split('.').pop() || 'webp';
       const coverPath = `${user.id}/cover_${book.id}_${Date.now()}.${ext}`;
@@ -305,12 +303,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
     try {
       setIsDownloading(true);
-      showToast(lang === 'bn' ? 'নিরাপদ ডাউনলোড লিংক প্রস্তুত করা হচ্ছে...' : 'Preparing secure download link...');
 
       const turnstileToken = await getTurnstileToken();
       const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
-
-      showToast(lang === 'bn' ? 'ডাউনলোড শুরু হচ্ছে...' : 'Starting download...', 4000);
 
       const a = document.createElement('a');
       a.href = ticketUrl;
@@ -411,9 +406,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg touch-press cursor-pointer"
+          className="group inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg touch-press cursor-pointer"
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
           </svg>
           <span>{lang === 'bn' ? 'তালিকায় ফিরে যান' : 'Back to Catalog'}</span>
@@ -594,28 +589,32 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               variant="primary"
               onClick={handleDownload}
               disabled={isDownloading}
+              aria-busy={isDownloading}
               icon={
-                isDownloading ? (
-                  <CircularLoader size="sm" strokeWidth={2} color="text-current" />
-                ) : (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                  </svg>
-                )
+                <svg
+                  className={`w-5 h-5 transition-transform duration-200 ${
+                    isDownloading ? 'animate-float-down' : 'group-hover:translate-y-0.5'
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
               }
             >
-              {isDownloading
-                ? (lang === 'bn' ? 'প্রক্রিয়াকরণ...' : 'Preparing PDF...')
-                : t.book.downloadPdf}
+              {t.book.downloadPdf}
             </Button>
 
             <IconButton
               icon={
                 <svg
-                  className={`w-5 h-5 transition-colors ${
+                  key={bookmarked ? 'bm-on' : 'bm-off'}
+                  className={`w-5 h-5 transition-all duration-200 ${
                     bookmarked
-                      ? 'text-amber-600 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
-                      : 'text-[var(--muted)]'
+                      ? 'text-amber-600 fill-amber-500 dark:text-amber-400 dark:fill-amber-400 animate-bookmark-dip'
+                      : 'text-[var(--muted)] group-hover:-translate-y-0.5'
                   }`}
                   fill={bookmarked ? 'currentColor' : 'none'}
                   viewBox="0 0 24 24"
@@ -626,7 +625,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               }
               aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
               variant="secondary"
-              className={bookmarked ? '!bg-amber-500/10 !border-amber-500/40' : ''}
+              className={`group ${bookmarked ? '!bg-amber-500/10 !border-amber-500/40' : ''}`}
               onClick={handleToggleBookmark}
             />
 
@@ -636,7 +635,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               onClick={handleToggleLike}
               icon={
                 <svg
-                  className={`w-4 h-4 ${liked ? 'text-red-500 fill-current' : 'text-[var(--muted)]'}`}
+                  key={liked ? 'lk-on' : 'lk-off'}
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    liked ? 'text-red-500 fill-current animate-icon-pop' : 'text-[var(--muted)] group-hover:scale-110'
+                  }`}
                   fill={liked ? 'currentColor' : 'none'}
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -653,7 +655,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               variant="secondary"
               onClick={handleShare}
               icon={
-                <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <svg
+                  className="w-4 h-4 text-[var(--muted)] transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
                 </svg>
               }
@@ -708,11 +716,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               type="submit"
               variant="primary"
               size="sm"
+              loading={submittingReview}
               disabled={submittingReview || !reviewBody.trim()}
             >
-              {submittingReview
-                ? (lang === 'bn' ? 'জমা হচ্ছে...' : 'Posting...')
-                : t.book.submitReview}
+              {t.book.submitReview}
             </Button>
           </div>
         </form>

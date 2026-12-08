@@ -19,7 +19,6 @@ export const CircularLoader: React.FC<CircularLoaderProps> = ({
   strokeWidth = 2,
   color = 'text-[var(--brand)]',
   label,
-  showLabel = false,
 }) => {
   const sizeMap: Record<string, number> = {
     xs: 14,
@@ -33,8 +32,8 @@ export const CircularLoader: React.FC<CircularLoaderProps> = ({
   return (
     <div
       role="status"
-      aria-label={label || 'Loading...'}
-      className={`inline-flex items-center gap-2.5 ${color} ${className}`}
+      aria-label={label || 'Loading'}
+      className={`inline-flex items-center justify-center ${color} ${className}`}
     >
       <svg
         className="animate-spin shrink-0"
@@ -44,8 +43,8 @@ export const CircularLoader: React.FC<CircularLoaderProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         style={{ animationDuration: '0.85s' }}
+        aria-hidden="true"
       >
-        {/* Soft circular background track */}
         <circle
           cx="12"
           cy="12"
@@ -54,7 +53,6 @@ export const CircularLoader: React.FC<CircularLoaderProps> = ({
           strokeWidth={strokeWidth}
           className="opacity-20"
         />
-        {/* Smooth spinning arc with clean, not-too-thick stroke */}
         <path
           d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5"
           stroke="currentColor"
@@ -63,10 +61,7 @@ export const CircularLoader: React.FC<CircularLoaderProps> = ({
           className="opacity-95"
         />
       </svg>
-      {showLabel && label && (
-        <span className="text-xs font-medium text-[var(--muted)] select-none">{label}</span>
-      )}
-      {!showLabel && <span className="sr-only">{label || 'Loading...'}</span>}
+      <span className="sr-only">{label || 'Loading'}</span>
     </div>
   );
 };

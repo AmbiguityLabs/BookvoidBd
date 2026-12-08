@@ -320,6 +320,320 @@
   transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* ============================================================================
+   Expressive Paper Shimmer (Replaces flat gray pulse skeletons)
+   ============================================================================ */
+@keyframes paper-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.shimmer-paper {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-paper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 45%,
+    rgba(255, 255, 255, 0.15) 60%,
+    transparent 100%
+  );
+  animation: paper-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.dark .shimmer-paper::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(255, 255, 255, 0.03) 60%,
+    transparent 100%
+  );
+}
+
+/* ============================================================================
+   Interactive 3D Book Opening & Page Turning Loader
+   ============================================================================ */
+@keyframes book-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateX(14deg);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) rotateX(17deg);
+  }
+}
+
+@keyframes book-cover-open-left {
+  0% {
+    transform: rotateY(86deg);
+  }
+  20%, 82% {
+    transform: rotateY(10deg);
+  }
+  100% {
+    transform: rotateY(86deg);
+  }
+}
+
+@keyframes book-cover-open-right {
+  0% {
+    transform: rotateY(-86deg);
+  }
+  20%, 82% {
+    transform: rotateY(-10deg);
+  }
+  100% {
+    transform: rotateY(-86deg);
+  }
+}
+
+@keyframes book-page-flip {
+  0%, 12% {
+    transform: rotateY(0deg);
+    opacity: 0.96;
+  }
+  42% {
+    transform: rotateY(-174deg);
+    opacity: 1;
+  }
+  72% {
+    transform: rotateY(-176deg);
+    opacity: 0.9;
+  }
+  92%, 100% {
+    transform: rotateY(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes book-ribbon-sway {
+  0%, 100% {
+    transform: rotate(-2deg) translateY(0);
+  }
+  50% {
+    transform: rotate(3deg) translateY(1.5px);
+  }
+}
+
+.book-loader-stage {
+  perspective: 720px;
+}
+
+.book-loader-body {
+  transform-style: preserve-3d;
+  animation: book-breathe 2.6s ease-in-out infinite;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.book-loader-stage:hover .book-loader-body {
+  transform: translate3d(0, -4px, 0) rotateX(22deg) scale(1.04);
+}
+
+.book-loader-cover-left {
+  transform-origin: right center;
+  transform-style: preserve-3d;
+  animation: book-cover-open-left 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.book-loader-cover-right {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  animation: book-cover-open-right 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.book-loader-page {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  animation: book-page-flip 2.8s cubic-bezier(0.42, 0, 0.2, 1) infinite;
+}
+
+.book-loader-page-1 {
+  animation-delay: 0.22s;
+}
+
+.book-loader-page-2 {
+  animation-delay: 0.56s;
+}
+
+.book-loader-page-3 {
+  animation-delay: 0.9s;
+}
+
+.book-loader-turbo .book-loader-cover-left,
+.book-loader-turbo .book-loader-cover-right,
+.book-loader-turbo .book-loader-page {
+  animation-duration: 1.25s;
+}
+
+.book-loader-ribbon {
+  transform-origin: top center;
+  animation: book-ribbon-sway 2.6s ease-in-out infinite;
+}
+
+/* ============================================================================
+   "Talking" Expressive Icon & Navigation Micro-Animations
+   ============================================================================ */
+@keyframes nav-indicator-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.35);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.nav-indicator-in {
+  transform-origin: center;
+  animation: nav-indicator-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes icon-pop {
+  0% {
+    transform: scale3d(0.85, 0.85, 1);
+  }
+  45% {
+    transform: scale3d(1.24, 1.24, 1);
+  }
+  75% {
+    transform: scale3d(0.95, 0.95, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.animate-icon-pop {
+  animation: icon-pop 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes bookmark-dip {
+  0% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  40% {
+    transform: translate3d(0, 3px, 0) scaleY(1.14);
+  }
+  75% {
+    transform: translate3d(0, -1.5px, 0) scaleY(0.96);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+.animate-bookmark-dip {
+  transform-origin: top center;
+  animation: bookmark-dip 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes vote-lift {
+  0% {
+    transform: translate3d(0, 2px, 0) scale(0.92);
+  }
+  45% {
+    transform: translate3d(0, -4px, 0) scale(1.16);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-vote-lift {
+  animation: vote-lift 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes float-up {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.animate-float-up {
+  animation: float-up 1.6s ease-in-out infinite;
+}
+
+@keyframes float-down {
+  0%, 100% {
+    transform: translate3d(0, -1.5px, 0);
+  }
+  50% {
+    transform: translate3d(0, 2.5px, 0);
+  }
+}
+
+.animate-float-down {
+  animation: float-down 1s ease-in-out infinite;
+}
+
+@keyframes bell-swing {
+  0%, 72%, 100% {
+    transform: rotate(0deg);
+  }
+  78% {
+    transform: rotate(12deg);
+  }
+  84% {
+    transform: rotate(-10deg);
+  }
+  90% {
+    transform: rotate(6deg);
+  }
+  95% {
+    transform: rotate(-3deg);
+  }
+}
+
+.animate-bell-swing {
+  transform-origin: top center;
+  animation: bell-swing 3.4s ease-in-out infinite;
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-check-draw path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 0;
+  animation: check-draw 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes book-gentle-rock {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(-4deg) scale(1.04);
+  }
+}
+
+.animate-book-rock {
+  animation: book-gentle-rock 3.2s ease-in-out infinite;
+}
+
 /* Accessibility: respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *,

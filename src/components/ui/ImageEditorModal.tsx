@@ -563,9 +563,9 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={resetAdjustments}
-                  className="min-h-[40px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="group min-h-[40px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-rotate-90" />
                   <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
                 </button>
               </div>
@@ -587,19 +587,15 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             type="button"
             disabled={!img || busy}
             onClick={handleApply}
-            className="min-h-[44px] px-6 py-2 text-xs sm:text-sm font-bold bg-[var(--brand)] text-[var(--brand-ink)] rounded-xl shadow-sm hover:opacity-95 transition-transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+            aria-busy={busy}
+            className="group min-h-[44px] px-6 py-2 text-xs sm:text-sm font-bold bg-[var(--brand)] text-[var(--brand-ink)] rounded-xl shadow-sm hover:opacity-95 transition-transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
           >
             {busy ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>{lang === 'bn' ? 'সংরক্ষণ হচ্ছে...' : 'Saving...'}</span>
-              </>
+              <RefreshCw className="w-4 h-4 animate-spin" />
             ) : (
-              <>
-                <Check className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'প্রয়োগ করুন' : 'Apply'}</span>
-              </>
+              <Check className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />
             )}
+            <span>{lang === 'bn' ? 'প্রয়োগ করুন' : 'Apply'}</span>
           </button>
         </div>
       </div>

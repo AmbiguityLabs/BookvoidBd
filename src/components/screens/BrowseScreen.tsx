@@ -187,7 +187,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           {t.nav.browse}
         </h1>
 
-        <div className="relative w-full md:w-[400px] shrink-0">
+        <div className="relative w-full md:w-[400px] shrink-0 group">
           <input
             type="search"
             value={query}
@@ -196,8 +196,8 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             aria-label={t.browse.searchPlaceholder}
             className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] text-sm sm:text-base transition-colors"
           />
-          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] group-focus-within:text-[var(--brand)] pointer-events-none transition-colors">
+            <svg className="w-4 h-4 transition-transform duration-200 group-focus-within:scale-110 group-focus-within:-rotate-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
@@ -205,7 +205,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] hover:rotate-90 p-1.5 rounded-lg flex items-center justify-center transition-all cursor-pointer"
               aria-label="Clear search"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -265,7 +265,15 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               >
                 <span>{lang === 'bn' ? 'বিষয়ভিত্তিক টপিক' : 'Filter by Topic'}</span>
                 {selectedTag && <span className="text-[var(--brand)]">({selectedTag})</span>}
-                <span aria-hidden="true">{showMobileTopics ? '▴' : '▾'}</span>
+                <svg
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${showMobileTopics ? 'rotate-180' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
               </button>
               {hasActiveFilters && (
                 <button
@@ -405,10 +413,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         <div className="lg:col-span-9 flex flex-col gap-5">
           {/* Sort & Result Count Bar */}
           <div className="flex items-center justify-between gap-4 pb-3 border-b border-[var(--line)]">
-            <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums">
-              {loading
-                ? (lang === 'bn' ? 'অনুসন্ধান চলছে...' : 'Searching catalog...')
-                : t.browse.resultsCount(formatNumber(books.length))}
+            <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums min-h-[20px] flex items-center">
+              {loading ? (
+                <span className="inline-block h-3.5 w-24 rounded bg-[var(--surface-subtle)] shimmer-paper" aria-hidden="true" />
+              ) : (
+                t.browse.resultsCount(formatNumber(books.length))
+              )}
             </div>
 
             <div className="flex items-center gap-2">

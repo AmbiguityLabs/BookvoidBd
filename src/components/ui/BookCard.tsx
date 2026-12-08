@@ -139,6 +139,12 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false
       <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
         <BookCoverVisual book={book} size="md" priority={priority} />
 
+        {/* Subtle paper page-edge reveal on hover */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 right-0 w-1 bg-gradient-to-l from-white/55 via-amber-50/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10"
+        />
+
         {book.status === 'pending' && (
           <div className="absolute top-2 left-3 bg-amber-700/90 text-white text-[10px] font-semibold px-2 py-0.5 rounded z-20">
             {lang === 'bn' ? 'পর্যালোচনাধীন' : 'Pending Review'}

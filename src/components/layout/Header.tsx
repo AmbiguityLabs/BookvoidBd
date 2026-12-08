@@ -35,11 +35,11 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg shrink-0 whitespace-nowrap select-none cursor-pointer"
+          className="group flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg shrink-0 whitespace-nowrap select-none cursor-pointer"
         >
-          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[var(--brand)] flex items-center justify-center text-[var(--brand-ink)] shrink-0">
+          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[var(--brand)] flex items-center justify-center text-[var(--brand-ink)] shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
             <svg
-              className="w-4 h-4"
+              className="w-4 h-4 transition-transform duration-200 group-hover:scale-110"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--brand)]"
+                    className="nav-indicator-in absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--brand)] rounded-full"
                   />
                 )}
               </button>
@@ -93,7 +93,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={toggleLang}
-            className="hidden sm:inline-flex items-center justify-center min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--brand)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center justify-center min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-press"
             title={lang === 'en' ? 'Switch to বাংলা (Bengali)' : 'Switch to English'}
             aria-label="Language selector"
           >
@@ -103,26 +103,26 @@ export const Header: React.FC<HeaderProps> = ({
           <IconButton
             icon={
               isDark ? (
-                <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-4 h-4 text-amber-400 transition-transform duration-300 group-hover:rotate-45 animate-icon-pop" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
                 </svg>
               ) : (
-                <svg className="w-4 h-4 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-4 h-4 text-[var(--muted)] transition-transform duration-300 group-hover:-rotate-12 animate-icon-pop" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
                 </svg>
               )
             }
             aria-label={isDark ? 'Light mode' : 'Dark mode'}
             onClick={toggleTheme}
-            className="!min-h-[38px] !min-w-[38px]"
+            className="group !min-h-[38px] !min-w-[38px]"
           />
 
           <button
             type="button"
             onClick={() => onNavigate('upload')}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="group inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
             </svg>
             <span>{t.nav.upload}</span>

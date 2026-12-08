@@ -52,6 +52,8 @@ import {
   syncReadingProgress,
   readLocalPageHint,
   writeLocalPageHint,
+  readUrlPageHint,
+  writeUrlPageHint,
   classifyReaderError,
   type ReaderConnectionState,
   type ReaderFatalError,
@@ -403,9 +405,13 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(book.pages || 0);
-  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(() => {
+    return readUrlPageHint() || readLocalPageHint(book.id) || 1;
+  });
   const [scrubPage, setScrubPage] = useState<number | null>(null);
-  const [pageInput, setPageInput] = useState<string>('1');
+  const [pageInput, setPageInput] = useState<string>(() => {
+    return String(readUrlPageHint() || readLocalPageHint(book.id) || 1);
+  });
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1.414);
 
   // Embedded PDF Outline (Table of Contents)
@@ -463,9 +469,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   // Refs for lifecycle & avoiding stale closures
   const tokenRef = useRef<string | null>(token || null);
   tokenRef.current = token || null;
+  const langRef = useRef<'bn' | 'en'>(lang);
+  langRef.current = lang;
   const ticketManagerRef = useRef<ReadTicketManager | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
-  const currentPageRef = useRef<number>(1);
+  const currentPageRef = useRef<number>(currentPage);
   const scrubPageRef = useRef<number | null>(null);
   scrubPageRef.current = scrubPage;
   const lastReportedPageRef = useRef<number>(0);
@@ -594,6 +602,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
 
     const ticketManager = new ReadTicketManager({
+      userId: user.id,
       bookId: book.id,
       requireTurnstile: Boolean(config.turnstile_download),
       turnstileSitekey: config.turnstile_sitekey || '',
@@ -614,7 +623,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         setPdfDoc(null);
         setOutline([]);
 
-        const ticket = await ticketManager.acquire(false);
+        // Reuse active cached ticket on normal load/refresh; force refresh only on explicit Retry
+        const ticket = await ticketManager.acquire(reloadNonce > 0);
         if (cancelled) return;
 
         const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
@@ -664,7 +674,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             },
             onFatalError: (err) => {
               if (!cancelled) {
-                setInlineBanner(classifyReaderError(err, lang));
+                setInlineBanner(classifyReaderError(err, langRef.current));
               }
             },
           });
@@ -694,43 +704,61 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         setPdfDoc(doc);
         setNumPages(doc.numPages);
 
-        // Determine page 1 aspect ratio for crisp placeholder layout
+        // Resolve exact resume page FIRST: URL (?page=) -> sessionStorage -> server ticket.last_page -> 1
+        const urlHint = readUrlPageHint();
+        const localHint = readLocalPageHint(book.id);
+        const preferredPage = urlHint || localHint || ticket.last_page || 1;
+        const startPage = Math.max(1, Math.min(doc.numPages, preferredPage));
+
+        // Probe ONLY the target resume page for aspect ratio (never force-fetch page 1 bytes when resuming later!)
         try {
-          const firstPage = await doc.getPage(1);
-          const vp = firstPage.getViewport({ scale: 1 });
+          const targetPage = await doc.getPage(startPage);
+          const vp = targetPage.getViewport({ scale: 1 });
           if (vp.width > 0 && vp.height > 0 && !cancelled) {
             setDefaultAspectRatio(vp.height / vp.width);
           }
         } catch {}
 
-        // Resume at local session hint (if recovering from reload) or server ticket.last_page
-        const localHint = readLocalPageHint(book.id);
-        const preferredPage =
-          reloadNonce > 0 && localHint ? localHint : ticket.last_page || localHint || 1;
-        const startPage = Math.max(1, Math.min(doc.numPages, preferredPage));
+        if (cancelled) return;
 
+        writeLocalPageHint(book.id, startPage);
+        writeUrlPageHint(book.id, startPage);
         setCurrentPage(startPage);
         setPageInput(String(startPage));
         lastReportedPageRef.current = ticket.last_page || startPage;
+        if (startPage > 1) {
+          // Suppress scroll-midpoint tracking until the initial jump to startPage completes
+          suppressObserverRef.current = true;
+        }
         setLoadingStage('ready');
 
-        // Scroll straight to resumed page once DOM slots mount
+        // Jump straight to resumed page immediately after DOM slots commit
         if (startPage > 1) {
-          window.setTimeout(() => {
+          const jumpToStart = (attemptsLeft: number) => {
+            if (cancelled) return;
             const container = scrollContainerRef.current;
             const el = pageElsRef.current.get(startPage);
             if (container && el) {
-              suppressObserverRef.current = true;
               const containerRect = container.getBoundingClientRect();
               const elRect = el.getBoundingClientRect();
-              const targetTop = Math.max(0, container.scrollTop + (elRect.top - containerRect.top) - 72);
+              const targetTop = Math.max(
+                0,
+                container.scrollTop + (elRect.top - containerRect.top) - 72
+              );
               container.scrollTo({ top: targetTop, behavior: 'auto' });
               if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
               suppressTimerRef.current = window.setTimeout(() => {
                 suppressObserverRef.current = false;
-              }, 350);
+              }, 260);
+            } else if (attemptsLeft > 0) {
+              window.requestAnimationFrame(() => jumpToStart(attemptsLeft - 1));
+            } else {
+              suppressObserverRef.current = false;
             }
-          }, 120);
+          };
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => jumpToStart(8));
+          });
         }
 
         // Load embedded PDF Table of Contents (non-blocking)
@@ -771,7 +799,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           .catch(() => {});
       } catch (err) {
         if (cancelled) return;
-        setFatalError(classifyReaderError(err, lang));
+        setFatalError(classifyReaderError(err, langRef.current));
         setLoadingStage('error');
       }
     })();
@@ -801,13 +829,13 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     config.turnstile_sitekey,
     config.device_cache_sec,
     config.read.max_chunk_mb,
-    lang,
   ]);
 
-  // Debounced reading progress sync (4s after page settles)
+  // Immediate local/URL page persistence + 5s debounced server reading progress sync
   useEffect(() => {
     if (loadingStage !== 'ready' || currentPage < 1) return;
     writeLocalPageHint(book.id, currentPage);
+    writeUrlPageHint(book.id, currentPage);
     if (currentPage === lastReportedPageRef.current) return;
 
     const timer = window.setTimeout(async () => {
@@ -952,6 +980,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       const clamped = Math.max(1, Math.min(numPages, Math.floor(target)));
       setCurrentPage(clamped);
       writeLocalPageHint(book.id, clamped);
+      writeUrlPageHint(book.id, clamped);
 
       if (viewMode === 'single') {
         scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });

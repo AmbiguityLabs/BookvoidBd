@@ -35,6 +35,8 @@ const RANGE_REQUEST_TIMEOUT_MS = 25_000;
 const RANGE_MAX_RETRIES = 3;
 const MEMORY_LRU_MAX_BLOCKS = 8; // 8 × 1 MB = 8 MB hot RAM cache per open book
 const LOCAL_PAGE_KEY_PREFIX = 'ebookbd_reader_page_';
+const TICKET_CACHE_KEY_PREFIX = 'pdf_ticket_';
+const TICKET_REUSE_BUFFER_SEC = 60;
 
 export type ReaderConnectionState = 'idle' | 'streaming' | 'refreshing' | 'offline' | 'error';
 
@@ -178,6 +180,48 @@ export function writeLocalPageHint(bookId: string, page: number): void {
 }
 
 /**
+ * Read ?page= hint from either hash route (#/read/:id?page=45) or query string (?page=45).
+ */
+export function readUrlPageHint(): number | null {
+  try {
+    const hashQuery = window.location.hash.split('?')[1] || '';
+    const raw =
+      new URLSearchParams(hashQuery).get('page') ??
+      new URLSearchParams(window.location.search).get('page');
+    if (!raw) return null;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 1 && parsed <= 100000 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sync active page number into the hash route (#/read/:id?page=45) via replaceState
+ * without firing hashchange or polluting browser history.
+ */
+export function writeUrlPageHint(bookId: string, page: number): void {
+  try {
+    const safe = Math.max(1, Math.min(100000, Math.floor(page)));
+    const hash = window.location.hash || '';
+    const [hashPath, hashQuery = ''] = hash.split('?');
+    const normalizedPath = hashPath.replace(/^#\/?/, '').toLowerCase();
+    if (!normalizedPath.startsWith(`read/${String(bookId).toLowerCase()}`)) return;
+    const params = new URLSearchParams(hashQuery);
+    if (params.get('page') === String(safe)) return;
+    params.set('page', String(safe));
+    const nextHash = `${hashPath}?${params.toString()}`;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}${nextHash}`
+    );
+  } catch {
+    // Ignore restricted history environments
+  }
+}
+
+/**
  * Safe wrapper around POST /book/event with fresh JWT resolution.
  */
 export async function syncReadingProgress(
@@ -214,6 +258,7 @@ export async function syncReadingProgress(
  * handles fresh Supabase JWT retrieval, and schedules pre-expiry background renewal.
  */
 export class ReadTicketManager {
+  private readonly userId: string;
   private readonly bookId: string;
   private readonly requireTurnstile: boolean;
   private readonly turnstileSitekey: string;
@@ -227,6 +272,7 @@ export class ReadTicketManager {
   private disposed = false;
 
   constructor(params: {
+    userId: string;
     bookId: string;
     requireTurnstile: boolean;
     turnstileSitekey: string;
@@ -234,12 +280,51 @@ export class ReadTicketManager {
     onTicketUpdated?: (ticket: PdfTicketResponse) => void;
     onRefreshStateChange?: (refreshing: boolean) => void;
   }) {
+    this.userId = params.userId;
     this.bookId = params.bookId;
     this.requireTurnstile = params.requireTurnstile;
     this.turnstileSitekey = params.turnstileSitekey;
     this.getFallbackToken = params.getFallbackToken;
     this.onTicketUpdated = params.onTicketUpdated;
     this.onRefreshStateChange = params.onRefreshStateChange;
+  }
+
+  private getTicketStorageKey(): string {
+    return `${TICKET_CACHE_KEY_PREFIX}${this.userId}_${this.bookId}`;
+  }
+
+  private readCachedTicket(): PdfTicketResponse | null {
+    try {
+      const raw = window.sessionStorage.getItem(this.getTicketStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as PdfTicketResponse | null;
+      if (!parsed || typeof parsed.url !== 'string' || !parsed.url) return null;
+      if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp)) return null;
+      // Reuse only if more than 60 seconds remain so the same ?t= URL hits Browser Device Cache
+      if (Date.now() / 1000 >= parsed.exp - TICKET_REUSE_BUFFER_SEC) {
+        this.clearCachedTicket();
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeCachedTicket(ticket: PdfTicketResponse): void {
+    try {
+      window.sessionStorage.setItem(this.getTicketStorageKey(), JSON.stringify(ticket));
+    } catch {
+      // Ignore private-mode or quota storage errors
+    }
+  }
+
+  clearCachedTicket(): void {
+    try {
+      window.sessionStorage.removeItem(this.getTicketStorageKey());
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   getUrl(): string {
@@ -256,13 +341,30 @@ export class ReadTicketManager {
   }
 
   /**
-   * Acquire a fresh signed read ticket (deduplicated across concurrent callers).
+   * Acquire a signed read ticket (deduplicated across concurrent callers).
+   * When forceRefresh is false, reuses an active sessionStorage ticket (>60s left)
+   * so browser refresh keeps the exact ?t= URL (hitting HTTP Device Cache & saving quota).
    */
-  async acquire(isSilentRefresh = false): Promise<PdfTicketResponse> {
+  async acquire(forceRefresh = false): Promise<PdfTicketResponse> {
+    if (!forceRefresh) {
+      if (this.currentTicket?.exp && Date.now() / 1000 < this.currentTicket.exp - TICKET_REUSE_BUFFER_SEC) {
+        return this.currentTicket;
+      }
+      const cached = this.readCachedTicket();
+      if (cached) {
+        this.currentTicket = cached;
+        this.scheduleAutoRefresh(cached.exp);
+        this.onTicketUpdated?.(cached);
+        return cached;
+      }
+    } else {
+      this.clearCachedTicket();
+    }
+
     if (this.inflight) return this.inflight;
 
     this.inflight = (async () => {
-      if (isSilentRefresh) this.onRefreshStateChange?.(true);
+      if (forceRefresh) this.onRefreshStateChange?.(true);
       try {
         const authToken = await getFreshAccessToken(this.getFallbackToken());
         if (!authToken) {
@@ -278,11 +380,12 @@ export class ReadTicketManager {
         if (this.disposed) return ticket;
 
         this.currentTicket = ticket;
+        this.writeCachedTicket(ticket);
         this.scheduleAutoRefresh(ticket.exp);
         this.onTicketUpdated?.(ticket);
         return ticket;
       } finally {
-        if (isSilentRefresh) this.onRefreshStateChange?.(false);
+        if (forceRefresh) this.onRefreshStateChange?.(false);
         this.inflight = null;
       }
     })();
@@ -622,6 +725,9 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
       });
 
       if (res.status !== 206 && res.status !== 200) {
+        if (res.status === 401 || res.status === 403 || res.status === 410) {
+          this.ticketManager.clearCachedTicket();
+        }
         const err = new WorkerApiError(res.status, `টিকেট নবায়নের পরও লোড ব্যর্থ (${res.status})`);
         if (res.status === 401 || res.status === 403 || res.status === 429) {
           this.onFatalError?.(err);

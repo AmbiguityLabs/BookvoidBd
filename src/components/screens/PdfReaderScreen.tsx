@@ -215,9 +215,11 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           } catch {}
           renderTaskRef.current = null;
         }
-        if (canvas && (canvas.width !== 0 || canvas.height !== 0)) {
+        if (canvas && (canvas.width !== 0 || canvas.height !== 0 || canvas.style.height !== '')) {
           canvas.width = 0;
           canvas.height = 0;
+          canvas.style.width = '';
+          canvas.style.height = '';
         }
         setStatus('idle');
         return;
@@ -310,7 +312,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
         }`}
         style={{
           width: `${Math.floor(displayWidth)}px`,
-          minHeight: `${estHeight}px`,
+          height: `${estHeight}px`,
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -441,12 +443,33 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const ticketManagerRef = useRef<ReadTicketManager | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const currentPageRef = useRef<number>(1);
+  const scrubPageRef = useRef<number | null>(null);
+  scrubPageRef.current = scrubPage;
   const lastReportedPageRef = useRef<number>(0);
   const suppressObserverRef = useRef<boolean>(false);
+  const suppressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerDownRef = useRef<{ x: number; y: number; scrollTop: number; scrollLeft: number } | null>(null);
+  const prevDisplayWidthRef = useRef<number>(0);
+  const prevViewModeRef = useRef<ViewMode>(viewMode);
 
   currentPageRef.current = currentPage;
   const palette = THEME_STYLES[readerTheme];
+
+  // Lock background page scroll while the fullscreen reader is mounted
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overscrollBehavior = prevHtmlOverscroll;
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+    };
+  }, []);
 
   // Persist lightweight reader preferences
   useEffect(() => {
@@ -652,11 +675,16 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         // Scroll straight to resumed page once DOM slots mount
         if (startPage > 1) {
           window.setTimeout(() => {
+            const container = scrollContainerRef.current;
             const el = pageElsRef.current.get(startPage);
-            if (el) {
+            if (container && el) {
               suppressObserverRef.current = true;
-              el.scrollIntoView({ behavior: 'auto', block: 'start' });
-              window.setTimeout(() => {
+              const containerRect = container.getBoundingClientRect();
+              const elRect = el.getBoundingClientRect();
+              const targetTop = Math.max(0, container.scrollTop + (elRect.top - containerRect.top) - 72);
+              container.scrollTo({ top: targetTop, behavior: 'auto' });
+              if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
+              suppressTimerRef.current = window.setTimeout(() => {
                 suppressObserverRef.current = false;
               }, 350);
             }
@@ -785,39 +813,90 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   }, [currentPage, scrubPage]);
 
-  // IntersectionObserver for accurate visible page tracking in scroll mode
+  // Helper to scroll strictly inside scrollContainerRef (never scrolls outer window/iframe)
+  const scrollToPageInContainer = useCallback((pageNum: number, smooth: boolean) => {
+    const container = scrollContainerRef.current;
+    const el = pageElsRef.current.get(pageNum);
+    if (!container || !el) return;
+
+    suppressObserverRef.current = true;
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const topOffset = 72;
+    const targetTop = Math.max(0, container.scrollTop + (elRect.top - containerRect.top) - topOffset);
+    container.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' });
+
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+    }
+    suppressTimerRef.current = window.setTimeout(
+      () => {
+        suppressObserverRef.current = false;
+      },
+      smooth ? 550 : 180
+    );
+  }, []);
+
+  // Deterministic viewport-midpoint scroll tracking (O(log N), works at any zoom 60%–240% and fast flings)
   useEffect(() => {
     if (loadingStage !== 'ready' || viewMode !== 'scroll' || numPages <= 0) return;
-    const rootEl = scrollContainerRef.current;
-    if (!rootEl) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
 
-    const ratios = new Map<number, number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (suppressObserverRef.current) return;
-        for (const entry of entries) {
-          const num = Number((entry.target as HTMLElement).dataset.pageNumber);
-          if (!num) continue;
-          if (entry.isIntersecting) ratios.set(num, entry.intersectionRatio);
-          else ratios.delete(num);
-        }
-        let bestPage = currentPageRef.current;
-        let bestRatio = -1;
-        ratios.forEach((r, p) => {
-          if (r > bestRatio) {
-            bestRatio = r;
-            bestPage = p;
-          }
-        });
-        if (bestRatio > 0 && bestPage !== currentPageRef.current) {
-          setCurrentPage(bestPage);
-        }
-      },
-      { root: rootEl, threshold: [0.1, 0.25, 0.5, 0.75] }
-    );
+    let rafId: number | null = null;
 
-    pageElsRef.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    const detectVisiblePage = () => {
+      rafId = null;
+      if (suppressObserverRef.current) return;
+
+      const cRect = container.getBoundingClientRect();
+      const midY = cRect.top + cRect.height * 0.42;
+
+      // Binary search for the page whose vertical span covers or is closest to midY
+      let lo = 1;
+      let hi = numPages;
+      let bestPage = currentPageRef.current;
+      let bestDist = Infinity;
+
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const el = pageElsRef.current.get(mid);
+        if (!el) break;
+        const r = el.getBoundingClientRect();
+
+        if (r.top <= midY && r.bottom >= midY) {
+          bestPage = mid;
+          bestDist = 0;
+          break;
+        }
+        const dist = midY < r.top ? r.top - midY : midY - r.bottom;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPage = mid;
+        }
+        if (midY < r.top) {
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
+      }
+
+      if (bestPage !== currentPageRef.current) {
+        setCurrentPage(bestPage);
+      }
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(detectVisiblePage);
+      }
+    };
+
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, [loadingStage, viewMode, numPages]);
 
   const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
@@ -835,18 +914,23 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       if (viewMode === 'single') {
         scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       } else {
-        const el = pageElsRef.current.get(clamped);
-        if (el) {
-          suppressObserverRef.current = true;
-          el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
-          window.setTimeout(() => {
-            suppressObserverRef.current = false;
-          }, 420);
-        }
+        scrollToPageInContainer(clamped, smooth);
       }
     },
-    [numPages, viewMode, book.id]
+    [numPages, viewMode, book.id, scrollToPageInContainer]
   );
+
+  // Preserve current page when switching from single-page mode back to scroll mode
+  useEffect(() => {
+    const prev = prevViewModeRef.current;
+    prevViewModeRef.current = viewMode;
+    if (loadingStage === 'ready' && prev === 'single' && viewMode === 'scroll') {
+      const target = currentPageRef.current;
+      window.requestAnimationFrame(() => {
+        scrollToPageInContainer(target, false);
+      });
+    }
+  }, [viewMode, loadingStage, scrollToPageInContainer]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -916,14 +1000,44 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   };
 
-  // Compute optimal page width for Fit Width vs Fit Page
+  // Compute optimal page width for Fit Width vs Fit Page (stable across chrome visibility toggles)
   const horizontalPad = viewportSize.w < 640 ? 20 : 72;
   const maxWidthByContainer = Math.min(860, Math.max(260, viewportSize.w - horizontalPad));
-  const availHeight = Math.max(320, viewportSize.h - (chromeVisible ? 156 : 48));
+  const availHeight = Math.max(320, viewportSize.h - 120);
   const widthForFitPage = Math.max(240, Math.floor(availHeight / Math.max(0.5, defaultAspectRatio)));
   const basePageWidth =
     fitMode === 'page' ? Math.min(maxWidthByContainer, widthForFitPage) : maxWidthByContainer;
   const displayWidth = Math.round(basePageWidth * zoom);
+
+  // Anchor scroll position to the active page when zooming or resizing in scroll mode
+  useEffect(() => {
+    const prevW = prevDisplayWidthRef.current;
+    prevDisplayWidthRef.current = displayWidth;
+    if (loadingStage !== 'ready' || viewMode !== 'scroll' || prevW <= 0 || prevW === displayWidth) {
+      return;
+    }
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const scaleRatio = displayWidth / prevW;
+    const nextScrollTop = Math.max(0, Math.round(container.scrollTop * scaleRatio));
+    suppressObserverRef.current = true;
+    window.requestAnimationFrame(() => {
+      container.scrollTop = nextScrollTop;
+      if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = window.setTimeout(() => {
+        suppressObserverRef.current = false;
+      }, 180);
+    });
+  }, [displayWidth, loadingStage, viewMode]);
+
+  const commitScrub = useCallback(() => {
+    const pending = scrubPageRef.current;
+    if (pending !== null) {
+      scrubPageRef.current = null;
+      setScrubPage(null);
+      goToPage(pending, false);
+    }
+  }, [goToPage]);
 
   const activeDisplayPage = scrubPage ?? currentPage;
   const readPct = numPages > 0 ? Math.min(100, Math.round((activeDisplayPage / numPages) * 100)) : 0;
@@ -933,7 +1047,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors duration-250 ${palette.canvasBg}`}
+      className={`fixed inset-0 h-dvh z-50 flex flex-col overflow-hidden transition-colors duration-250 ${palette.canvasBg}`}
     >
       {/* Persistent 2px Hairline Reading Progress Bar (always visible, even when chrome hides) */}
       {loadingStage === 'ready' && numPages > 0 && (
@@ -1147,7 +1261,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           <div
             role="dialog"
             aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
-            className={`fixed top-16 right-3 sm:right-5 z-40 w-[300px] max-w-[calc(100vw-24px)] rounded-xl border shadow-xl p-4 flex flex-col gap-4 ${palette.panelBg} ${palette.border}`}
+            className={`fixed top-16 right-3 sm:right-5 z-40 w-[300px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border shadow-xl p-4 flex flex-col gap-4 ${palette.panelBg} ${palette.border}`}
           >
             {/* Surface Theme Swatches */}
             <div className="flex flex-col gap-2">
@@ -1382,7 +1496,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             </form>
 
             {/* Outline List or Quick Jump Landmarks */}
-            <div className="flex-1 overflow-y-auto p-2">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
               {outline.length > 0 ? (
                 <ul className="flex flex-col">
                   {outline.map((item, idx) => (
@@ -1457,11 +1571,30 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       {/* Main Reading Canvas Viewport */}
       <div
         ref={scrollContainerRef}
-        className={`flex-1 overflow-auto relative px-2.5 sm:px-6 transition-[padding] duration-200 ${
+        className={`flex-1 min-h-0 overflow-auto overscroll-contain relative px-2.5 sm:px-6 ${
           loadingStage === 'ready' ? 'pt-20 pb-28' : 'py-16'
         }`}
+        onPointerDown={(e) => {
+          const el = scrollContainerRef.current;
+          pointerDownRef.current = {
+            x: e.clientX,
+            y: e.clientY,
+            scrollTop: el?.scrollTop ?? 0,
+            scrollLeft: el?.scrollLeft ?? 0,
+          };
+        }}
         onClick={(e) => {
           if (loadingStage !== 'ready') return;
+          const down = pointerDownRef.current;
+          pointerDownRef.current = null;
+          if (down) {
+            const el = scrollContainerRef.current;
+            const movedPointer = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
+            const movedScroll =
+              Math.abs((el?.scrollTop ?? 0) - down.scrollTop) > 4 ||
+              Math.abs((el?.scrollLeft ?? 0) - down.scrollLeft) > 4;
+            if (movedPointer || movedScroll) return;
+          }
           if (isSettingsOpen) {
             setIsSettingsOpen(false);
             return;
@@ -1590,7 +1723,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Vertical Continuous Scroll */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'scroll' && (
-          <div className="flex flex-col items-center gap-4 sm:gap-5">
+          <div className="w-max min-w-full flex flex-col items-center gap-4 sm:gap-5">
             {Array.from({ length: numPages }, (_, idx) => {
               const pageNum = idx + 1;
               const shouldRender = Math.abs(pageNum - currentPage) <= RENDER_WINDOW;
@@ -1615,7 +1748,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Ready — Single Page Mode */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'single' && (
-          <div className="flex flex-col items-center justify-center min-h-full">
+          <div className="w-max min-w-full min-h-full flex flex-col items-center justify-center">
             <LazyPdfPage
               pdfDoc={pdfDoc}
               pageNum={currentPage}
@@ -1640,8 +1773,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           }`}
         >
           <div
-            className={`pointer-events-auto relative w-full max-w-2xl rounded-xl border backdrop-blur-md shadow-lg px-3 sm:px-4 py-2.5 flex flex-col gap-2 ${palette.barBg} ${palette.border} ${
-              !chromeVisible ? 'pointer-events-none' : ''
+            className={`relative w-full max-w-2xl rounded-xl border backdrop-blur-md shadow-lg px-3 sm:px-4 py-2.5 flex flex-col gap-2 ${palette.barBg} ${palette.border} ${
+              chromeVisible ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
             {/* Floating Scrub Tooltip while dragging (prevents intermediate network thrashing) */}
@@ -1655,31 +1788,18 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               </div>
             )}
 
-            {/* Scrubber Slider (commits jump on pointer/key release!) */}
+            {/* Scrubber Slider (commits jump on pointer/touch/key release!) */}
             <input
               type="range"
               min={1}
               max={numPages}
               value={activeDisplayPage}
               onChange={(e) => setScrubPage(Number(e.target.value))}
-              onPointerUp={() => {
-                if (scrubPage !== null) {
-                  goToPage(scrubPage, false);
-                  setScrubPage(null);
-                }
-              }}
-              onKeyUp={() => {
-                if (scrubPage !== null) {
-                  goToPage(scrubPage, false);
-                  setScrubPage(null);
-                }
-              }}
-              onBlur={() => {
-                if (scrubPage !== null) {
-                  goToPage(scrubPage, false);
-                  setScrubPage(null);
-                }
-              }}
+              onPointerUp={commitScrub}
+              onPointerCancel={commitScrub}
+              onTouchEnd={commitScrub}
+              onKeyUp={commitScrub}
+              onBlur={commitScrub}
               aria-label={t.reader.jumpToPage}
               className="w-full accent-[var(--brand)] h-1.5 cursor-pointer"
             />

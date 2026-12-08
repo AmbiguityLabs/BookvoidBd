@@ -126,7 +126,6 @@ export async function putCachedChunk(
   bytes: Uint8Array
 ): Promise<void> {
   if (params.ttlSec <= 0) return; // Respect DEVICE_CACHE_SEC=0 (no-store)
-  if (params.ttlSec <= 0) return; // Respect DEVICE_CACHE_SEC=0 (no-store)
   const db = await openDb();
   if (!db) return;
 

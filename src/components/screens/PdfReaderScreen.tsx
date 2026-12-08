@@ -1,18 +1,16 @@
 /**
- * e-bookBd — Strict-Range PDF Reader Screen (PDFGate v4.9.1)
+ * e-bookBd — Archival PDF Reading Room (PDFGate v4.9.1 Optimized)
  *
- * Strictly complies with PDFGate v4.9.1 backend rules:
- *  - NEVER uses <iframe>, <embed>, <object>, or direct full GET without Range.
- *  - Always authenticates & verifies quota via POST /download/ticket (scope: "read").
- *  - Uses PDF.js PDFDataRangeTransport with disableAutoFetch: true, disableStream: true,
- *    and 128 KB (131072 B) aligned byte-range requests (strictly <= max_chunk_bytes).
- *  - Caches fetched 128 KB chunks persistently in IndexedDB keyed by `book_id:sha256`
- *    with `device_cache_sec` TTL for near-instant reloads.
- *  - Lazy <canvas> rendering: keeps only `currentPage ± 2` pages rendered in memory
- *    and frees distant canvases (`canvas.width = 0; canvas.height = 0`).
- *  - Auto-refreshes signed ticket ~5 minutes before `ticket.exp` seamlessly in-place.
- *  - Inline page-by-page Ad Slots (<ReaderAdSlot />) every 3 pages.
- *  - Opens at `ticket.last_page` and debounces `POST /book/event` (`action: "read"`).
+ * Distraction-free reading interface paired with hardened strict-range streaming:
+ *  - Clean auto-hiding top bar & floating bottom scrubber dock
+ *  - Persistent 2px hairline reading progress bar
+ *  - 4 curated reading surfaces (Paper, Sepia, Slate, Night) + brightness dimmer
+ *  - Fit Width / Fit Page + smooth zoom + Vertical Scroll & Single Page modes
+ *  - Slide-over Contents (real PDF outline via pdfDoc.getOutline) & quick jump drawer
+ *  - Live Supabase bookmark toggle directly inside the reader
+ *  - Lazy <canvas> pool (currentPage ± 2 rendered; distant canvases freed immediately)
+ *  - Deferred scrubber commit (dragging across a 500 MB PDF never spams Range requests)
+ *  - Non-destructive recovery banner on offline / 401 / 403 / 429 without losing page
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -27,41 +25,56 @@ import {
   ZoomOut,
   Maximize2,
   Minimize2,
+  SlidersHorizontal,
+  List,
+  Bookmark,
+  X,
+  RefreshCw,
+  RotateCcw,
   Sun,
-  Moon,
-  BookOpen,
   ScrollText,
   FileText,
-  HardDrive,
-  RefreshCw,
+  WifiOff,
   Check,
-  RotateCcw,
   Download,
 } from 'lucide-react';
-import type { Book, PdfTicketResponse } from '../../types';
-import { requestPdfTicket, reportBookEvent, WorkerApiError } from '../../api/worker';
-import { getTurnstileToken } from '../../utils/turnstile';
+import type { Book } from '../../types';
+import {
+  ReadTicketManager,
+  CachedStrictRangeTransport,
+  syncReadingProgress,
+  readLocalPageHint,
+  writeLocalPageHint,
+  classifyReaderError,
+  type ReaderConnectionState,
+  type ReaderFatalError,
+} from '../../api/readerTransport';
+import { isBookmarked, setBookmark } from '../../api/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
 import {
   PDF_CACHE_CHUNK_SIZE,
   makePdfCacheKey,
-  getCachedChunk,
-  putCachedChunk,
   getBookCacheMeta,
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
-import { ReaderAdSlot, type ReaderTheme } from '../ui/ReaderAdSlot';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const RENDER_WINDOW = 2; // Render currentPage ± 2 pages only
-const AD_EVERY_N_PAGES = 3; // Inline ad slot after every 3rd page
-const MAX_SINGLE_HTTP_RANGE = 2097152; // 2 MB coalesced cap (always <= backend READ_CHUNK_MB / 4 MB)
+const RENDER_WINDOW = 2; // Keep currentPage ± 2 rendered; release all others
+const PROGRESS_DEBOUNCE_MS = 4000; // 3–5s debounce per PDFGate v4.9.1 Optimized
 
+type ReaderTheme = 'paper' | 'sepia' | 'slate' | 'night';
 type ViewMode = 'scroll' | 'single';
+type FitMode = 'width' | 'page';
+
+interface OutlineItem {
+  title: string;
+  pageNumber: number | null;
+  level: number;
+}
 
 interface PdfReaderScreenProps {
   book: Book;
@@ -69,285 +82,91 @@ interface PdfReaderScreenProps {
   onRequestDownload?: () => void;
 }
 
-/**
- * Custom PDF.js Range Transport that:
- * 1. Serves aligned 128 KB blocks from IndexedDB when available.
- * 2. Fetches missing blocks via strict HTTP `Range: bytes=start-end` requests.
- * 3. Transparently swaps signed ticket URLs on auto-refresh or 410 expiry.
- */
-class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
-  private readonly totalLength: number;
-  private readonly cacheKey: string;
-  private readonly bookMeta: {
-    bookId: string;
-    sha256: string;
-    title: string;
-    author: string;
-    sizeBytes: number;
-    ttlSec: number;
-  };
-  private readonly maxHttpRange: number;
-  private readonly getTicketUrl: () => string;
-  private readonly refreshTicket: () => Promise<string | null>;
-  private readonly onCacheActivity: (cachedDelta: number, fromCache: boolean) => void;
-  private readonly inFlight = new Map<number, Promise<Uint8Array>>();
-  private readonly abortControllers = new Set<AbortController>();
-  private aborted = false;
-
-  constructor(params: {
-    totalLength: number;
-    cacheKey: string;
-    bookMeta: {
-      bookId: string;
-      sha256: string;
-      title: string;
-      author: string;
-      sizeBytes: number;
-      ttlSec: number;
-    };
-    maxChunkBytes: number;
-    getTicketUrl: () => string;
-    refreshTicket: () => Promise<string | null>;
-    onCacheActivity: (cachedDelta: number, fromCache: boolean) => void;
-  }) {
-    super(params.totalLength, null as unknown as Uint8Array, true);
-    this.totalLength = params.totalLength;
-    this.cacheKey = params.cacheKey;
-    this.bookMeta = params.bookMeta;
-    this.maxHttpRange = Math.max(
-      PDF_CACHE_CHUNK_SIZE,
-      Math.min(params.maxChunkBytes || 4194304, MAX_SINGLE_HTTP_RANGE)
-    );
-    this.getTicketUrl = params.getTicketUrl;
-    this.refreshTicket = params.refreshTicket;
-    this.onCacheActivity = params.onCacheActivity;
+const THEME_STYLES: Record<
+  ReaderTheme,
+  {
+    canvasBg: string;
+    barBg: string;
+    panelBg: string;
+    hoverBg: string;
+    border: string;
+    muted: string;
+    pageBg: string;
+    swatch: string;
+    swatchRing: string;
+    labelBn: string;
+    labelEn: string;
+    isDark: boolean;
   }
+> = {
+  paper: {
+    canvasBg: 'bg-[#ECEAE3] text-[#18181B]',
+    barBg: 'bg-[#FAF9F5]/92 text-[#18181B]',
+    panelBg: 'bg-[#FFFFFF] text-[#18181B]',
+    hoverBg: 'hover:bg-[#18181B]/6',
+    border: 'border-[#DFDCD2]',
+    muted: 'text-[#62646A]',
+    pageBg: 'bg-white border-[#DEDBD1]',
+    swatch: 'bg-[#F8F7F2]',
+    swatchRing: 'border-[#C9C5B8]',
+    labelBn: 'কাগজ',
+    labelEn: 'Paper',
+    isDark: false,
+  },
+  sepia: {
+    canvasBg: 'bg-[#E5D9BF] text-[#2C2214]',
+    barBg: 'bg-[#F3E9D2]/94 text-[#2C2214]',
+    panelBg: 'bg-[#F7EFE0] text-[#2C2214]',
+    hoverBg: 'hover:bg-[#2C2214]/7',
+    border: 'border-[#D3C19B]',
+    muted: 'text-[#6A573B]',
+    pageBg: 'bg-[#F6EEDB] border-[#D5C39E]',
+    swatch: 'bg-[#EFE2C6]',
+    swatchRing: 'border-[#C4AF84]',
+    labelBn: 'সেপিয়া',
+    labelEn: 'Sepia',
+    isDark: false,
+  },
+  slate: {
+    canvasBg: 'bg-[#1A1D22] text-[#E3E6EC]',
+    barBg: 'bg-[#21252C]/94 text-[#E3E6EC]',
+    panelBg: 'bg-[#252A32] text-[#E3E6EC]',
+    hoverBg: 'hover:bg-white/8',
+    border: 'border-[#313742]',
+    muted: 'text-[#9BA2AE]',
+    pageBg: 'bg-[#232730] border-[#313742]',
+    swatch: 'bg-[#2A2F38]',
+    swatchRing: 'border-[#454D5B]',
+    labelBn: 'সন্ধ্যে',
+    labelEn: 'Slate',
+    isDark: true,
+  },
+  night: {
+    canvasBg: 'bg-[#090B0E] text-[#E6E8EC]',
+    barBg: 'bg-[#111419]/94 text-[#E6E8EC]',
+    panelBg: 'bg-[#151920] text-[#E6E8EC]',
+    hoverBg: 'hover:bg-white/8',
+    border: 'border-[#232832]',
+    muted: 'text-[#8F96A3]',
+    pageBg: 'bg-[#12151B] border-[#212630]',
+    swatch: 'bg-[#0C0E12]',
+    swatchRing: 'border-[#2F3643]',
+    labelBn: 'রাত',
+    labelEn: 'Night',
+    isDark: true,
+  },
+};
 
-  private async fetchRangeBytes(
-    start: number,
-    endInclusive: number,
-    allowRefresh = true
-  ): Promise<Uint8Array> {
-    if (this.aborted) {
-      throw new Error('Reader closed');
-    }
-
-    const controller = new AbortController();
-    this.abortControllers.add(controller);
-
-    try {
-      const url = this.getTicketUrl();
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Range: `bytes=${start}-${endInclusive}`,
-        },
-        signal: controller.signal,
-      });
-
-      // Refresh ticket automatically on expiry (410/401) OR IP/ASN network change (403)
-      if ((res.status === 410 || res.status === 401 || res.status === 403) && allowRefresh) {
-        const refreshed = await this.refreshTicket();
-        if (refreshed) {
-          return this.fetchRangeBytes(start, endInclusive, false);
-        }
-      }
-
-      if (res.status !== 206 && res.status !== 200) {
-        throw new Error(`HTTP Range error (${res.status})`);
-      }
-
-      const buf = await res.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      const expected = endInclusive - start + 1;
-      // Guard against servers returning full 200 on tiny files
-      if (res.status === 200 && bytes.byteLength > expected) {
-        return bytes.subarray(start, endInclusive + 1);
-      }
-      return bytes;
-    } finally {
-      this.abortControllers.delete(controller);
-    }
-  }
-
-  private async loadAlignedChunk(chunkIndex: number): Promise<Uint8Array> {
-    const existing = this.inFlight.get(chunkIndex);
-    if (existing) return existing;
-
-    const promise = (async () => {
-      const cached = await getCachedChunk(this.cacheKey, chunkIndex);
-      if (cached) {
-        this.onCacheActivity(0, true);
-        return cached;
-      }
-
-      const start = chunkIndex * PDF_CACHE_CHUNK_SIZE;
-      const endInclusive = Math.min(this.totalLength - 1, start + PDF_CACHE_CHUNK_SIZE - 1);
-      const bytes = await this.fetchRangeBytes(start, endInclusive);
-
-      // Persist asynchronously to IndexedDB
-      putCachedChunk(
-        {
-          cacheKey: this.cacheKey,
-          ...this.bookMeta,
-        },
-        chunkIndex,
-        bytes
-      ).catch(() => {});
-
-      this.onCacheActivity(bytes.byteLength, false);
-      return bytes;
-    })();
-
-    this.inFlight.set(chunkIndex, promise);
-    try {
-      return await promise;
-    } finally {
-      this.inFlight.delete(chunkIndex);
-    }
-  }
-
-  private async fetchMissingContiguousChunks(indices: number[]): Promise<Map<number, Uint8Array>> {
-    const result = new Map<number, Uint8Array>();
-    if (indices.length === 0) return result;
-
-    const maxBlocksPerReq = Math.max(1, Math.floor(this.maxHttpRange / PDF_CACHE_CHUNK_SIZE));
-    let cursor = 0;
-
-    while (cursor < indices.length) {
-      const startIdx = indices[cursor];
-      let endIdx = startIdx;
-      while (
-        cursor + 1 < indices.length &&
-        indices[cursor + 1] === endIdx + 1 &&
-        endIdx - startIdx + 1 < maxBlocksPerReq
-      ) {
-        cursor++;
-        endIdx = indices[cursor];
-      }
-      cursor++;
-
-      if (startIdx === endIdx) {
-        const bytes = await this.loadAlignedChunk(startIdx);
-        result.set(startIdx, bytes);
-      } else {
-        const byteStart = startIdx * PDF_CACHE_CHUNK_SIZE;
-        const byteEndInclusive = Math.min(
-          this.totalLength - 1,
-          (endIdx + 1) * PDF_CACHE_CHUNK_SIZE - 1
-        );
-        const combined = await this.fetchRangeBytes(byteStart, byteEndInclusive);
-
-        for (let idx = startIdx; idx <= endIdx; idx++) {
-          const relStart = (idx - startIdx) * PDF_CACHE_CHUNK_SIZE;
-          const expectedBlockLen = Math.min(
-            PDF_CACHE_CHUNK_SIZE,
-            this.totalLength - idx * PDF_CACHE_CHUNK_SIZE
-          );
-          if (relStart >= combined.byteLength) {
-            // Backend clamped this 206 response (READ_CHUNK_MB); fetch remaining chunk individually
-            const remainder = await this.loadAlignedChunk(idx);
-            result.set(idx, remainder);
-            continue;
-          }
-          const relEnd = Math.min(combined.byteLength, relStart + expectedBlockLen);
-          const block = combined.slice(relStart, relEnd);
-          if (block.byteLength < expectedBlockLen) {
-            const remainder = await this.loadAlignedChunk(idx);
-            result.set(idx, remainder);
-            continue;
-          }
-          result.set(idx, block);
-
-          if (this.bookMeta.ttlSec > 0) {
-            putCachedChunk(
-              {
-                cacheKey: this.cacheKey,
-                ...this.bookMeta,
-              },
-              idx,
-              block
-            ).catch(() => {});
-          }
-          this.onCacheActivity(this.bookMeta.ttlSec > 0 ? block.byteLength : 0, false);
-        }
-      }
-    }
-
-    return result;
-  }
-
-  requestDataRange(begin: number, end: number): void {
-    if (this.aborted) return;
-
-    const safeBegin = Math.max(0, begin);
-    const safeEnd = Math.min(this.totalLength, end);
-    if (safeEnd <= safeBegin) {
-      this.onDataRange(safeBegin, new Uint8Array(0));
-      return;
-    }
-
-    const firstChunk = Math.floor(safeBegin / PDF_CACHE_CHUNK_SIZE);
-    const lastChunk = Math.floor((safeEnd - 1) / PDF_CACHE_CHUNK_SIZE);
-
-    (async () => {
-      try {
-        const chunkMap = new Map<number, Uint8Array>();
-        const missing: number[] = [];
-
-        // Check IndexedDB first in parallel
-        await Promise.all(
-          Array.from({ length: lastChunk - firstChunk + 1 }, async (_, offset) => {
-            const idx = firstChunk + offset;
-            const cached = await getCachedChunk(this.cacheKey, idx);
-            if (cached) {
-              chunkMap.set(idx, cached);
-              this.onCacheActivity(0, true);
-            } else {
-              missing.push(idx);
-            }
-          })
-        );
-
-        if (this.aborted) return;
-
-        if (missing.length > 0) {
-          missing.sort((a, b) => a - b);
-          const fetched = await this.fetchMissingContiguousChunks(missing);
-          fetched.forEach((bytes, idx) => chunkMap.set(idx, bytes));
-        }
-
-        if (this.aborted) return;
-
-        const out = new Uint8Array(safeEnd - safeBegin);
-        let writeOffset = 0;
-        for (let idx = firstChunk; idx <= lastChunk; idx++) {
-          const block = chunkMap.get(idx);
-          if (!block) continue;
-          const blockStart = idx * PDF_CACHE_CHUNK_SIZE;
-          const sliceStart = Math.max(0, safeBegin - blockStart);
-          const sliceEnd = Math.min(block.byteLength, safeEnd - blockStart);
-          if (sliceEnd > sliceStart) {
-            out.set(block.subarray(sliceStart, sliceEnd), writeOffset);
-            writeOffset += sliceEnd - sliceStart;
-          }
-        }
-
-        this.onDataRange(safeBegin, out);
-      } catch (err) {
-        if (!this.aborted) {
-          console.warn(`[PdfReader] Range ${safeBegin}-${safeEnd} failed:`, err);
-        }
-      }
-    })();
-  }
-
-  abort(): void {
-    this.aborted = true;
-    this.abortControllers.forEach((c) => c.abort());
-    this.abortControllers.clear();
-    this.inFlight.clear();
-  }
+function readSavedTheme(): ReaderTheme {
+  try {
+    const raw = localStorage.getItem('ebookbd_reader_theme');
+    if (raw === 'paper' || raw === 'sepia' || raw === 'slate' || raw === 'night') return raw;
+    if (raw === 'light') return 'paper';
+    if (raw === 'dark') return 'night';
+  } catch {}
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+    ? 'night'
+    : 'paper';
 }
 
 interface LazyPdfPageProps {
@@ -358,8 +177,9 @@ interface LazyPdfPageProps {
   defaultAspectRatio: number;
   theme: ReaderTheme;
   invertInDark: boolean;
+  brightness: number;
+  lang: 'bn' | 'en';
   onRegisterRef: (pageNum: number, el: HTMLDivElement | null) => void;
-  onRetryTrigger?: number;
 }
 
 const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
@@ -371,6 +191,8 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
     defaultAspectRatio,
     theme,
     invertInDark,
+    brightness,
+    lang,
     onRegisterRef,
   }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -380,6 +202,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
     const [retryCount, setRetryCount] = useState(0);
 
     const estHeight = Math.max(200, Math.round(displayWidth * aspectRatio));
+    const palette = THEME_STYLES[theme];
 
     useEffect(() => {
       const canvas = canvasRef.current;
@@ -410,10 +233,11 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           if (cancelled) return;
 
           const baseViewport = page.getViewport({ scale: 1 });
-          if (baseViewport.width > 0 && baseViewport.height > 0) {
-            const ratio = baseViewport.height / baseViewport.width;
-            setAspectRatio(ratio);
-          }
+          const ratio =
+            baseViewport.width > 0 && baseViewport.height > 0
+              ? baseViewport.height / baseViewport.width
+              : defaultAspectRatio;
+          setAspectRatio(ratio);
 
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
           const cssScale = displayWidth / baseViewport.width;
@@ -431,7 +255,7 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           canvas.width = Math.floor(scaledViewport.width);
           canvas.height = Math.floor(scaledViewport.height);
           canvas.style.width = `${Math.floor(displayWidth)}px`;
-          canvas.style.height = `${Math.floor(displayWidth * (baseViewport.height / baseViewport.width))}px`;
+          canvas.style.height = `${Math.floor(displayWidth * ratio)}px`;
 
           const task = page.render({
             canvasContext: ctx,
@@ -446,7 +270,6 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           }
         } catch (err: any) {
           if (cancelled || err?.name === 'RenderingCancelledException') return;
-          console.warn(`[PdfReader] Error rendering page ${pageNum}:`, err);
           setStatus('error');
         }
       })();
@@ -460,27 +283,31 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
           renderTaskRef.current = null;
         }
       };
-    }, [pdfDoc, pageNum, shouldRender, displayWidth, retryCount]);
+    }, [pdfDoc, pageNum, shouldRender, displayWidth, defaultAspectRatio, retryCount]);
 
-    const filterClass =
-      theme === 'dark' && invertInDark
-        ? 'invert-[0.88] hue-rotate-180 contrast-[0.95]'
-        : theme === 'sepia'
-        ? 'sepia-[0.22] contrast-[0.98]'
-        : '';
-
-    const placeholderBg =
-      theme === 'dark'
-        ? 'bg-[#171A21] border-[#252A33]'
-        : theme === 'sepia'
-        ? 'bg-[#F5ECD7] border-[#DCCBA6]'
-        : 'bg-white border-[#E4E1D9]';
+    const filterParts: string[] = [];
+    if (palette.isDark && invertInDark) {
+      filterParts.push(
+        theme === 'night'
+          ? 'invert(0.9) hue-rotate(180deg) contrast(0.94)'
+          : 'invert(0.84) hue-rotate(180deg) contrast(0.92)'
+      );
+    } else if (theme === 'sepia') {
+      filterParts.push('sepia(0.22) contrast(0.97)');
+    }
+    if (brightness < 1) {
+      filterParts.push(`brightness(${brightness.toFixed(2)})`);
+    }
 
     return (
       <div
         ref={(el) => onRegisterRef(pageNum, el)}
         data-page-number={pageNum}
-        className={`relative mx-auto overflow-hidden rounded-sm border shadow-md transition-shadow ${placeholderBg}`}
+        className={`relative mx-auto overflow-hidden rounded-[3px] border transition-shadow ${palette.pageBg} ${
+          palette.isDark
+            ? 'shadow-[0_10px_30px_-10px_rgba(0,0,0,0.75)]'
+            : 'shadow-[0_6px_22px_-8px_rgba(24,24,27,0.18),0_1px_3px_rgba(24,24,27,0.06)]'
+        }`}
         style={{
           width: `${Math.floor(displayWidth)}px`,
           minHeight: `${estHeight}px`,
@@ -489,13 +316,14 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
       >
         <canvas
           ref={canvasRef}
-          className={`block mx-auto select-none transition-opacity duration-150 ${filterClass} ${
+          className={`block mx-auto select-none transition-opacity duration-200 ${
             status === 'done' ? 'opacity-100' : 'opacity-0'
           }`}
+          style={filterParts.length > 0 ? { filter: filterParts.join(' ') } : undefined}
         />
 
         {status !== 'done' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs opacity-60">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-xs">
             {status === 'error' ? (
               <button
                 type="button"
@@ -503,18 +331,24 @@ const LazyPdfPage: React.FC<LazyPdfPageProps> = React.memo(
                   e.stopPropagation();
                   setRetryCount((c) => c + 1);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer shadow-xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>পৃষ্ঠা {pageNum} আবার চেষ্টা</span>
+                <span>
+                  {lang === 'bn' ? `পৃষ্ঠা ${pageNum} আবার চেষ্টা` : `Retry page ${pageNum}`}
+                </span>
               </button>
             ) : shouldRender ? (
-              <>
-                <div className="w-6 h-6 rounded-full border-2 border-[var(--brand)] border-t-transparent animate-spin" />
-                <span className="tabular-nums text-[11px]">{pageNum}</span>
-              </>
+              <div className="flex flex-col items-center gap-2 opacity-65">
+                <div className="w-5 h-5 rounded-full border-2 border-[var(--brand)] border-t-transparent animate-spin" />
+                <span className={`tabular-nums text-[11px] font-mono ${palette.muted}`}>
+                  {pageNum}
+                </span>
+              </div>
             ) : (
-              <span className="tabular-nums text-xs opacity-45">{pageNum}</span>
+              <span className={`tabular-nums text-xs font-mono opacity-40 ${palette.muted}`}>
+                {pageNum}
+              </span>
             )}
           </div>
         )}
@@ -534,49 +368,77 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const { t, lang, formatNumber, formatFileSize } = useI18n();
   const { config } = useAppConfig();
 
-  const [loadingStage, setLoadingStage] = useState<'auth' | 'ticket' | 'document' | 'ready' | 'error'>('ticket');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadingStage, setLoadingStage] = useState<
+    'auth' | 'ticket' | 'document' | 'ready' | 'error'
+  >('ticket');
+  const [fatalError, setFatalError] = useState<ReaderFatalError | null>(null);
+  const [inlineBanner, setInlineBanner] = useState<ReaderFatalError | null>(null);
+  const [connectionState, setConnectionState] = useState<ReaderConnectionState>('idle');
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(book.pages || 0);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [scrubPage, setScrubPage] = useState<number | null>(null);
   const [pageInput, setPageInput] = useState<string>('1');
-  const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1.414); // A4 default
+  const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1.414);
 
-  // Reader UI Preferences
-  const [readerTheme, setReaderTheme] = useState<ReaderTheme>(() => {
+  // Embedded PDF Outline (Table of Contents)
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [isTocOpen, setIsTocOpen] = useState<boolean>(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // Real Supabase Bookmark state
+  const [bookmarked, setBookmarked] = useState<boolean>(false);
+
+  // Reading preferences
+  const [readerTheme, setReaderTheme] = useState<ReaderTheme>(readSavedTheme);
+  const [invertInDark, setInvertInDark] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('ebookbd_reader_theme') as ReaderTheme | null;
-      if (saved === 'light' || saved === 'sepia' || saved === 'dark') return saved;
-    } catch {}
-    return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+      return localStorage.getItem('ebookbd_reader_invert') !== '0';
+    } catch {
+      return true;
+    }
   });
-  const [invertInDark, setInvertInDark] = useState<boolean>(true);
-  const [viewMode, setViewMode] = useState<ViewMode>('scroll');
+  const [brightness, setBrightness] = useState<number>(() => {
+    try {
+      const saved = parseFloat(localStorage.getItem('ebookbd_reader_brightness') || '1');
+      return Number.isFinite(saved) && saved >= 0.55 && saved <= 1 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('ebookbd_reader_view');
+      return saved === 'single' ? 'single' : 'scroll';
+    } catch {
+      return 'scroll';
+    }
+  });
+  const [fitMode, setFitMode] = useState<FitMode>('width');
   const [zoom, setZoom] = useState<number>(1);
   const [chromeVisible, setChromeVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Device cache & sync indicators
+  // Quiet device cache & progress sync state
   const [cachedBytes, setCachedBytes] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(book.size_bytes || 0);
   const [usedDeviceCache, setUsedDeviceCache] = useState<boolean>(false);
   const [progressSaved, setProgressSaved] = useState<boolean>(false);
-  const [singlePageTurns, setSinglePageTurns] = useState<number>(0);
 
-  // Responsive container width
+  // Viewport sizing
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [viewportWidth, setViewportWidth] = useState<number>(
-    typeof window !== 'undefined' ? window.innerWidth : 900
-  );
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
+    w: typeof window !== 'undefined' ? window.innerWidth : 900,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  });
 
-  // Refs for lifecycle & auto-refresh
-  const ticketRef = useRef<PdfTicketResponse | null>(null);
-  const ticketUrlRef = useRef<string>('');
-  const refreshTimerRef = useRef<number | null>(null);
-  const refreshingPromiseRef = useRef<Promise<string | null> | null>(null);
+  // Refs for lifecycle & avoiding stale closures
+  const tokenRef = useRef<string | null>(token || null);
+  tokenRef.current = token || null;
+  const ticketManagerRef = useRef<ReadTicketManager | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const currentPageRef = useRef<number>(1);
   const lastReportedPageRef = useRef<number>(0);
@@ -584,90 +446,77 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   currentPageRef.current = currentPage;
+  const palette = THEME_STYLES[readerTheme];
 
-  // Save theme preference
+  // Persist lightweight reader preferences
   useEffect(() => {
     try {
       localStorage.setItem('ebookbd_reader_theme', readerTheme);
+      localStorage.setItem('ebookbd_reader_invert', invertInDark ? '1' : '0');
+      localStorage.setItem('ebookbd_reader_brightness', String(brightness));
+      localStorage.setItem('ebookbd_reader_view', viewMode);
     } catch {}
-  }, [readerTheme]);
+  }, [readerTheme, invertInDark, brightness, viewMode]);
 
-  // Track viewport width for crisp responsive page sizing
+  // Load current bookmark status
   useEffect(() => {
-    const updateWidth = () => {
-      const containerW = scrollContainerRef.current?.clientWidth || window.innerWidth;
-      setViewportWidth(containerW);
+    if (!user?.id) return;
+    let active = true;
+    isBookmarked(user.id, book.id)
+      .then((val) => active && setBookmarked(val))
+      .catch(() => {});
+    return () => {
+      active = false;
     };
-    updateWidth();
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
+  }, [user?.id, book.id]);
+
+  // Responsive container dimensions
+  useEffect(() => {
+    const update = () => {
+      const el = scrollContainerRef.current;
+      setViewportSize({
+        w: el?.clientWidth || window.innerWidth,
+        h: el?.clientHeight || window.innerHeight,
+      });
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, []);
 
   // Fullscreen listener
   useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // Issue or refresh a read ticket (shared by initial boot, auto-refresh timer, and 410 retry)
-  const acquireReadTicket = useCallback(async (): Promise<PdfTicketResponse> => {
-    if (!token) {
-      throw new WorkerApiError(401, 'বই পড়ার জন্য প্রথমে লগইন করুন।');
-    }
-    let turnstileToken = '';
-    if (config.turnstile_download) {
-      turnstileToken = await getTurnstileToken('read', config.turnstile_sitekey);
-    }
-    const ticket = await requestPdfTicket(book.id, 'read', token, turnstileToken);
-    ticketRef.current = ticket;
-    ticketUrlRef.current = ticket.url;
-    return ticket;
-  }, [book.id, token, config.turnstile_download, config.turnstile_sitekey]);
-
-  const scheduleTicketAutoRefresh = useCallback(
-    (expSec?: number) => {
-      if (refreshTimerRef.current) {
-        window.clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = null;
+  // Network & wake-from-sleep ticket renewal
+  useEffect(() => {
+    const onOnline = () => {
+      setConnectionState('idle');
+      setInlineBanner((prev) => (prev?.status === 0 ? null : prev));
+      ticketManagerRef.current?.refreshIfNeeded();
+    };
+    const onOffline = () => {
+      setConnectionState('offline');
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        ticketManagerRef.current?.refreshIfNeeded();
       }
-      if (!expSec) return;
-      const nowMs = Date.now();
-      // Refresh ~5 minutes before ticket expires (min 60s)
-      const refreshAtMs = expSec * 1000 - 5 * 60 * 1000;
-      const delayMs = Math.max(60_000, refreshAtMs - nowMs);
-      refreshTimerRef.current = window.setTimeout(async () => {
-        try {
-          const next = await acquireReadTicket();
-          scheduleTicketAutoRefresh(next.exp);
-        } catch (err) {
-          console.warn('[PdfReader] Background ticket auto-refresh failed:', err);
-        }
-      }, delayMs);
-    },
-    [acquireReadTicket]
-  );
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
-  const refreshTicketInFlight = useCallback(async (): Promise<string | null> => {
-    if (refreshingPromiseRef.current) return refreshingPromiseRef.current;
-    refreshingPromiseRef.current = (async () => {
-      try {
-        const next = await acquireReadTicket();
-        scheduleTicketAutoRefresh(next.exp);
-        return next.url;
-      } catch (err) {
-        console.warn('[PdfReader] Ticket refresh error:', err);
-        return null;
-      } finally {
-        refreshingPromiseRef.current = null;
-      }
-    })();
-    return refreshingPromiseRef.current;
-  }, [acquireReadTicket, scheduleTicketAutoRefresh]);
-
-  // Main boot effect: verify auth -> POST /download/ticket -> PDF.js strict-range + IndexedDB
+  // Main boot pipeline: ReadTicketManager -> CachedStrictRangeTransport -> PDF.js
   useEffect(() => {
     if (!user || !token) {
       setLoadingStage('auth');
@@ -679,32 +528,45 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     let activeTransport: CachedStrictRangeTransport | null = null;
     let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
 
+    const ticketManager = new ReadTicketManager({
+      bookId: book.id,
+      requireTurnstile: Boolean(config.turnstile_download),
+      turnstileSitekey: config.turnstile_sitekey || '',
+      getFallbackToken: () => tokenRef.current,
+      onRefreshStateChange: (refreshing) => {
+        if (!cancelled) {
+          setConnectionState(refreshing ? 'refreshing' : 'idle');
+        }
+      },
+    });
+    ticketManagerRef.current = ticketManager;
+
     (async () => {
       try {
         setLoadingStage('ticket');
-        setErrorMsg(null);
+        setFatalError(null);
+        setInlineBanner(null);
         setPdfDoc(null);
+        setOutline([]);
 
-        const ticket = await acquireReadTicket();
+        const ticket = await ticketManager.acquire(false);
         if (cancelled) return;
-
-        scheduleTicketAutoRefresh(ticket.exp);
 
         const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
         const resolvedSha = ticket.sha256 || book.sha256 || 'default';
-        const resolvedTtl =
-          ticket.device_cache_sec ?? config.device_cache_sec ?? 604800;
+        const resolvedTtl = ticket.device_cache_sec ?? config.device_cache_sec ?? 604800;
         const maxChunkBytes =
           ticket.max_chunk_bytes || (config.read.max_chunk_mb || 4) * 1024 * 1024;
         const cacheKey = makePdfCacheKey(book.id, resolvedSha);
 
         setTotalBytes(resolvedSize);
 
-        // Preload existing device cache stats for this book (only when device cache is enabled)
         if (resolvedTtl > 0) {
           const existingMeta = await getBookCacheMeta(cacheKey);
           if (!cancelled && existingMeta) {
-            setCachedBytes(Math.min(resolvedSize || existingMeta.sizeBytes, existingMeta.cachedBytes));
+            setCachedBytes(
+              Math.min(resolvedSize || existingMeta.sizeBytes, existingMeta.cachedBytes)
+            );
             if (existingMeta.cachedBytes > 0) setUsedDeviceCache(true);
           }
         }
@@ -724,13 +586,20 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               ttlSec: resolvedTtl,
             },
             maxChunkBytes,
-            getTicketUrl: () => ticketUrlRef.current,
-            refreshTicket: refreshTicketInFlight,
+            ticketManager,
             onCacheActivity: (delta, fromCache) => {
               if (cancelled) return;
               if (fromCache) setUsedDeviceCache(true);
               if (delta > 0) {
                 setCachedBytes((prev) => Math.min(resolvedSize, prev + delta));
+              }
+            },
+            onConnectionState: (state) => {
+              if (!cancelled) setConnectionState(state);
+            },
+            onFatalError: (err) => {
+              if (!cancelled) {
+                setInlineBanner(classifyReaderError(err, lang));
               }
             },
           });
@@ -760,7 +629,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         setPdfDoc(doc);
         setNumPages(doc.numPages);
 
-        // Determine page 1 aspect ratio for accurate lazy-scroll placeholders
+        // Determine page 1 aspect ratio for crisp placeholder layout
         try {
           const firstPage = await doc.getPage(1);
           const vp = firstPage.getViewport({ scale: 1 });
@@ -769,13 +638,18 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           }
         } catch {}
 
-        const startPage = Math.max(1, Math.min(doc.numPages, ticket.last_page || 1));
+        // Resume at local session hint (if recovering from reload) or server ticket.last_page
+        const localHint = readLocalPageHint(book.id);
+        const preferredPage =
+          reloadNonce > 0 && localHint ? localHint : ticket.last_page || localHint || 1;
+        const startPage = Math.max(1, Math.min(doc.numPages, preferredPage));
+
         setCurrentPage(startPage);
         setPageInput(String(startPage));
-        lastReportedPageRef.current = startPage;
+        lastReportedPageRef.current = ticket.last_page || startPage;
         setLoadingStage('ready');
 
-        // Scroll to saved `last_page` once slots mount
+        // Scroll straight to resumed page once DOM slots mount
         if (startPage > 1) {
           window.setTimeout(() => {
             const el = pageElsRef.current.get(startPage);
@@ -788,28 +662,55 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             }
           }, 120);
         }
-      } catch (err: any) {
+
+        // Load embedded PDF Table of Contents (non-blocking)
+        doc
+          .getOutline()
+          .then(async (rawOutline) => {
+            if (cancelled || !rawOutline || rawOutline.length === 0) return;
+            const flat: OutlineItem[] = [];
+            const walk = async (items: any[], level: number) => {
+              for (const item of items) {
+                if (flat.length >= 160 || cancelled) return;
+                let pageNumber: number | null = null;
+                try {
+                  let dest = item.dest;
+                  if (typeof dest === 'string') {
+                    dest = await doc.getDestination(dest);
+                  }
+                  if (Array.isArray(dest) && dest[0]) {
+                    const idx = await doc.getPageIndex(dest[0]);
+                    pageNumber = idx + 1;
+                  }
+                } catch {}
+                flat.push({
+                  title: String(item.title || '').trim() || '—',
+                  pageNumber,
+                  level,
+                });
+                if (Array.isArray(item.items) && item.items.length > 0 && level < 2) {
+                  await walk(item.items, level + 1);
+                }
+              }
+            };
+            await walk(rawOutline, 0);
+            if (!cancelled && flat.length > 0) {
+              setOutline(flat);
+            }
+          })
+          .catch(() => {});
+      } catch (err) {
         if (cancelled) return;
-        console.error('[PdfReader] Boot error:', err);
-        let msg =
-          lang === 'bn'
-            ? 'পিডিএফ লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
-            : 'Could not open PDF. Please try again.';
-        if (err instanceof WorkerApiError && err.detail) {
-          msg = err.detail;
-        } else if (err?.message && !/worker|cors|fetch/i.test(err.message)) {
-          msg = err.message;
-        }
-        setErrorMsg(msg);
+        setFatalError(classifyReaderError(err, lang));
         setLoadingStage('error');
       }
     })();
 
     return () => {
       cancelled = true;
-      if (refreshTimerRef.current) {
-        window.clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = null;
+      ticketManager.dispose();
+      if (ticketManagerRef.current === ticketManager) {
+        ticketManagerRef.current = null;
       }
       if (activeTransport) activeTransport.abort();
       if (activeDoc) activeDoc.cleanup().catch(() => {});
@@ -822,63 +723,69 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     book.title,
     book.author,
     user?.id,
-    token,
+    // Intentionally NOT depending on `token` string directly so a routine 1h Supabase JWT refresh
+    // does NOT tear down and reload the open PDF! ReadTicketManager always pulls fresh JWTs.
+    Boolean(token),
     reloadNonce,
-    acquireReadTicket,
-    scheduleTicketAutoRefresh,
-    refreshTicketInFlight,
+    config.turnstile_download,
+    config.turnstile_sitekey,
     config.device_cache_sec,
     config.read.max_chunk_mb,
     lang,
   ]);
 
-  // Debounced POST /book/event (4s after page change per PDFGate v4.9.1 Optimized)
+  // Debounced reading progress sync (4s after page settles)
   useEffect(() => {
-    if (loadingStage !== 'ready' || !token || currentPage < 1) return;
+    if (loadingStage !== 'ready' || currentPage < 1) return;
+    writeLocalPageHint(book.id, currentPage);
     if (currentPage === lastReportedPageRef.current) return;
 
-    const timer = window.setTimeout(() => {
-      const targetPage = currentPage;
-      reportBookEvent({ book_id: book.id, action: 'read', last_page: targetPage }, token).then(
-        () => {
-          lastReportedPageRef.current = targetPage;
-          setProgressSaved(true);
-          window.setTimeout(() => setProgressSaved(false), 1800);
-        }
-      );
-    }, 4000);
+    const timer = window.setTimeout(async () => {
+      const target = currentPage;
+      const ok = await syncReadingProgress(book.id, target, tokenRef.current);
+      if (ok) {
+        lastReportedPageRef.current = target;
+        setProgressSaved(true);
+        window.setTimeout(() => setProgressSaved(false), 1800);
+      }
+    }, PROGRESS_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [currentPage, loadingStage, book.id, token]);
+  }, [currentPage, loadingStage, book.id]);
 
-  // Flush unsaved last_page on unmount / visibility hidden
+  // Flush unsaved last_page on background / pagehide / unmount
   useEffect(() => {
-    const flushProgress = () => {
-      if (token && currentPageRef.current > 0 && currentPageRef.current !== lastReportedPageRef.current) {
+    const flush = () => {
+      if (
+        tokenRef.current &&
+        currentPageRef.current > 0 &&
+        currentPageRef.current !== lastReportedPageRef.current
+      ) {
         lastReportedPageRef.current = currentPageRef.current;
-        reportBookEvent(
-          { book_id: book.id, action: 'read', last_page: currentPageRef.current },
-          token,
-          { keepalive: true }
-        );
+        syncReadingProgress(book.id, currentPageRef.current, tokenRef.current, {
+          keepalive: true,
+        });
       }
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flushProgress();
+      if (document.visibilityState === 'hidden') flush();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      flushProgress();
+      window.removeEventListener('pagehide', flush);
+      flush();
     };
-  }, [book.id, token]);
+  }, [book.id]);
 
-  // Keep page input synced
   useEffect(() => {
-    setPageInput(String(currentPage));
-  }, [currentPage]);
+    if (scrubPage === null) {
+      setPageInput(String(currentPage));
+    }
+  }, [currentPage, scrubPage]);
 
-  // Track visible page in scroll mode via IntersectionObserver
+  // IntersectionObserver for accurate visible page tracking in scroll mode
   useEffect(() => {
     if (loadingStage !== 'ready' || viewMode !== 'scroll' || numPages <= 0) return;
     const rootEl = scrollContainerRef.current;
@@ -891,11 +798,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         for (const entry of entries) {
           const num = Number((entry.target as HTMLElement).dataset.pageNumber);
           if (!num) continue;
-          if (entry.isIntersecting) {
-            ratios.set(num, entry.intersectionRatio);
-          } else {
-            ratios.delete(num);
-          }
+          if (entry.isIntersecting) ratios.set(num, entry.intersectionRatio);
+          else ratios.delete(num);
         }
         let bestPage = currentPageRef.current;
         let bestRatio = -1;
@@ -909,10 +813,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           setCurrentPage(bestPage);
         }
       },
-      {
-        root: rootEl,
-        threshold: [0.1, 0.25, 0.5, 0.75],
-      }
+      { root: rootEl, threshold: [0.1, 0.25, 0.5, 0.75] }
     );
 
     pageElsRef.current.forEach((el) => observer.observe(el));
@@ -929,8 +830,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       if (numPages <= 0) return;
       const clamped = Math.max(1, Math.min(numPages, Math.floor(target)));
       setCurrentPage(clamped);
+      writeLocalPageHint(book.id, clamped);
+
       if (viewMode === 'single') {
-        setSinglePageTurns((n) => n + 1);
         scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       } else {
         const el = pageElsRef.current.get(clamped);
@@ -943,19 +845,18 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         }
       }
     },
-    [numPages, viewMode]
+    [numPages, viewMode, book.id]
   );
 
-  // Keyboard navigation
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        } else {
-          onClose();
-        }
+        if (isSettingsOpen) setIsSettingsOpen(false);
+        else if (isTocOpen) setIsTocOpen(false);
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else onClose();
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
         goToPage(currentPageRef.current + 1);
@@ -963,263 +864,619 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         e.preventDefault();
         goToPage(currentPageRef.current - 1);
       } else if (e.key === '+' || e.key === '=') {
-        setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))));
+        setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))));
       } else if (e.key === '-') {
         setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))));
+      } else if (e.key === '0') {
+        setZoom(1);
+      } else if (e.key.toLowerCase() === 't' && loadingStage === 'ready') {
+        setIsTocOpen((v) => !v);
+        setIsSettingsOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goToPage, onClose]);
+  }, [goToPage, onClose, isSettingsOpen, isTocOpen, loadingStage]);
 
   const toggleFullscreen = () => {
     if (!rootRef.current) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else {
-      rootRef.current.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else rootRef.current.requestFullscreen?.().catch(() => {});
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!user?.id) return;
+    const next = !bookmarked;
+    setBookmarked(next);
+    try {
+      await setBookmark(user.id, book.id, next);
+    } catch {
+      setBookmarked(!next);
     }
   };
 
   const handleJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = parseInt(pageInput, 10);
-    if (!isNaN(parsed)) {
-      goToPage(parsed);
-    } else {
-      setPageInput(String(currentPage));
+    if (!isNaN(parsed)) goToPage(parsed);
+    else setPageInput(String(currentPage));
+  };
+
+  const handleManualRenew = async () => {
+    setInlineBanner(null);
+    const mgr = ticketManagerRef.current;
+    if (!mgr) {
+      setReloadNonce((n) => n + 1);
+      return;
+    }
+    try {
+      await mgr.acquire(true);
+    } catch (err) {
+      setInlineBanner(classifyReaderError(err, lang));
     }
   };
 
-  // Compute crisp responsive canvas width
-  const basePageWidth = Math.min(820, Math.max(260, viewportWidth - (viewportWidth < 640 ? 24 : 64)));
+  // Compute optimal page width for Fit Width vs Fit Page
+  const horizontalPad = viewportSize.w < 640 ? 20 : 72;
+  const maxWidthByContainer = Math.min(860, Math.max(260, viewportSize.w - horizontalPad));
+  const availHeight = Math.max(320, viewportSize.h - (chromeVisible ? 156 : 48));
+  const widthForFitPage = Math.max(240, Math.floor(availHeight / Math.max(0.5, defaultAspectRatio)));
+  const basePageWidth =
+    fitMode === 'page' ? Math.min(maxWidthByContainer, widthForFitPage) : maxWidthByContainer;
   const displayWidth = Math.round(basePageWidth * zoom);
 
+  const activeDisplayPage = scrubPage ?? currentPage;
+  const readPct = numPages > 0 ? Math.min(100, Math.round((activeDisplayPage / numPages) * 100)) : 0;
   const cachedPct =
     totalBytes > 0 ? Math.min(100, Math.round((cachedBytes / totalBytes) * 100)) : 0;
-
-  const bgClass =
-    readerTheme === 'dark'
-      ? 'bg-[#0C0E12] text-[#E6E8EC]'
-      : readerTheme === 'sepia'
-      ? 'bg-[#EADFC5] text-[#2F2618]'
-      : 'bg-[#ECEAE3] text-[#18181B]';
-
-  const barClass =
-    readerTheme === 'dark'
-      ? 'bg-[#12151B]/95 border-[#242933] text-[#E6E8EC]'
-      : readerTheme === 'sepia'
-      ? 'bg-[#F3E9D2]/95 border-[#D7C6A2] text-[#2F2618]'
-      : 'bg-[#FFFFFF]/95 border-[#DFDCD3] text-[#18181B]';
-
-  const pillBtnClass =
-    readerTheme === 'dark'
-      ? 'hover:bg-[#222732] text-[#C5CBD4]'
-      : readerTheme === 'sepia'
-      ? 'hover:bg-[#E2D3B1] text-[#4C3D25]'
-      : 'hover:bg-[#F1EFEA] text-[#45474C]';
 
   return (
     <div
       ref={rootRef}
-      className={`fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors duration-200 ${bgClass}`}
+      className={`fixed inset-0 z-50 flex flex-col overflow-hidden transition-colors duration-250 ${palette.canvasBg}`}
     >
-      {/* Top Reader Toolbar */}
+      {/* Persistent 2px Hairline Reading Progress Bar (always visible, even when chrome hides) */}
+      {loadingStage === 'ready' && numPages > 0 && (
+        <div
+          aria-hidden="true"
+          className="fixed top-0 inset-x-0 h-[2.5px] z-40 bg-current/8 pointer-events-none"
+        >
+          <div
+            className="h-full bg-[var(--brand)] transition-[width] duration-200 ease-out"
+            style={{ width: `${readPct}%` }}
+          />
+        </div>
+      )}
+
+      {/* Minimal Auto-Hiding Top Toolbar */}
       <header
-        className={`shrink-0 border-b backdrop-blur-md transition-transform duration-200 z-20 ${barClass} ${
-          chromeVisible ? 'translate-y-0' : '-translate-y-full absolute top-0 inset-x-0'
+        className={`fixed top-0 inset-x-0 z-30 border-b backdrop-blur-md transition-all duration-200 ${palette.barBg} ${palette.border} ${
+          chromeVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
-        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-2">
-          {/* Left: Back + Title */}
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="max-w-6xl mx-auto px-2 sm:px-5 h-14 flex items-center justify-between gap-2">
+          {/* Left: Back + Title + Quiet Unboxed Metadata */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
-              className={`p-2 rounded-full transition-colors cursor-pointer shrink-0 ${pillBtnClass}`}
+              className={`w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${palette.hoverBg}`}
               aria-label={t.reader.close}
               title={t.reader.close}
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div className="min-w-0 flex flex-col">
-              <h1 className="text-xs sm:text-sm font-display font-bold truncate leading-tight">
+              <h1 className="text-sm sm:text-[15px] font-display font-semibold truncate leading-tight tracking-tight">
                 {book.title}
               </h1>
-              <div className="flex items-center gap-2 text-[11px] opacity-70 truncate">
+              <div className={`flex items-center gap-1.5 text-[11px] truncate ${palette.muted}`}>
                 <span className="truncate">{book.author}</span>
                 {usedDeviceCache && cachedPct > 0 && (
-                  <span
-                    className="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium text-[var(--brand)] shrink-0"
-                    title={
-                      lang === 'bn'
-                        ? `ডিভাইস ক্যাশে ${formatFileSize(cachedBytes)} সংরক্ষিত আছে`
-                        : `${formatFileSize(cachedBytes)} cached on device`
-                    }
-                  >
-                    <HardDrive className="w-3 h-3" />
-                    {formatNumber(cachedPct)}%
-                  </span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className="shrink-0 tabular-nums"
+                      title={
+                        lang === 'bn'
+                          ? `ডিভাইসে ${formatFileSize(cachedBytes)} সংরক্ষিত`
+                          : `${formatFileSize(cachedBytes)} cached on device`
+                      }
+                    >
+                      {lang === 'bn'
+                        ? `${formatNumber(cachedPct)}% ক্যাশড`
+                        : `${cachedPct}% cached`}
+                    </span>
+                  </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right: Reader Controls */}
-          <div className="flex items-center gap-1 shrink-0">
-            {/* View Mode Toggle: Scroll / Single Page */}
-            <button
-              type="button"
-              onClick={() => setViewMode((m) => (m === 'scroll' ? 'single' : 'scroll'))}
-              className={`p-2 rounded-full transition-colors cursor-pointer ${pillBtnClass}`}
-              title={
-                viewMode === 'scroll'
-                  ? lang === 'bn'
-                    ? 'একক পৃষ্ঠা মোড'
-                    : 'Single page mode'
-                  : lang === 'bn'
-                  ? 'স্ক্রোল মোড'
-                  : 'Vertical scroll mode'
-              }
-            >
-              {viewMode === 'scroll' ? (
-                <FileText className="w-4 h-4" />
-              ) : (
-                <ScrollText className="w-4 h-4" />
-              )}
-            </button>
-
-            {/* Zoom Controls (desktop + tablet) */}
-            <div className="hidden sm:flex items-center gap-0.5 border-x border-current/10 px-1 mx-0.5">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${pillBtnClass}`}
-                title={t.reader.zoomOut}
-                aria-label={t.reader.zoomOut}
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                className={`px-1.5 py-1 text-[11px] font-mono tabular-nums rounded-md transition-colors cursor-pointer ${pillBtnClass}`}
-                title={t.reader.resetZoom}
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${pillBtnClass}`}
-                title={t.reader.zoomIn}
-                aria-label={t.reader.zoomIn}
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Theme Cycle: Light -> Sepia -> Dark */}
-            <div className="flex items-center gap-0.5 bg-current/5 rounded-full p-0.5">
-              <button
-                type="button"
-                onClick={() => setReaderTheme('light')}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  readerTheme === 'light'
-                    ? 'bg-white text-neutral-900 shadow-xs'
-                    : 'opacity-65 hover:opacity-100'
-                }`}
-                title={t.reader.themeLight}
-                aria-label={t.reader.themeLight}
-              >
-                <Sun className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setReaderTheme('sepia')}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  readerTheme === 'sepia'
-                    ? 'bg-[#F3E2BA] text-[#433319] shadow-xs'
-                    : 'opacity-65 hover:opacity-100'
-                }`}
-                title={t.reader.themeSepia}
-                aria-label={t.reader.themeSepia}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-              </button>
+          {/* Right: Clean, Essential Reading Actions */}
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            {loadingStage === 'ready' && (
               <button
                 type="button"
                 onClick={() => {
-                  if (readerTheme === 'dark') {
-                    setInvertInDark((v) => !v);
-                  } else {
-                    setReaderTheme('dark');
-                  }
+                  setIsTocOpen((v) => !v);
+                  setIsSettingsOpen(false);
                 }}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  readerTheme === 'dark'
-                    ? 'bg-[#262C38] text-amber-300 shadow-xs'
-                    : 'opacity-65 hover:opacity-100'
+                className={`w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+                  isTocOpen ? 'text-[var(--brand)] bg-[var(--brand)]/10' : palette.hoverBg
                 }`}
-                title={
-                  readerTheme === 'dark'
-                    ? lang === 'bn'
-                      ? 'ডার্ক পেজ ইনভার্ট টগল করুন'
-                      : 'Toggle dark page inversion'
-                    : t.reader.themeDark
-                }
-                aria-label={t.reader.themeDark}
+                title={lang === 'bn' ? 'সূচিপত্র ও পৃষ্ঠা জাম্প (T)' : 'Contents & Jump (T)'}
+                aria-label={lang === 'bn' ? 'সূচিপত্র' : 'Contents'}
               >
-                <Moon className="w-3.5 h-3.5" />
+                <List className="w-[18px] h-[18px]" />
               </button>
-            </div>
+            )}
+
+            {user && (
+              <button
+                type="button"
+                onClick={handleToggleBookmark}
+                className={`w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${palette.hoverBg}`}
+                title={bookmarked ? t.book.bookmarked : t.book.bookmark}
+                aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
+              >
+                <Bookmark
+                  className={`w-[18px] h-[18px] transition-colors ${
+                    bookmarked ? 'text-amber-500 fill-amber-500' : ''
+                  }`}
+                />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsSettingsOpen((v) => !v);
+                setIsTocOpen(false);
+              }}
+              className={`w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+                isSettingsOpen ? 'text-[var(--brand)] bg-[var(--brand)]/10' : palette.hoverBg
+              }`}
+              title={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
+              aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
+              aria-expanded={isSettingsOpen}
+            >
+              <SlidersHorizontal className="w-[18px] h-[18px]" />
+            </button>
 
             {onRequestDownload && (
               <button
                 type="button"
                 onClick={onRequestDownload}
-                className={`hidden md:inline-flex p-2 rounded-full transition-colors cursor-pointer ${pillBtnClass}`}
+                className={`hidden md:flex w-9 h-9 rounded-lg items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${palette.hoverBg}`}
                 title={t.book.downloadPdf}
                 aria-label={t.book.downloadPdf}
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-[18px] h-[18px]" />
               </button>
             )}
 
             <button
               type="button"
               onClick={toggleFullscreen}
-              className={`hidden sm:inline-flex p-2 rounded-full transition-colors cursor-pointer ${pillBtnClass}`}
+              className={`hidden sm:flex w-9 h-9 rounded-lg items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${palette.hoverBg}`}
               title={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
               aria-label={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
             >
               {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" />
+                <Minimize2 className="w-[17px] h-[17px]" />
               ) : (
-                <Maximize2 className="w-4 h-4" />
+                <Maximize2 className="w-[17px] h-[17px]" />
               )}
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Viewport */}
+      {/* Non-Destructive Mid-Session Status / Recovery Bar */}
+      {loadingStage === 'ready' && (inlineBanner || connectionState === 'refreshing' || connectionState === 'offline') && (
+        <div
+          role="status"
+          className={`fixed inset-x-0 z-25 transition-all duration-200 px-4 flex justify-center pointer-events-none ${
+            chromeVisible ? 'top-16' : 'top-3'
+          }`}
+        >
+          <div
+            className={`pointer-events-auto max-w-lg w-full sm:w-auto px-4 py-2 rounded-lg border shadow-md backdrop-blur-md flex items-center justify-between gap-3 text-xs ${palette.panelBg} ${palette.border}`}
+          >
+            {inlineBanner ? (
+              <>
+                <span className="leading-snug">{inlineBanner.message}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {inlineBanner.requiresAuth ? (
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('signin')}
+                      className="font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                    >
+                      {t.profile.login}
+                    </button>
+                  ) : !inlineBanner.isQuota ? (
+                    <button
+                      type="button"
+                      onClick={handleManualRenew}
+                      className="font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                    >
+                      {t.states.retry}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setInlineBanner(null)}
+                    className={`p-1 rounded ${palette.hoverBg} cursor-pointer`}
+                    aria-label={t.states.close}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : connectionState === 'refreshing' ? (
+              <div className="flex items-center gap-2">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--brand)]" />
+                <span>
+                  {lang === 'bn' ? 'নিরাপদ সংযোগ নবায়ন হচ্ছে…' : 'Renewing reading session…'}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <WifiOff className="w-3.5 h-3.5 opacity-75" />
+                <span>
+                  {lang === 'bn'
+                    ? 'অফলাইন — আগে পড়া ক্যাশড পৃষ্ঠাগুলো দেখা যাবে'
+                    : 'Offline — cached pages remain readable'}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Display Settings Popover (keeps toolbar ultra-clean) */}
+      {isSettingsOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-35"
+            onClick={() => setIsSettingsOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
+            className={`fixed top-16 right-3 sm:right-5 z-40 w-[300px] max-w-[calc(100vw-24px)] rounded-xl border shadow-xl p-4 flex flex-col gap-4 ${palette.panelBg} ${palette.border}`}
+          >
+            {/* Surface Theme Swatches */}
+            <div className="flex flex-col gap-2">
+              <span className={`text-xs font-medium ${palette.muted}`}>
+                {lang === 'bn' ? 'পৃষ্ঠার রঙ' : 'Reading surface'}
+              </span>
+              <div className="grid grid-cols-4 gap-2">
+                {(['paper', 'sepia', 'slate', 'night'] as ReaderTheme[]).map((key) => {
+                  const s = THEME_STYLES[key];
+                  const active = readerTheme === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setReaderTheme(key)}
+                      className={`flex flex-col items-center gap-1.5 py-2 px-1 rounded-lg border text-[11px] font-medium transition-all cursor-pointer ${
+                        active
+                          ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]'
+                          : `${palette.border} ${palette.hoverBg}`
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-full border ${s.swatch} ${s.swatchRing}`}
+                      />
+                      <span>{lang === 'bn' ? s.labelBn : s.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {palette.isDark && (
+                <label className="flex items-center justify-between pt-1 text-xs cursor-pointer select-none">
+                  <span className={palette.muted}>
+                    {lang === 'bn' ? 'ডার্ক মোডে পৃষ্ঠা ইনভার্ট' : 'Invert page ink'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={invertInDark}
+                    onChange={(e) => setInvertInDark(e.target.checked)}
+                    className="accent-[var(--brand)] w-4 h-4 cursor-pointer"
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className={`border-t ${palette.border}`} />
+
+            {/* View Layout */}
+            <div className="flex flex-col gap-2">
+              <span className={`text-xs font-medium ${palette.muted}`}>
+                {lang === 'bn' ? 'পড়ার ধরন' : 'Layout'}
+              </span>
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-lg border ${palette.border}`}>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('scroll')}
+                  className={`flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'scroll'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                      : palette.hoverBg
+                  }`}
+                >
+                  <ScrollText className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'স্ক্রোল' : 'Scroll'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('single')}
+                  className={`flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'single'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                      : palette.hoverBg
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'এক পৃষ্ঠা' : 'Single'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Fit & Zoom */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className={`font-medium ${palette.muted}`}>
+                  {lang === 'bn' ? 'জুম ও ফিট' : 'Zoom & fit'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom(1)}
+                  className="font-mono tabular-nums text-[11px] text-[var(--brand)] hover:underline cursor-pointer"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+                  className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
+                  aria-label={t.reader.zoomOut}
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={2.4}
+                  step={0.05}
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                  aria-label={lang === 'bn' ? 'জুম' : 'Zoom'}
+                  className="flex-1 accent-[var(--brand)] cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
+                  className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
+                  aria-label={t.reader.zoomIn}
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2 pt-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFitMode('width');
+                    setZoom(1);
+                  }}
+                  className={`flex-1 py-1.5 rounded-md border font-medium transition-colors cursor-pointer ${
+                    fitMode === 'width'
+                      ? 'border-[var(--brand)] text-[var(--brand)]'
+                      : `${palette.border} ${palette.muted} ${palette.hoverBg}`
+                  }`}
+                >
+                  {lang === 'bn' ? 'প্রস্থ ফিট' : 'Fit width'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFitMode('page');
+                    setZoom(1);
+                  }}
+                  className={`flex-1 py-1.5 rounded-md border font-medium transition-colors cursor-pointer ${
+                    fitMode === 'page'
+                      ? 'border-[var(--brand)] text-[var(--brand)]'
+                      : `${palette.border} ${palette.muted} ${palette.hoverBg}`
+                  }`}
+                >
+                  {lang === 'bn' ? 'পূর্ণ পৃষ্ঠা' : 'Fit page'}
+                </button>
+              </div>
+            </div>
+
+            <div className={`border-t ${palette.border}`} />
+
+            {/* Brightness Dimmer */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className={`font-medium flex items-center gap-1.5 ${palette.muted}`}>
+                  <Sun className="w-3.5 h-3.5" />
+                  {t.reader.brightness}
+                </span>
+                <span className="font-mono tabular-nums text-[11px] opacity-75">
+                  {Math.round(brightness * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.55}
+                max={1}
+                step={0.05}
+                value={brightness}
+                onChange={(e) => setBrightness(Number(e.target.value))}
+                aria-label={t.reader.brightness}
+                className="w-full accent-[var(--brand)] cursor-pointer"
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Slide-Over Table of Contents & Quick Jump Drawer */}
+      {isTocOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end">
+          <div
+            className="flex-1 bg-black/35 backdrop-blur-[1px]"
+            onClick={() => setIsTocOpen(false)}
+            aria-hidden="true"
+          />
+          <aside
+            role="dialog"
+            aria-label={lang === 'bn' ? 'সূচিপত্র' : 'Table of contents'}
+            className={`w-[320px] max-w-[88vw] h-full border-l shadow-2xl flex flex-col ${palette.panelBg} ${palette.border}`}
+          >
+            <div className={`px-4 h-14 border-b flex items-center justify-between ${palette.border}`}>
+              <h2 className="text-sm font-display font-semibold">
+                {lang === 'bn' ? 'সূচিপত্র ও পৃষ্ঠা' : 'Contents & pages'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsTocOpen(false)}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${palette.hoverBg}`}
+                aria-label={t.states.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Jump Input */}
+            <form
+              onSubmit={(e) => {
+                handleJumpSubmit(e);
+                setIsTocOpen(false);
+              }}
+              className={`p-4 border-b flex items-center gap-2 ${palette.border}`}
+            >
+              <input
+                type="number"
+                min={1}
+                max={numPages}
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                placeholder={`1 – ${numPages}`}
+                className={`flex-1 min-w-0 px-3 py-2 rounded-lg border bg-transparent text-xs font-mono tabular-nums focus:outline-hidden focus:border-[var(--brand)] ${palette.border}`}
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer shrink-0"
+              >
+                {t.reader.go}
+              </button>
+            </form>
+
+            {/* Outline List or Quick Jump Landmarks */}
+            <div className="flex-1 overflow-y-auto p-2">
+              {outline.length > 0 ? (
+                <ul className="flex flex-col">
+                  {outline.map((item, idx) => (
+                    <li key={`${item.title}-${idx}`}>
+                      <button
+                        type="button"
+                        disabled={!item.pageNumber}
+                        onClick={() => {
+                          if (item.pageNumber) {
+                            goToPage(item.pageNumber, false);
+                            setIsTocOpen(false);
+                          }
+                        }}
+                        style={{ paddingLeft: `${12 + item.level * 14}px` }}
+                        className={`w-full text-left pr-3 py-2.5 rounded-lg flex items-baseline justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                          item.pageNumber === currentPage
+                            ? 'text-[var(--brand)] font-semibold bg-[var(--brand)]/8'
+                            : palette.hoverBg
+                        }`}
+                      >
+                        <span className="leading-snug line-clamp-2">{item.title}</span>
+                        {item.pageNumber && (
+                          <span className={`font-mono tabular-nums text-[11px] shrink-0 ${palette.muted}`}>
+                            {formatNumber(item.pageNumber)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="p-3 flex flex-col gap-3">
+                  <p className={`text-xs leading-relaxed ${palette.muted}`}>
+                    {lang === 'bn'
+                      ? 'এই পিডিএফ ফাইলে এম্বেডেড সূচিপত্র নেই। দ্রুত যেতে নিচের কোনো অংশ বাছাই করুন:'
+                      : 'No embedded outline in this PDF. Jump quickly to a section:'}
+                  </p>
+                  {numPages > 1 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {[0, 0.2, 0.4, 0.6, 0.8, 1].map((frac) => {
+                        const target = Math.max(1, Math.min(numPages, Math.round(1 + frac * (numPages - 1))));
+                        return (
+                          <button
+                            key={frac}
+                            type="button"
+                            onClick={() => {
+                              goToPage(target, false);
+                              setIsTocOpen(false);
+                            }}
+                            className={`py-2 px-2 rounded-lg border text-xs font-mono tabular-nums transition-colors cursor-pointer ${
+                              currentPage === target
+                                ? 'border-[var(--brand)] text-[var(--brand)] font-semibold'
+                                : `${palette.border} ${palette.hoverBg}`
+                            }`}
+                          >
+                            {Math.round(frac * 100)}%
+                            <span className={`block text-[10px] ${palette.muted}`}>
+                              p.{formatNumber(target)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Reading Canvas Viewport */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-auto relative px-3 sm:px-6 py-4 sm:py-6"
+        className={`flex-1 overflow-auto relative px-2.5 sm:px-6 transition-[padding] duration-200 ${
+          loadingStage === 'ready' ? 'pt-20 pb-28' : 'py-16'
+        }`}
         onClick={(e) => {
           if (loadingStage !== 'ready') return;
+          if (isSettingsOpen) {
+            setIsSettingsOpen(false);
+            return;
+          }
           const target = e.target as HTMLElement;
-          if (target.closest('button, input, aside, a')) return;
+          if (target.closest('button, input, aside, a, header, footer')) return;
           if (viewMode === 'single') {
             const rect = scrollContainerRef.current?.getBoundingClientRect();
             if (rect) {
               const relX = (e.clientX - rect.left) / rect.width;
-              if (relX < 0.22 && currentPage > 1) {
+              if (relX < 0.24 && currentPage > 1) {
                 goToPage(currentPage - 1);
                 return;
               }
-              if (relX > 0.78 && currentPage < numPages) {
+              if (relX > 0.76 && currentPage < numPages) {
                 goToPage(currentPage + 1);
                 return;
               }
@@ -1236,23 +1493,23 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
           const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
           touchStartRef.current = null;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.4) {
             if (dx < 0 && currentPage < numPages) goToPage(currentPage + 1);
             else if (dx > 0 && currentPage > 1) goToPage(currentPage - 1);
           }
         }}
       >
-        {/* State: Sign-in Required */}
+        {/* Sign-in Gate */}
         {loadingStage === 'auth' && (
-          <div className="min-h-[65vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto">
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto px-4">
             <BookOpeningLoader size="md" />
             <h2 className="text-lg sm:text-xl font-display font-bold">
-              {lang === 'bn' ? 'বই পড়তে লগইন করুন' : 'Sign in to read online'}
+              {lang === 'bn' ? 'বই পড়তে প্রবেশ করুন' : 'Sign in to read online'}
             </h2>
-            <p className="text-xs sm:text-sm opacity-75">
+            <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
               {lang === 'bn'
-                ? 'আপনার পঠন অগ্রগতি সংরক্ষণ ও নিরাপদ স্ট্রিমিংয়ের জন্য অ্যাকাউন্টে প্রবেশ প্রয়োজন।'
-                : 'Sign in to stream pages securely and sync your reading progress.'}
+                ? 'আপনার পঠন অগ্রগতি সংরক্ষণ ও নিরাপদ স্ট্রিমিংয়ের জন্য অ্যাকাউন্টে লগইন করুন।'
+                : 'Sign in to stream pages securely and keep your reading position synced.'}
             </p>
             <div className="flex items-center gap-3 pt-1">
               <Button variant="primary" onClick={() => openAuthModal('signin')}>
@@ -1265,49 +1522,61 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </div>
         )}
 
-        {/* State: Ticket / Document Loading */}
+        {/* Loading State */}
         {(loadingStage === 'ticket' || loadingStage === 'document') && (
-          <div className="min-h-[65vh] flex flex-col items-center justify-center text-center gap-4 max-w-sm mx-auto">
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-sm mx-auto px-4">
             <BookOpeningLoader size="lg" />
             <div className="flex flex-col gap-1">
               <p className="text-sm font-display font-semibold">
                 {loadingStage === 'ticket'
                   ? lang === 'bn'
-                    ? 'নিরাপদ রিডিং টিকেট প্রস্তুত হচ্ছে…'
+                    ? 'পড়ার অনুমতি যাচাই হচ্ছে…'
                     : 'Verifying reading access…'
                   : lang === 'bn'
-                  ? 'পৃষ্ঠাগুলো সাজানো হচ্ছে…'
+                  ? 'বইটি খোলা হচ্ছে…'
                   : 'Opening volume…'}
               </p>
-              {usedDeviceCache && (
-                <span className="text-xs text-[var(--brand)] font-medium">
-                  {lang === 'bn' ? 'ডিভাইস ক্যাশ থেকে দ্রুত লোড হচ্ছে' : 'Loading from device cache'}
-                </span>
-              )}
+              <p className={`text-xs ${palette.muted}`}>
+                {usedDeviceCache
+                  ? lang === 'bn'
+                    ? 'ডিভাইস ক্যাশ থেকে দ্রুত লোড হচ্ছে'
+                    : 'Loading from device cache'
+                  : book.size_bytes > 0
+                  ? formatFileSize(book.size_bytes)
+                  : ''}
+              </p>
             </div>
           </div>
         )}
 
-        {/* State: Error */}
-        {loadingStage === 'error' && (
-          <div className="min-h-[65vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto">
-            <div className="w-12 h-12 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center font-bold text-lg">
+        {/* Fatal Boot Error State */}
+        {loadingStage === 'error' && fatalError && (
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto px-4">
+            <div className="w-11 h-11 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center font-bold text-base">
               !
             </div>
             <h2 className="text-base sm:text-lg font-display font-bold">
               {lang === 'bn' ? 'পিডিএফ খোলা যায়নি' : 'Could not open PDF'}
             </h2>
-            <p className="text-xs sm:text-sm opacity-80 leading-relaxed">{errorMsg}</p>
+            <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
+              {fatalError.message}
+            </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setReloadNonce((n) => n + 1)}
-                icon={<RefreshCw className="w-3.5 h-3.5" />}
-              >
-                {t.states.retry}
-              </Button>
-              {onRequestDownload && (
+              {fatalError.requiresAuth ? (
+                <Button variant="primary" size="sm" onClick={() => openAuthModal('signin')}>
+                  {t.profile.login}
+                </Button>
+              ) : !fatalError.isQuota ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  {t.states.retry}
+                </Button>
+              ) : null}
+              {onRequestDownload && !fatalError.isQuota && (
                 <Button variant="secondary" size="sm" onClick={onRequestDownload}>
                   {t.book.downloadPdf}
                 </Button>
@@ -1319,41 +1588,34 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </div>
         )}
 
-        {/* State: Ready — Vertical Continuous Scroll with Lazy Canvas & Inline Ad Slots */}
+        {/* Ready — Vertical Continuous Scroll */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'scroll' && (
-          <div className="flex flex-col items-center gap-4 pb-16">
+          <div className="flex flex-col items-center gap-4 sm:gap-5">
             {Array.from({ length: numPages }, (_, idx) => {
               const pageNum = idx + 1;
               const shouldRender = Math.abs(pageNum - currentPage) <= RENDER_WINDOW;
-              const showAdAfter = pageNum % AD_EVERY_N_PAGES === 0 && pageNum < numPages;
               return (
-                <React.Fragment key={pageNum}>
-                  <LazyPdfPage
-                    pdfDoc={pdfDoc}
-                    pageNum={pageNum}
-                    shouldRender={shouldRender}
-                    displayWidth={displayWidth}
-                    defaultAspectRatio={defaultAspectRatio}
-                    theme={readerTheme}
-                    invertInDark={invertInDark}
-                    onRegisterRef={registerPageRef}
-                  />
-                  {showAdAfter && (
-                    <ReaderAdSlot
-                      slotIndex={Math.floor(pageNum / AD_EVERY_N_PAGES)}
-                      afterPage={pageNum}
-                      theme={readerTheme}
-                    />
-                  )}
-                </React.Fragment>
+                <LazyPdfPage
+                  key={pageNum}
+                  pdfDoc={pdfDoc}
+                  pageNum={pageNum}
+                  shouldRender={shouldRender}
+                  displayWidth={displayWidth}
+                  defaultAspectRatio={defaultAspectRatio}
+                  theme={readerTheme}
+                  invertInDark={invertInDark}
+                  brightness={brightness}
+                  lang={lang}
+                  onRegisterRef={registerPageRef}
+                />
               );
             })}
           </div>
         )}
 
-        {/* State: Ready — Single Page Mode */}
+        {/* Ready — Single Page Mode */}
         {loadingStage === 'ready' && pdfDoc && viewMode === 'single' && (
-          <div className="flex flex-col items-center justify-center min-h-full gap-4 pb-16">
+          <div className="flex flex-col items-center justify-center min-h-full">
             <LazyPdfPage
               pdfDoc={pdfDoc}
               pageNum={currentPage}
@@ -1362,102 +1624,121 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               defaultAspectRatio={defaultAspectRatio}
               theme={readerTheme}
               invertInDark={invertInDark}
+              brightness={brightness}
+              lang={lang}
               onRegisterRef={registerPageRef}
             />
-            {singlePageTurns > 0 && currentPage % AD_EVERY_N_PAGES === 0 && (
-              <ReaderAdSlot
-                slotIndex={Math.floor(currentPage / AD_EVERY_N_PAGES)}
-                afterPage={currentPage}
-                theme={readerTheme}
-                compact
-              />
-            )}
           </div>
         )}
       </div>
 
-      {/* Bottom Navigation & Scrubber Bar */}
+      {/* Floating Bottom Reading Dock */}
       {loadingStage === 'ready' && numPages > 0 && (
         <footer
-          className={`shrink-0 border-t backdrop-blur-md transition-transform duration-200 z-20 ${barClass} ${
-            chromeVisible ? 'translate-y-0' : 'translate-y-full absolute bottom-0 inset-x-0'
+          className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex justify-center pointer-events-none transition-all duration-200 ${
+            chromeVisible ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0'
           }`}
         >
-          <div className="max-w-4xl mx-auto px-3 sm:px-5 py-2.5 flex flex-col gap-2">
-            {/* Page Scrubber Slider */}
-            <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={1}
-                max={numPages}
-                value={currentPage}
-                onChange={(e) => goToPage(Number(e.target.value), false)}
-                aria-label={t.reader.jumpToPage}
-                className="flex-1 accent-[var(--brand)] h-1.5 cursor-pointer"
-              />
-              {progressSaved && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--ok)] shrink-0">
-                  <Check className="w-3 h-3" />
-                  {lang === 'bn' ? 'সংরক্ষিত' : 'Saved'}
-                </span>
-              )}
-            </div>
+          <div
+            className={`pointer-events-auto relative w-full max-w-2xl rounded-xl border backdrop-blur-md shadow-lg px-3 sm:px-4 py-2.5 flex flex-col gap-2 ${palette.barBg} ${palette.border} ${
+              !chromeVisible ? 'pointer-events-none' : ''
+            }`}
+          >
+            {/* Floating Scrub Tooltip while dragging (prevents intermediate network thrashing) */}
+            {scrubPage !== null && (
+              <div
+                className={`absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1 rounded-md border text-[11px] font-mono tabular-nums shadow-md whitespace-nowrap ${palette.panelBg} ${palette.border}`}
+              >
+                {lang === 'bn'
+                  ? `পৃষ্ঠা ${formatNumber(scrubPage)} · ${formatNumber(readPct)}%`
+                  : `Page ${scrubPage} · ${readPct}%`}
+              </div>
+            )}
 
-            {/* Bottom Controls Row */}
+            {/* Scrubber Slider (commits jump on pointer/key release!) */}
+            <input
+              type="range"
+              min={1}
+              max={numPages}
+              value={activeDisplayPage}
+              onChange={(e) => setScrubPage(Number(e.target.value))}
+              onPointerUp={() => {
+                if (scrubPage !== null) {
+                  goToPage(scrubPage, false);
+                  setScrubPage(null);
+                }
+              }}
+              onKeyUp={() => {
+                if (scrubPage !== null) {
+                  goToPage(scrubPage, false);
+                  setScrubPage(null);
+                }
+              }}
+              onBlur={() => {
+                if (scrubPage !== null) {
+                  goToPage(scrubPage, false);
+                  setScrubPage(null);
+                }
+              }}
+              aria-label={t.reader.jumpToPage}
+              className="w-full accent-[var(--brand)] h-1.5 cursor-pointer"
+            />
+
+            {/* Controls Row */}
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => goToPage(currentPage - 1)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${pillBtnClass}`}
+                className={`min-h-[38px] px-2.5 sm:px-3 rounded-lg inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${palette.hoverBg}`}
+                aria-label={lang === 'bn' ? 'পূর্ববর্তী পৃষ্ঠা' : 'Previous page'}
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">{lang === 'bn' ? 'পূর্ববর্তী' : 'Prev'}</span>
+                <span className="hidden sm:inline">{lang === 'bn' ? 'পূর্ববর্তী' : 'Previous'}</span>
               </button>
 
-              <form onSubmit={handleJumpSubmit} className="flex items-center gap-1.5 text-xs tabular-nums">
-                <span className="opacity-70">{lang === 'bn' ? 'পৃষ্ঠা' : 'Page'}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={numPages}
-                  value={pageInput}
-                  onChange={(e) => setPageInput(e.target.value)}
-                  onBlur={() => {
-                    const parsed = parseInt(pageInput, 10);
-                    if (!isNaN(parsed) && parsed !== currentPage) goToPage(parsed);
-                    else setPageInput(String(currentPage));
-                  }}
-                  className="w-14 text-center px-2 py-1 rounded-md border border-current/20 bg-transparent text-xs font-semibold focus:outline-hidden focus:border-[var(--brand)]"
-                />
-                <span className="opacity-70">/ {formatNumber(numPages)}</span>
-              </form>
+              <div className="flex items-center gap-2 text-xs tabular-nums">
+                <form onSubmit={handleJumpSubmit} className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={numPages}
+                    value={scrubPage !== null ? String(scrubPage) : pageInput}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    onBlur={() => {
+                      const parsed = parseInt(pageInput, 10);
+                      if (!isNaN(parsed) && parsed !== currentPage) goToPage(parsed);
+                      else setPageInput(String(currentPage));
+                    }}
+                    aria-label={t.reader.jumpToPage}
+                    className={`w-12 sm:w-14 text-center py-1 rounded-md border bg-transparent text-xs font-mono font-semibold focus:outline-hidden focus:border-[var(--brand)] ${palette.border}`}
+                  />
+                  <span className={`font-mono ${palette.muted}`}>/ {formatNumber(numPages)}</span>
+                </form>
 
-              {/* Mobile quick zoom */}
-              <div className="flex sm:hidden items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-                  className={`p-1.5 rounded-full ${pillBtnClass}`}
-                  aria-label={t.reader.zoomOut}
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-                  className={`p-1.5 rounded-full ${pillBtnClass}`}
-                  aria-label={t.reader.zoomIn}
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
+                <span className={`hidden sm:inline ${palette.muted}`} aria-hidden="true">
+                  ·
+                </span>
+                <span className={`hidden sm:inline font-mono text-[11px] ${palette.muted}`}>
+                  {formatNumber(readPct)}%
+                </span>
+
+                {progressSaved && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ok)]">
+                    <Check className="w-3 h-3" />
+                    <span className="hidden sm:inline">
+                      {lang === 'bn' ? 'সংরক্ষিত' : 'Saved'}
+                    </span>
+                  </span>
+                )}
               </div>
 
               <button
                 type="button"
                 disabled={currentPage >= numPages}
                 onClick={() => goToPage(currentPage + 1)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${pillBtnClass}`}
+                className={`min-h-[38px] px-2.5 sm:px-3 rounded-lg inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${palette.hoverBg}`}
+                aria-label={lang === 'bn' ? 'পরবর্তী পৃষ্ঠা' : 'Next page'}
               >
                 <span className="hidden sm:inline">{lang === 'bn' ? 'পরবর্তী' : 'Next'}</span>
                 <ChevronRight className="w-4 h-4" />

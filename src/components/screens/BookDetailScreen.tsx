@@ -22,15 +22,34 @@ import { useAppConfig } from '../../context/AppConfigContext';
 import { getBookCacheMeta, makePdfCacheKey, type CachedBookMeta } from '../../utils/pdfCache';
 import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
-import { IconButton } from '../ui/IconButton';
 import { Rating } from '../ui/Rating';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Select } from '../ui/Select';
 import type { ImageEditorResult } from '../../utils/image';
-import { Crop, Camera, Upload, BookOpen, HardDrive } from 'lucide-react';
+import {
+  Crop,
+  Camera,
+  Upload,
+  Flag,
+  Tag,
+  PenLine,
+  FileText,
+  HardDrive,
+  Download,
+  Star,
+  User,
+  BookOpen,
+  Loader2,
+  Bookmark,
+  Heart,
+  Share2,
+  Zap,
+  ArrowLeft,
+} from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
+import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -555,7 +574,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 sm:pb-16 flex flex-col gap-8">
+    <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-5 pb-24 sm:pb-14 flex flex-col gap-5 sm:gap-7">
       {/* Clean Toast Notification */}
       {toastMessage && (
         <div
@@ -566,17 +585,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </div>
       )}
 
-      {/* Top Navigation & Report Row */}
-      <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
+      {/* Compact Top Navigation & Report Row */}
+      <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
         <button
           type="button"
           onClick={onBack}
-          className="group inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full touch-press cursor-pointer"
+          className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full touch-press cursor-pointer"
         >
-          <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          <span>{lang === 'bn' ? 'তালিকায় ফিরে যান' : 'Back to Catalog'}</span>
+          <ArrowLeft className="w-4 h-4 transition-transform duration-150 group-hover:-translate-x-0.5" aria-hidden="true" />
+          <span>{t.book.back}</span>
         </button>
 
         <button
@@ -585,316 +602,339 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             if (!user) openAuthModal('signin');
             else setIsReportOpen(true);
           }}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+          title={t.book.report}
+          aria-label={t.book.report}
+          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer py-1 px-2 rounded-full"
         >
-          {t.book.report}
+          <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{t.book.report}</span>
         </button>
       </div>
 
-      {/* Main Book Detail Layout */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
-        {/* Cover Column */}
-        <div className="md:col-span-4 max-w-[260px] sm:max-w-[300px] mx-auto md:mx-0 w-full flex flex-col items-center">
-          <input
-            ref={coverFileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={handleCoverFileChange}
-          />
+      {/* Zero-Scroll Above-the-Fold Hero: Side-by-Side on BOTH Mobile & Desktop */}
+      <div className="flex flex-col gap-4 md:grid md:grid-cols-12 md:gap-8 lg:gap-10 md:items-start">
+        <input
+          ref={coverFileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={handleCoverFileChange}
+        />
 
-          <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80 relative group">
-            <BookCoverVisual
-              book={{ ...book, cover_url: currentCoverUrl }}
-              size="lg"
-              priority
-            />
+        {/* Top Row on Mobile (Cover + Title side-by-side) / Left Column on Desktop */}
+        <div className="flex items-start gap-3.5 sm:gap-5 md:col-span-4 lg:col-span-3 md:flex-col md:items-stretch">
+          <div className="w-[104px] sm:w-[136px] md:w-full md:max-w-[235px] shrink-0 flex flex-col">
+            <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80 relative group">
+              <BookCoverVisual
+                book={{ ...book, cover_url: currentCoverUrl }}
+                size="lg"
+                priority
+              />
+
+              {canEditCover && (
+                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity hidden md:flex flex-col items-center justify-center gap-2 p-3 text-white backdrop-blur-2xs z-20">
+                  <button
+                    type="button"
+                    onClick={() => coverFileInputRef.current?.click()}
+                    className="w-full py-1.5 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{lang === 'bn' ? 'কভার বদলান' : 'New Cover'}</span>
+                  </button>
+                  {currentCoverUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoverFileForEditor(null);
+                        setIsCoverEditorOpen(true);
+                      }}
+                      className="w-full py-1.5 px-3 bg-white/20 hover:bg-white/30 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/30 transition-colors cursor-pointer"
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'ক্রপ' : 'Crop'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {canEditCover && (
-              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-white backdrop-blur-2xs z-20">
+              <div className="mt-2 flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={isUpdatingCover}
                   onClick={() => coverFileInputRef.current?.click()}
-                  className="w-full max-w-[190px] py-2 px-3.5 bg-[var(--brand)] text-[var(--brand-ink)] rounded-full text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
+                  title={lang === 'bn' ? 'কভার বদলান' : 'Change Cover'}
+                  className="flex-1 min-h-[30px] py-1 px-2 bg-[var(--surface)]/90 hover:bg-[var(--surface-subtle)] border border-[var(--line)]/80 text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'নতুন কভার আপলোড' : 'Upload New Cover'}</span>
+                  <Camera className="w-3 h-3 text-[var(--brand)]" />
+                  <span className="hidden md:inline">
+                    {lang === 'bn' ? 'কভার' : 'Cover'}
+                  </span>
                 </button>
                 {currentCoverUrl && (
                   <button
                     type="button"
+                    disabled={isUpdatingCover}
                     onClick={() => {
                       setCoverFileForEditor(null);
                       setIsCoverEditorOpen(true);
                     }}
-                    className="w-full max-w-[190px] py-2 px-3.5 bg-white/20 hover:bg-white/30 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-2 border border-white/30 transition-colors cursor-pointer"
+                    className="min-h-[30px] py-1 px-2 bg-[var(--surface)]/90 border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    title={lang === 'bn' ? 'ক্রপ' : 'Crop'}
                   >
-                    <Crop className="w-3.5 h-3.5" />
-                    <span>{lang === 'bn' ? 'ক্রপ ও এডিট' : 'Crop & Adjust'}</span>
+                    <Crop className="w-3 h-3" />
                   </button>
                 )}
               </div>
             )}
           </div>
 
-          {canEditCover && (
-            <div className="mt-3 w-full flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isUpdatingCover}
-                onClick={() => coverFileInputRef.current?.click()}
-                className="flex-1 min-h-[38px] py-1.5 px-3.5 bg-[var(--surface)]/90 hover:bg-[var(--surface-subtle)] border border-[var(--line)]/80 text-[var(--ink)] text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Camera className="w-3.5 h-3.5 text-[var(--brand)]" />
-                <span>
-                  {currentCoverUrl
-                    ? lang === 'bn' ? 'কভার পরিবর্তন' : 'Change Cover'
-                    : lang === 'bn' ? 'কভার আপলোড' : 'Upload Cover'}
-                </span>
-              </button>
-
-              {currentCoverUrl && (
-                <button
-                  type="button"
-                  disabled={isUpdatingCover}
-                  onClick={() => {
-                    setCoverFileForEditor(null);
-                    setIsCoverEditorOpen(true);
-                  }}
-                  className="min-h-[38px] py-1.5 px-3.5 bg-[var(--surface)]/90 border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-full flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  title={lang === 'bn' ? 'ক্রপ ও রিসাইজ করুন' : 'Crop & Resize'}
-                >
-                  <Crop className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{lang === 'bn' ? 'ক্রপ' : 'Crop'}</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Info Column */}
-        <div className="md:col-span-8 flex flex-col gap-6">
-          <div>
-            <span className="text-xs font-semibold text-[var(--brand)]">
-              {book.category}
-            </span>
-            <h1 className="text-2xl sm:text-4xl font-display font-bold text-[var(--ink)] tracking-tight mt-1 leading-[1.22]">
+          {/* Mobile-only Title/Author right next to the cover */}
+          <div className="md:hidden flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
+            {book.category && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] truncate">
+                <Tag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{book.category}</span>
+              </span>
+            )}
+            <h1 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight leading-snug line-clamp-3">
               {book.title}
             </h1>
-            <p className="text-base sm:text-lg text-[var(--muted)] mt-1.5 font-normal">
-              <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
-              <span className="font-semibold text-[var(--ink)]">{book.author}</span>
+            <p className="inline-flex items-center gap-1 text-xs sm:text-sm text-[var(--muted)] truncate">
+              <PenLine className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="font-semibold text-[var(--ink)] truncate">{book.author || t.book.unknownAuthor}</span>
             </p>
 
-            {/* Contributor / Uploader Link */}
-            {book.uploader_id && (
-              <div className="flex items-center gap-2 mt-3">
-                <span className="text-xs text-[var(--muted)]">
-                  {lang === 'bn' ? 'কন্ট্রিবিউটর:' : 'Contributed by'}
+            {/* Compact Icon Stats directly under Author on mobile */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[var(--muted)] tabular-nums">
+              {book.pages ? (
+                <span className="inline-flex items-center gap-1" title={t.book.pages}>
+                  <FileText className="w-3 h-3" aria-hidden="true" />
+                  <strong className="text-[var(--ink)]">{formatNumber(book.pages)}</strong>
                 </span>
+              ) : null}
+              <span className="inline-flex items-center gap-1" title={t.book.size}>
+                <HardDrive className="w-3 h-3" aria-hidden="true" />
+                <strong className="text-[var(--ink)]">{formatFileSize(book.size_bytes)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1" title={t.book.downloads}>
+                <Download className="w-3 h-3" aria-hidden="true" />
+                <strong className="text-[var(--ink)]">{formatNumber(book.download_count)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1" title={t.book.rating}>
+                <Star className="w-3 h-3 text-amber-500 fill-amber-500" aria-hidden="true" />
+                <strong className="text-[var(--ink)]">{book.rating_avg.toFixed(1)}</strong>
+                <span className="text-[var(--text-muted)]">({formatNumber(book.rating_count)})</span>
+              </span>
+            </div>
+
+            {book.uploader_id && (
+              <button
+                type="button"
+                onClick={() => setIsUploaderModalOpen(true)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brand)] hover:underline pt-0.5 w-fit cursor-pointer"
+              >
+                {uploaderProfile?.avatar_url ? (
+                  <img
+                    src={uploaderProfile.avatar_url}
+                    alt={uploaderProfile.display_name || ''}
+                    className="w-4 h-4 rounded-full object-cover border border-[var(--line)]"
+                  />
+                ) : (
+                  <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate max-w-[160px]">{uploaderProfile?.display_name || t.book.contributor}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Info & Instant Action Column */}
+        <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-4">
+          {/* Desktop Title & Metadata */}
+          <div className="hidden md:flex flex-col gap-1.5">
+            {book.category && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+                <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{book.category}</span>
+              </span>
+            )}
+            <h1 className="text-2xl lg:text-3xl font-display font-bold text-[var(--ink)] tracking-tight leading-[1.2]">
+              {book.title}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="font-semibold text-[var(--ink)]">{book.author || t.book.unknownAuthor}</span>
+              </span>
+              {book.uploader_id && (
                 <button
                   type="button"
                   onClick={() => setIsUploaderModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline focus-visible:outline-hidden group cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline group cursor-pointer"
                 >
                   {uploaderProfile?.avatar_url ? (
                     <img
                       src={uploaderProfile.avatar_url}
                       alt={uploaderProfile.display_name || ''}
-                      className="w-5 h-5 rounded-full object-cover border border-[var(--line)]"
+                      className="w-4 h-4 rounded-full object-cover border border-[var(--line)]"
                     />
                   ) : (
-                    <span className="w-5 h-5 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] flex items-center justify-center font-semibold text-[10px]">
-                      {(uploaderProfile?.display_name || 'U').charAt(0).toUpperCase()}
-                    </span>
+                    <User className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  <span>{uploaderProfile?.display_name || (lang === 'bn' ? 'ব্যবহারকারী' : 'Contributor')}</span>
+                  <span>{uploaderProfile?.display_name || t.book.contributor}</span>
                   <span className="text-[10px] text-[var(--muted)] group-hover:translate-x-0.5 transition-transform" aria-hidden="true">↗</span>
                 </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {/* Archival Specification Strip */}
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--line)] text-xs sm:text-sm">
-            <div>
-              <dt className="text-[var(--text-muted)] text-xs">{t.book.pages}</dt>
-              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
-                {book.pages ? formatNumber(book.pages) : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)] text-xs">{t.book.size}</dt>
-              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
-                {formatFileSize(book.size_bytes)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)] text-xs">{t.book.downloads}</dt>
-              <dd className="font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
-                {formatNumber(book.download_count)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)] text-xs">{t.book.rating}</dt>
-              <dd className="flex items-center gap-1 font-semibold text-[var(--ink)] text-sm mt-0.5 tabular-nums">
-                <span className="text-amber-600 dark:text-amber-400" aria-hidden="true">★</span>
-                <span>{book.rating_avg.toFixed(1)}</span>
-                <span className="text-[var(--text-muted)] text-xs font-normal">
+            {/* Desktop Inline Icon Stat Strip */}
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2.5 mt-1 border-t border-[var(--line)] text-xs sm:text-sm tabular-nums">
+              <div className="inline-flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                <span className="font-semibold text-[var(--ink)]">
+                  {book.pages ? formatNumber(book.pages) : '—'}
+                </span>
+                <span className="text-[var(--text-muted)] text-xs">{t.book.pages}</span>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <HardDrive className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                <span className="font-semibold text-[var(--ink)]">
+                  {formatFileSize(book.size_bytes)}
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <Download className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                <span className="font-semibold text-[var(--ink)]">
+                  {formatNumber(book.download_count)}
+                </span>
+                <span className="text-[var(--text-muted)] text-xs">{t.book.downloads}</span>
+              </div>
+              <div className="group inline-flex items-center gap-1.5">
+                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-4 h-4 text-amber-500" />
+                <span className="font-semibold text-[var(--ink)]">
+                  {book.rating_avg.toFixed(1)}
+                </span>
+                <span className="text-[var(--text-muted)] text-xs">
                   ({formatNumber(book.rating_count)})
                 </span>
-              </dd>
+              </div>
             </div>
-          </dl>
-
-          {/* Primary Action Row (Read Online + Resumable Download + Actions) */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {onReadBook && (
-              <Button
-                size="lg"
-                variant="primary"
-                onClick={() => {
-                  if (!user || !token) {
-                    showToast(
-                      lang === 'bn'
-                        ? 'অনলাইনে পড়ার জন্য অনুগ্রহ করে প্রথমে লগইন করুন।'
-                        : 'Please sign in to read this volume online.'
-                    );
-                    openAuthModal('signin');
-                    return;
-                  }
-                  onReadBook(book);
-                }}
-                icon={<BookOpen className="w-5 h-5 shrink-0" />}
-              >
-                {t.book.readOnline}
-              </Button>
-            )}
-
-            <Button
-              size="lg"
-              variant={onReadBook ? 'secondary' : 'primary'}
-              onClick={handleDownload}
-              disabled={isDownloading}
-              aria-busy={isDownloading}
-              className={isDownloading ? 'ink-btn-active' : ''}
-              icon={
-                <svg
-                  className="w-5 h-5 shrink-0"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  {/* Open Book Spread */}
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="1.65"
-                    d="M3 18l6.5-1.5L16 18V7.5L9.5 6 3 7.5V18zM9.5 6v10.5"
-                  />
-                  {/* Ink signature stroke on page */}
-                  <path
-                    className="ink-btn-stroke"
-                    strokeLinecap="round"
-                    strokeWidth="1.5"
-                    d="M11 13.5c1-.9 1.6-.9 2 0 .3.6.9-.5 1.5-.2"
-                  />
-                  {/* Angled Dip-Pen Nib */}
-                  <g className="ink-btn-nib">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="1.5"
-                      d="M12.5 11.5l6.8-7.5 1.7 1.6-6.8 7.5-2.3.7.6-2.3z"
-                    />
-                  </g>
-                </svg>
-              }
-            >
-              {t.book.downloadPdf}
-            </Button>
-
-            <IconButton
-              icon={
-                <svg
-                  key={bookmarked ? 'bm-on' : 'bm-off'}
-                  className={`w-5 h-5 transition-all duration-200 ${
-                    bookmarked
-                      ? 'text-amber-600 fill-amber-500 dark:text-amber-400 dark:fill-amber-400 animate-bookmark-dip'
-                      : 'text-[var(--muted)] group-hover:-translate-y-0.5'
-                  }`}
-                  fill={bookmarked ? 'currentColor' : 'none'}
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-                </svg>
-              }
-              aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
-              variant="secondary"
-              className={`group ${bookmarked ? '!bg-amber-500/10 !border-amber-500/40' : ''}`}
-              onClick={handleToggleBookmark}
-            />
-
-            <Button
-              size="md"
-              variant="secondary"
-              onClick={handleToggleLike}
-              icon={
-                <svg
-                  key={liked ? 'lk-on' : 'lk-off'}
-                  className={`w-4 h-4 transition-colors duration-200 ${
-                    liked ? 'text-red-500 fill-current animate-icon-pop' : 'text-[var(--muted)] group-hover:text-red-500/80'
-                  }`}
-                  fill={liked ? 'currentColor' : 'none'}
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-                </svg>
-              }
-            >
-              <span className="tabular-nums">{formatNumber(likeCount)}</span>
-            </Button>
-
-            <Button
-              size="md"
-              variant="secondary"
-              onClick={handleShare}
-              icon={
-                <svg
-                  className="w-4 h-4 text-[var(--muted)] transition-colors duration-200 group-hover:text-[var(--brand)]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
-                </svg>
-              }
-            >
-              <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
-            </Button>
           </div>
 
-          {/* Subtle Device Cache & Resumable Download Note */}
+          {/* PRIMARY ZERO-SCROLL ACTIONS: Full-width 2-col on mobile, sleek row on desktop */}
+          <div className="flex flex-col gap-2.5">
+            <div className={`grid gap-2.5 ${onReadBook ? 'grid-cols-2 sm:flex sm:flex-wrap sm:items-center' : 'grid-cols-1 sm:flex'}`}>
+              {onReadBook && (
+                <Button
+                  size="lg"
+                  variant="primary"
+                  onClick={() => {
+                    if (!user || !token) {
+                      showToast(t.book.loginToRead);
+                      openAuthModal('signin');
+                      return;
+                    }
+                    onReadBook(book);
+                  }}
+                  className="w-full sm:w-auto sm:min-w-[160px] !min-h-[46px] !text-sm sm:!text-base font-bold shadow-sm"
+                  icon={<AnimatedIcon icon={BookOpen} motion="flutter" className="w-4.5 h-4.5" />}
+                >
+                  {t.book.readOnline}
+                </Button>
+              )}
+
+              <Button
+                size="lg"
+                variant={onReadBook ? 'secondary' : 'primary'}
+                onClick={handleDownload}
+                disabled={isDownloading}
+                aria-busy={isDownloading}
+                className={`w-full sm:w-auto sm:min-w-[160px] !min-h-[46px] !text-sm sm:!text-base font-bold ${isDownloading ? 'ink-btn-active' : ''}`}
+                icon={
+                  isDownloading ? (
+                    <Loader2 className="w-4.5 h-4.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <AnimatedIcon icon={Download} motion="drop" className="w-4.5 h-4.5" />
+                  )
+                }
+              >
+                {t.book.downloadPdf}
+              </Button>
+            </div>
+
+            {/* Compact Lively Animated Icon Secondary Actions */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleBookmark}
+                aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
+                aria-pressed={bookmarked}
+                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press ${
+                  bookmarked
+                    ? 'bg-amber-500/12 border-amber-500/45 text-amber-700 dark:text-amber-300'
+                    : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-[var(--brand)]'
+                }`}
+              >
+                <AnimatedIcon
+                  key={bookmarked ? 'bm-on' : 'bm-off'}
+                  icon={Bookmark}
+                  motion={bookmarked ? 'pop' : 'wiggle'}
+                  hoverOnly={!bookmarked}
+                  fill={bookmarked ? 'currentColor' : 'none'}
+                  className={`w-4 h-4 ${bookmarked ? 'text-amber-500' : 'text-[var(--muted)] group-hover:text-[var(--brand)]'}`}
+                />
+                <span>{bookmarked ? t.book.bookmarked : t.book.bookmark}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleLike}
+                aria-label={liked ? t.book.liked : t.book.like}
+                aria-pressed={liked}
+                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press tabular-nums ${
+                  liked
+                    ? 'bg-rose-500/12 border-rose-500/45 text-rose-600 dark:text-rose-400'
+                    : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-rose-400/60'
+                }`}
+              >
+                <AnimatedIcon
+                  key={liked ? 'lk-on' : 'lk-off'}
+                  icon={Heart}
+                  motion={liked ? 'pulse' : 'bounce'}
+                  hoverOnly={!liked}
+                  fill={liked ? 'currentColor' : 'none'}
+                  className={`w-4 h-4 ${liked ? 'text-rose-500' : 'text-[var(--muted)] group-hover:text-rose-500'}`}
+                />
+                <span>{formatNumber(likeCount)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShare}
+                aria-label={t.book.share}
+                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press"
+              >
+                <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" />
+                <span>{t.book.share}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Instant Cache Indicator */}
           {cachedMeta && cachedMeta.cachedBytes > 0 && (
-            <div className="inline-flex items-center gap-2 text-xs text-[var(--brand)] font-medium">
-              <HardDrive className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {lang === 'bn'
-                  ? `ডিভাইস ক্যাশে ${formatFileSize(cachedMeta.cachedBytes)} সংরক্ষিত — দ্রুত পড়া যাবে`
-                  : `${formatFileSize(cachedMeta.cachedBytes)} cached on this device for instant reading`}
-              </span>
+            <div className="inline-flex items-center gap-1.5 text-xs text-[var(--brand)] font-medium">
+              <AnimatedIcon icon={Zap} motion="pulse" className="w-3.5 h-3.5" />
+              <span>{t.book.cachedReady(formatFileSize(cachedMeta.cachedBytes))}</span>
             </div>
           )}
 
-          {/* Live Inline Book & Inkpot Signature Desk (Driven by real processing & download bytes) */}
+          {/* Live Inline Download Progress Desk */}
           {downloadState && (
             <BookDownloadSignature
               book={{ ...book, cover_url: currentCoverUrl }}
-              signerName={user?.display_name || user?.username || (lang === 'bn' ? 'পাঠক' : 'Reader')}
+              signerName={user?.display_name || user?.username || t.profile.userBadge}
               targetProgress={downloadState.progress}
               statusLabel={downloadState.statusLabel}
               loadedBytes={downloadState.loadedBytes}

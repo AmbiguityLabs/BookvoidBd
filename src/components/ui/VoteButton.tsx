@@ -1,6 +1,8 @@
 import React from 'react';
-import { formatNumber } from '../../i18n/bn';
+import { ChevronUp, Flame } from 'lucide-react';
+import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
+import { AnimatedIcon } from './AnimatedIcon';
 
 interface VoteButtonProps {
   count: number;
@@ -17,6 +19,7 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
   disabled = false,
   title,
 }) => {
+  const { t, formatNumber } = useI18n();
   const { bengaliDigits } = useTheme();
 
   return (
@@ -25,27 +28,21 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
       onClick={onToggle}
       disabled={disabled}
       aria-pressed={iVoted}
-      title={title || (iVoted ? 'ভোট তুলে নিন' : 'ভোট দিন')}
-      className={`group w-[54px] h-[64px] folio-slice-sm flex flex-col items-center justify-center gap-1 transition-all duration-150 select-none touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+      title={title || (iVoted ? t.demand.unvoteBtn : t.demand.voteBtn)}
+      className={`group w-[54px] h-[60px] folio-slice-sm flex flex-col items-center justify-center gap-0.5 transition-all duration-150 select-none touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
         iVoted
           ? 'bg-[var(--vote-bg)] text-[var(--vote)] font-bold'
           : 'bg-[var(--surface-subtle)]/80 text-[var(--muted)] hover:bg-[var(--vote-bg)]/70 hover:text-[var(--ink)]'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      <svg
+      <AnimatedIcon
         key={iVoted ? 'voted' : 'unvoted'}
-        className={`w-5 h-5 transition-transform duration-150 ${
-          iVoted
-            ? 'text-[var(--vote)] animate-vote-lift'
-            : 'text-[var(--muted)] group-hover:-translate-y-0.5 group-hover:text-[var(--vote)]'
-        }`}
+        icon={iVoted ? Flame : ChevronUp}
+        motion={iVoted ? 'pulse' : 'bounce'}
+        hoverOnly={!iVoted}
         fill={iVoted ? 'currentColor' : 'none'}
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={iVoted ? '2.2' : '1.8'}
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
-      </svg>
+        className={`w-4.5 h-4.5 ${iVoted ? 'text-[var(--vote)]' : 'group-hover:text-[var(--vote)]'}`}
+      />
       <span className="text-xs font-semibold tabular-nums leading-none">
         {formatNumber(count, bengaliDigits)}
       </span>

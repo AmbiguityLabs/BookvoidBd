@@ -1,16 +1,16 @@
 /**
  * IndexedDB Device Cache for PDFGate v4.9.1
- * Stores 128 KB aligned PDF byte-range chunks keyed by `${book_id}:${sha256}`.
+ * Stores 1 MB aligned PDF byte-range chunks keyed by `${book_id}:${sha256}`.
  * Enables near-instant reloads & zero redundant bandwidth while still verifying
  * auth & daily quota via POST /download/ticket before opening a book.
  */
 
-const DB_NAME = 'ebookbd_pdf_device_cache_v2';
+const DB_NAME = 'ebookbd_pdf_device_cache_v3';
 const DB_VERSION = 1;
 const STORE_CHUNKS = 'chunks';
 const STORE_META = 'books';
 
-export const PDF_CACHE_CHUNK_SIZE = 524288; // 512 KB (matches PDFGate v4.9.1 Optimized rangeChunkSize)
+export const PDF_CACHE_CHUNK_SIZE = 1048576; // 1 MB balanced rangeChunkSize
 
 export interface CachedBookMeta {
   cacheKey: string; // `${bookId}:${sha256}`

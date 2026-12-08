@@ -33,7 +33,7 @@ const MAX_CONCURRENT_RANGE_FETCHES = 3;
 const MAX_COALESCED_HTTP_RANGE = 2 * 1024 * 1024; // 2 MB cap (always <= backend READ_CHUNK_MB / 4 MB)
 const RANGE_REQUEST_TIMEOUT_MS = 25_000;
 const RANGE_MAX_RETRIES = 3;
-const MEMORY_LRU_MAX_BLOCKS = 16; // 16 × 512 KB = 8 MB hot RAM cache per open book
+const MEMORY_LRU_MAX_BLOCKS = 8; // 8 × 1 MB = 8 MB hot RAM cache per open book
 const LOCAL_PAGE_KEY_PREFIX = 'ebookbd_reader_page_';
 
 export type ReaderConnectionState = 'idle' | 'streaming' | 'refreshing' | 'offline' | 'error';

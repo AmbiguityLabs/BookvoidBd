@@ -37,6 +37,13 @@ import {
   WifiOff,
   Check,
   Download,
+  Lock,
+  LogIn,
+  KeyRound,
+  BookOpen,
+  Zap,
+  HardDrive,
+  AlertTriangle,
 } from 'lucide-react';
 import type { Book } from '../../types';
 import {
@@ -60,11 +67,12 @@ import {
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
+import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const RENDER_WINDOW = 2; // Keep currentPage ± 2 rendered; release all others
-const PROGRESS_DEBOUNCE_MS = 4000; // 3–5s debounce per PDFGate v4.9.1 Optimized
+const PROGRESS_DEBOUNCE_MS = 5000; // 5s debounce for POST /book/event
 
 type ReaderTheme = 'paper' | 'sepia' | 'slate' | 'night';
 type ViewMode = 'scroll' | 'single';
@@ -1634,18 +1642,19 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       >
         {/* Sign-in Gate */}
         {loadingStage === 'auth' && (
-          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto px-4">
-            <BookOpeningLoader size="md" />
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-3.5 max-w-sm mx-auto px-4">
+            <div className="w-12 h-12 rounded-full bg-[var(--brand)]/12 text-[var(--brand)] flex items-center justify-center">
+              <AnimatedIcon icon={Lock} motion="wiggle" className="w-6 h-6" />
+            </div>
             <h2 className="text-lg sm:text-xl font-display font-bold">
-              {lang === 'bn' ? 'বই পড়তে প্রবেশ করুন' : 'Sign in to read online'}
+              {t.book.loginToRead}
             </h2>
-            <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
-              {lang === 'bn'
-                ? 'আপনার পঠন অগ্রগতি সংরক্ষণ ও নিরাপদ স্ট্রিমিংয়ের জন্য অ্যাকাউন্টে লগইন করুন।'
-                : 'Sign in to stream pages securely and keep your reading position synced.'}
-            </p>
-            <div className="flex items-center gap-3 pt-1">
-              <Button variant="primary" onClick={() => openAuthModal('signin')}>
+            <div className="flex items-center gap-2.5 pt-1">
+              <Button
+                variant="primary"
+                onClick={() => openAuthModal('signin')}
+                icon={<AnimatedIcon icon={LogIn} motion="bounce" hoverOnly className="w-4 h-4" />}
+              >
                 {t.profile.login}
               </Button>
               <Button variant="ghost" onClick={onClose}>
@@ -1657,26 +1666,37 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Loading State */}
         {(loadingStage === 'ticket' || loadingStage === 'document') && (
-          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-sm mx-auto px-4">
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-3.5 max-w-sm mx-auto px-4">
             <BookOpeningLoader size="lg" />
             <div className="flex flex-col gap-1">
-              <p className="text-sm font-display font-semibold">
-                {loadingStage === 'ticket'
-                  ? lang === 'bn'
-                    ? 'পড়ার অনুমতি যাচাই হচ্ছে…'
-                    : 'Verifying reading access…'
-                  : lang === 'bn'
-                  ? 'বইটি খোলা হচ্ছে…'
-                  : 'Opening volume…'}
+              <p className="inline-flex items-center justify-center gap-1.5 text-sm font-display font-semibold">
+                <AnimatedIcon
+                  icon={loadingStage === 'ticket' ? KeyRound : BookOpen}
+                  motion={loadingStage === 'ticket' ? 'wiggle' : 'flutter'}
+                  className="w-4 h-4 text-[var(--brand)]"
+                />
+                <span>
+                  {loadingStage === 'ticket'
+                    ? lang === 'bn'
+                      ? 'যাচাই হচ্ছে…'
+                      : 'Checking…'
+                    : lang === 'bn'
+                    ? 'খুলছে…'
+                    : 'Opening…'}
+                </span>
               </p>
-              <p className={`text-xs ${palette.muted}`}>
-                {usedDeviceCache
-                  ? lang === 'bn'
-                    ? 'ডিভাইস ক্যাশ থেকে দ্রুত লোড হচ্ছে'
-                    : 'Loading from device cache'
-                  : book.size_bytes > 0
-                  ? formatFileSize(book.size_bytes)
-                  : ''}
+              <p className={`inline-flex items-center justify-center gap-1 text-xs ${palette.muted}`}>
+                {usedDeviceCache ? (
+                  <>
+                    <Zap className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'ক্যাশ থেকে দ্রুত লোড' : 'Loading from cache'}</span>
+                  </>
+                ) : book.size_bytes > 0 ? (
+                  <>
+                    <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{formatFileSize(book.size_bytes)}</span>
+                  </>
+                ) : null}
               </p>
             </div>
           </div>
@@ -1684,19 +1704,24 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         {/* Fatal Boot Error State */}
         {loadingStage === 'error' && fatalError && (
-          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-4 max-w-md mx-auto px-4">
-            <div className="w-11 h-11 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center font-bold text-base">
-              !
+          <div className="min-h-[68vh] flex flex-col items-center justify-center text-center gap-3.5 max-w-md mx-auto px-4">
+            <div className="w-12 h-12 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center">
+              <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
             </div>
             <h2 className="text-base sm:text-lg font-display font-bold">
-              {lang === 'bn' ? 'পিডিএফ খোলা যায়নি' : 'Could not open PDF'}
+              {t.states.errorTitle}
             </h2>
             <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
               {fatalError.message}
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               {fatalError.requiresAuth ? (
-                <Button variant="primary" size="sm" onClick={() => openAuthModal('signin')}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => openAuthModal('signin')}
+                  icon={<LogIn className="w-3.5 h-3.5" />}
+                >
                   {t.profile.login}
                 </Button>
               ) : !fatalError.isQuota ? (
@@ -1710,7 +1735,12 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 </Button>
               ) : null}
               {onRequestDownload && !fatalError.isQuota && (
-                <Button variant="secondary" size="sm" onClick={onRequestDownload}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={onRequestDownload}
+                  icon={<Download className="w-3.5 h-3.5" />}
+                >
                   {t.book.downloadPdf}
                 </Button>
               )}

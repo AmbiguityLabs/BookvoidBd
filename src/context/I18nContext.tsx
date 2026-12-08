@@ -52,7 +52,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const t = lang === 'bn' ? (bn as unknown as TranslationDict) : en;
+  const t: TranslationDict = lang === 'bn' ? bn : en;
 
   const formatNumber = useCallback(
     (value: number | string, forceBengali = false): string => {
@@ -86,18 +86,12 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const formatFileSize = useCallback(
     (bytes: number): string => {
-      if (bytes <= 0) return lang === 'bn' ? '০ বাইট' : '0 B';
+      if (bytes <= 0) return lang === 'bn' ? '০ B' : '0 B';
       const mb = bytes / (1024 * 1024);
       if (mb < 1000) {
-        const formatted = mb.toFixed(1);
-        return lang === 'bn'
-          ? `${formatNumber(formatted, true)} মেগাবাইট`
-          : `${formatNumber(formatted)} MB`;
+        return `${formatNumber(mb.toFixed(1))} MB`;
       }
-      const gb = (mb / 1024).toFixed(2);
-      return lang === 'bn'
-        ? `${formatNumber(gb, true)} গিগাবাইট`
-        : `${formatNumber(gb)} GB`;
+      return `${formatNumber((mb / 1024).toFixed(2))} GB`;
     },
     [lang, formatNumber]
   );

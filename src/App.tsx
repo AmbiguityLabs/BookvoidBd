@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import { BookOpen, Search, Flame, Upload, Globe } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider, useI18n } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -31,6 +32,7 @@ const AdminScreen      = lz(() => import('./components/screens/AdminScreen'), 'A
 
 function MainApp() {
   const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
+  const { t, lang, toggleLang } = useI18n();
 
   const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -45,26 +47,19 @@ function MainApp() {
   readingBookRef.current = readingBook;
   const authRef = useRef({ user, isAdminOrMod, authLoading });
   authRef.current = { user, isAdminOrMod, authLoading };
+  const titlesRef = useRef(t.titles);
+  titlesRef.current = t.titles;
 
-  const getTabTitle = (tab: string): string => {
-    switch (tab) {
-      case 'browse':
-        return 'বই খুঁজুন ও ক্যাটালগ - e-bookBd';
-      case 'demand':
-        return 'বইয়ের চাহিদা ও ভোটিং - e-bookBd';
-      case 'upload':
-        return 'নতুন বই আপলোড - e-bookBd';
-      case 'library':
-        return 'আমার লাইব্রেরি ও বুকমার্ক - e-bookBd';
-      case 'profile':
-        return 'আমার প্রোফাইল - e-bookBd';
-      case 'admin':
-        return 'অ্যাডমিন প্যানেল - e-bookBd';
-      case 'home':
-      default:
-        return 'e-bookBd - বাংলা ই-বুক লাইব্রেরি';
+  // Keep browser tab title strictly synced with active language & route
+  useEffect(() => {
+    if (readingBook) {
+      document.title = `${t.titles.readPrefix}: ${readingBook.title} | ${t.app.name}`;
+    } else if (selectedBook) {
+      document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | ${t.app.name}`;
+    } else {
+      document.title = t.titles[currentTab] || t.titles.home;
     }
-  };
+  }, [readingBook, selectedBook, currentTab, t]);
 
   // Idle warm-up of the two most visited dynamic routes
   useEffect(() => {
@@ -122,7 +117,6 @@ function MainApp() {
             setSelectedBook(cached);
             readingBookRef.current = cached;
             setReadingBook(cached);
-            document.title = `পড়ুন: ${cached.title} | e-bookBd`;
             return;
           }
 
@@ -133,7 +127,6 @@ function MainApp() {
               setSelectedBook(fetched);
               readingBookRef.current = fetched;
               setReadingBook(fetched);
-              document.title = `পড়ুন: ${fetched.title} | e-bookBd`;
               return;
             }
           } catch (e) {
@@ -195,7 +188,7 @@ function MainApp() {
         setSelectedBook(null);
         readingBookRef.current = null;
         setReadingBook(null);
-        document.title = getTabTitle(targetTab);
+        document.title = titlesRef.current[targetTab as keyof typeof titlesRef.current] || titlesRef.current.home;
       }
     };
 
@@ -230,7 +223,6 @@ function MainApp() {
     setSelectedBook(book);
     readingBookRef.current = book;
     setReadingBook(book);
-    document.title = `পড়ুন: ${book.title} | e-bookBd`;
     const targetHash = `#/read/${book.id}`;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
@@ -286,12 +278,9 @@ function MainApp() {
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     }
     setCurrentTab(tab as any);
-    document.title = getTabTitle(tab);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  const { lang, toggleLang } = useI18n();
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
@@ -335,6 +324,7 @@ function MainApp() {
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}
+                  onQuickRead={handleOpenReader}
                   onNavigateToCategory={handleNavigateToCategory}
                   onNavigateToBrowse={() => handleTabChange('browse')}
                 />
@@ -371,48 +361,50 @@ function MainApp() {
         </Suspense>
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[var(--line)]/65 bg-[var(--surface)]/70 pb-20 md:pb-8 pt-8 px-4 sm:px-6 text-xs text-[var(--muted)]">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <span className="font-display font-bold text-sm text-[var(--ink)]">
-              e-bookBd
+      {/* Compact Icon Footer */}
+      <footer className="border-t border-[var(--line)]/65 bg-[var(--surface)]/70 pb-20 md:pb-6 pt-5 px-4 sm:px-6 text-xs text-[var(--muted)]">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[var(--ink)]">
+              <BookOpen className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />
+              {t.app.name}
             </span>
-            <p className="text-xs text-[var(--text-muted)]">
-              {lang === 'bn'
-                ? 'বাংলা ও বিশ্বসাহিত্যের উন্মুক্ত পিডিএফ সংগ্রহশালা'
-                : 'Open-access Bengali & literary PDF archive'}
-            </p>
+            <span aria-hidden="true">·</span>
+            <span className="text-xs text-[var(--text-muted)]">{t.app.tagline}</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
             <button
               type="button"
               onClick={() => handleTabChange('browse')}
-              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              {lang === 'bn' ? 'ক্যাটালগ' : 'Catalog'}
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              {t.nav.browse}
             </button>
             <button
               type="button"
               onClick={() => handleTabChange('demand')}
-              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
+              <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+              {t.nav.demand}
             </button>
             <button
               type="button"
               onClick={() => handleTabChange('upload')}
-              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              {lang === 'bn' ? 'বই আপলোড' : 'Contribute'}
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              {t.nav.upload}
             </button>
             <button
               type="button"
               onClick={toggleLang}
-              className="hover:text-[var(--ink)] transition-colors font-medium cursor-pointer"
+              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors font-medium cursor-pointer"
             >
-              {lang === 'bn' ? 'English' : 'বাংলা'}
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              {lang === 'bn' ? t.profile.languageEn : t.profile.languageBn}
             </button>
           </div>
         </div>

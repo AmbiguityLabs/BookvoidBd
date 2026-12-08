@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { IconButton } from './IconButton';
+import { useI18n } from '../../context/I18nContext';
 
 interface ModalProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'md',
 }) => {
+  const { t } = useI18n();
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -85,13 +87,13 @@ export const Modal: React.FC<ModalProps> = ({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
               </svg>
             }
-            aria-label="বন্ধ করুন"
+            aria-label={t.states.close}
             onClick={onClose}
           />
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="p-5 min-h-0 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </div>
   );

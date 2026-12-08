@@ -74,10 +74,17 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
 
-  // Feedback banner
+  // Feedback banner & live download signature state
   const [toastMessage, showToast] = useToast(3000);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadSignaturePhase, setDownloadSignaturePhase] = useState<'idle' | 'signing' | 'sealed'>('idle');
+  const [downloadState, setDownloadState] = useState<{
+    progress: number;
+    statusLabel: string;
+    loadedBytes: number;
+    totalBytes: number | null;
+  } | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+  const downloadHideTimerRef = useRef<number | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   // Contributor Public Profile Modal
@@ -209,6 +216,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
     return () => {
       active = false;
+      downloadAbortRef.current?.abort();
+      if (downloadHideTimerRef.current) {
+        window.clearTimeout(downloadHideTimerRef.current);
+      }
     };
   }, [initialBook.id, initialBook.uploader_id, initialBook.cover_url, initialBook.like_count, initialBook.description, user?.id]);
 
@@ -294,6 +305,22 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setIsShareOpen(true);
   };
 
+  const triggerBrowserSave = (href: string, filename: string) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.setAttribute('download', filename);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setDownloadState(null);
+    setIsDownloading(false);
+  };
+
   const handleDownload = async () => {
     if (isDownloading) return;
 
@@ -303,36 +330,145 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       return;
     }
 
+    if (downloadHideTimerRef.current) {
+      window.clearTimeout(downloadHideTimerRef.current);
+      downloadHideTimerRef.current = null;
+    }
+
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+
     try {
       setIsDownloading(true);
-      setDownloadSignaturePhase('signing');
+      setDownloadState({
+        progress: 0.08,
+        statusLabel: lang === 'bn' ? 'নিরাপত্তা যাচাই ও কালি প্রস্তুত হচ্ছে…' : 'Verifying security…',
+        loadedBytes: 0,
+        totalBytes: book.size_bytes || null,
+      });
 
-      const ticketPromise = (async () => {
-        const turnstileToken = await getTurnstileToken();
-        return requestPdfTicket(book.id, 'download', token, turnstileToken);
-      })();
+      const turnstileToken = await getTurnstileToken();
+      if (controller.signal.aborted) return;
 
-      const minSignatureDuration = new Promise((resolve) => setTimeout(resolve, 1850));
-      const [ticketUrl] = await Promise.all([ticketPromise, minSignatureDuration]);
+      setDownloadState({
+        progress: 0.22,
+        statusLabel: lang === 'bn' ? 'অনুমোদিত কপি প্রস্তুত হচ্ছে…' : 'Preparing authorized copy…',
+        loadedBytes: 0,
+        totalBytes: book.size_bytes || null,
+      });
 
-      setDownloadSignaturePhase('sealed');
-      await new Promise((resolve) => setTimeout(resolve, 420));
+      const ticketUrl = await requestPdfTicket(book.id, 'download', token, turnstileToken);
+      if (controller.signal.aborted) return;
 
-      const a = document.createElement('a');
-      a.href = ticketUrl;
-      a.setAttribute('download', `${book.title || 'book'}.pdf`);
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      const filename = `${book.title || 'book'}.pdf`;
+      const canStreamInMemory = !book.size_bytes || book.size_bytes <= 85 * 1024 * 1024;
+      let savedDirectly = false;
+
+      if (canStreamInMemory) {
+        try {
+          setDownloadState({
+            progress: 0.28,
+            statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+            loadedBytes: 0,
+            totalBytes: book.size_bytes || null,
+          });
+
+          const res = await fetch(ticketUrl, { signal: controller.signal });
+          if (res.ok && res.body) {
+            const headerLen = Number(res.headers.get('content-length') || 0);
+            const expectedTotal = headerLen > 0 ? headerLen : book.size_bytes || 0;
+            const reader = res.body.getReader();
+            const chunks: BlobPart[] = [];
+            let received = 0;
+            let lastUiUpdate = 0;
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) {
+                chunks.push(value);
+                received += value.byteLength;
+
+                const now = performance.now();
+                if (now - lastUiUpdate > 55) {
+                  lastUiUpdate = now;
+                  const frac = expectedTotal > 0
+                    ? Math.min(1, received / expectedTotal)
+                    : 1 - Math.exp(-received / (1024 * 1024));
+                  setDownloadState({
+                    progress: 0.28 + 0.68 * frac,
+                    statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+                    loadedBytes: received,
+                    totalBytes: expectedTotal > 0 ? expectedTotal : null,
+                  });
+                }
+              }
+            }
+
+            if (controller.signal.aborted) return;
+
+            const blob = new Blob(chunks, {
+              type: res.headers.get('content-type') || 'application/pdf',
+            });
+            const blobUrl = URL.createObjectURL(blob);
+            triggerBrowserSave(blobUrl, filename);
+            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+            savedDirectly = true;
+
+            setDownloadState({
+              progress: 1,
+              statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
+              loadedBytes: received,
+              totalBytes: expectedTotal > 0 ? expectedTotal : received,
+            });
+          } else if (res.ok) {
+            const blob = await res.blob();
+            if (controller.signal.aborted) return;
+            const blobUrl = URL.createObjectURL(blob);
+            triggerBrowserSave(blobUrl, filename);
+            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+            savedDirectly = true;
+            setDownloadState({
+              progress: 1,
+              statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
+              loadedBytes: blob.size,
+              totalBytes: blob.size,
+            });
+          }
+        } catch (streamErr: any) {
+          if (streamErr?.name === 'AbortError' || controller.signal.aborted) {
+            throw streamErr;
+          }
+          // CORS-restricted storage URL: fall back cleanly to native anchor download
+        }
+      }
+
+      if (!savedDirectly) {
+        triggerBrowserSave(ticketUrl, filename);
+        setDownloadState({
+          progress: 1,
+          statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ডাউনলোড শুরু' : 'Authorized · Download started',
+          loadedBytes: book.size_bytes || 0,
+          totalBytes: book.size_bytes || null,
+        });
+      }
+
+      downloadHideTimerRef.current = window.setTimeout(() => {
+        setDownloadState(null);
+      }, 1500);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       console.error('Download ticket failure:', err);
+      setDownloadState(null);
       let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
       if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
         errMsg = err.detail;
       }
       showToast(errMsg, 5000);
     } finally {
-      setDownloadSignaturePhase('idle');
+      downloadAbortRef.current = null;
       setIsDownloading(false);
     }
   };
@@ -605,9 +741,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               className={isDownloading ? 'ink-btn-active' : ''}
               icon={
                 <svg
-                  className="w-6 h-5 shrink-0"
+                  className="w-5 h-5 shrink-0"
                   fill="none"
-                  viewBox="0 0 26 22"
+                  viewBox="0 0 24 24"
                   stroke="currentColor"
                   aria-hidden="true"
                 >
@@ -615,30 +751,23 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    strokeWidth="1.5"
-                    d="M2.5 17.5L9 16l6.5 1.5V8L9 6.5 2.5 8v9.5zM9 6.5V16"
+                    strokeWidth="1.65"
+                    d="M3 18l6.5-1.5L16 18V7.5L9.5 6 3 7.5V18zM9.5 6v10.5"
                   />
-                  {/* Inkpot (Doat) beside the book */}
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="1.4"
-                    d="M19 11.5h3M18.5 13.2h4l.5 4.3h-5l.5-4.3z"
-                  />
-                  {/* Signature line written in ink across the open book */}
+                  {/* Ink signature stroke on page */}
                   <path
                     className="ink-btn-stroke"
                     strokeLinecap="round"
-                    strokeWidth="1.4"
-                    d="M10.4 13.5c1-.9 1.7-.9 2 0 .4.7 1.1-.6 1.8-.3"
+                    strokeWidth="1.5"
+                    d="M11 13.5c1-.9 1.6-.9 2 0 .3.6.9-.5 1.5-.2"
                   />
-                  {/* Fountain / Dip Pen Nib signing the page */}
+                  {/* Angled Dip-Pen Nib */}
                   <g className="ink-btn-nib">
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth="1.45"
-                      d="M11.8 11.8l5.8-7.6 1.8 1.4-5.8 7.6-2.4.9.6-2.3z"
+                      strokeWidth="1.5"
+                      d="M12.5 11.5l6.8-7.5 1.7 1.6-6.8 7.5-2.3.7.6-2.3z"
                     />
                   </g>
                 </svg>
@@ -709,6 +838,19 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
             </Button>
           </div>
+
+          {/* Live Inline Book & Inkpot Signature Desk (Driven by real processing & download bytes) */}
+          {downloadState && (
+            <BookDownloadSignature
+              book={{ ...book, cover_url: currentCoverUrl }}
+              signerName={user?.display_name || user?.username || (lang === 'bn' ? 'পাঠক' : 'Reader')}
+              targetProgress={downloadState.progress}
+              statusLabel={downloadState.statusLabel}
+              loadedBytes={downloadState.loadedBytes}
+              totalBytes={downloadState.totalBytes}
+              onCancel={isDownloading ? handleCancelDownload : undefined}
+            />
+          )}
 
           {/* Description / Synopsis */}
           {book.description && (
@@ -918,15 +1060,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             onApply={handleCoverApplied}
           />
         </Suspense>
-      )}
-
-      {/* Ex-Libris Inkwell & Dip-Pen Signature Stage on Download */}
-      {downloadSignaturePhase !== 'idle' && (
-        <BookDownloadSignature
-          book={book}
-          signerName={user?.display_name || user?.username || (lang === 'bn' ? 'পাঠক' : 'Reader')}
-          phase={downloadSignaturePhase}
-        />
       )}
     </div>
   );

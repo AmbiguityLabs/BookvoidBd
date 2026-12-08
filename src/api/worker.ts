@@ -731,6 +731,8 @@ export async function reportBookEvent(
     return;
   }
 
+  const safePage = Math.max(1, Math.min(100000, Math.floor(params.last_page)));
+
   try {
     await request(
       '/book/event',
@@ -740,7 +742,7 @@ export async function reportBookEvent(
         body: JSON.stringify({
           book_id: params.book_id,
           action: 'read',
-          last_page: Math.floor(params.last_page),
+          last_page: safePage,
         }),
       },
       token

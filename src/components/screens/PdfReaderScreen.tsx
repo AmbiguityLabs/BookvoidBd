@@ -59,7 +59,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const RENDER_WINDOW = 2; // Render currentPage ± 2 pages only
 const AD_EVERY_N_PAGES = 3; // Inline ad slot after every 3rd page
-const MAX_SINGLE_HTTP_RANGE = 524288; // 512 KB max per fetch (always <= backend 4 MB max_chunk_bytes)
+const MAX_SINGLE_HTTP_RANGE = 2097152; // 2 MB coalesced cap (always <= backend READ_CHUNK_MB / 4 MB)
 
 type ViewMode = 'scroll' | 'single';
 
@@ -145,7 +145,8 @@ class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
         signal: controller.signal,
       });
 
-      if ((res.status === 410 || res.status === 401) && allowRefresh) {
+      // Refresh ticket automatically on expiry (410/401) OR IP/ASN network change (403)
+      if ((res.status === 410 || res.status === 401 || res.status === 403) && allowRefresh) {
         const refreshed = await this.refreshTicket();
         if (refreshed) {
           return this.fetchRangeBytes(start, endInclusive, false);
@@ -239,19 +240,36 @@ class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
 
         for (let idx = startIdx; idx <= endIdx; idx++) {
           const relStart = (idx - startIdx) * PDF_CACHE_CHUNK_SIZE;
-          const relEnd = Math.min(combined.byteLength, relStart + PDF_CACHE_CHUNK_SIZE);
+          const expectedBlockLen = Math.min(
+            PDF_CACHE_CHUNK_SIZE,
+            this.totalLength - idx * PDF_CACHE_CHUNK_SIZE
+          );
+          if (relStart >= combined.byteLength) {
+            // Backend clamped this 206 response (READ_CHUNK_MB); fetch remaining chunk individually
+            const remainder = await this.loadAlignedChunk(idx);
+            result.set(idx, remainder);
+            continue;
+          }
+          const relEnd = Math.min(combined.byteLength, relStart + expectedBlockLen);
           const block = combined.slice(relStart, relEnd);
+          if (block.byteLength < expectedBlockLen) {
+            const remainder = await this.loadAlignedChunk(idx);
+            result.set(idx, remainder);
+            continue;
+          }
           result.set(idx, block);
 
-          putCachedChunk(
-            {
-              cacheKey: this.cacheKey,
-              ...this.bookMeta,
-            },
-            idx,
-            block
-          ).catch(() => {});
-          this.onCacheActivity(block.byteLength, false);
+          if (this.bookMeta.ttlSec > 0) {
+            putCachedChunk(
+              {
+                cacheKey: this.cacheKey,
+                ...this.bookMeta,
+              },
+              idx,
+              block
+            ).catch(() => {});
+          }
+          this.onCacheActivity(this.bookMeta.ttlSec > 0 ? block.byteLength : 0, false);
         }
       }
     }
@@ -674,18 +692,21 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
         const resolvedSha = ticket.sha256 || book.sha256 || 'default';
-        const resolvedTtl = ticket.device_cache_sec || config.device_cache_sec || 604800;
+        const resolvedTtl =
+          ticket.device_cache_sec ?? config.device_cache_sec ?? 604800;
         const maxChunkBytes =
           ticket.max_chunk_bytes || (config.read.max_chunk_mb || 4) * 1024 * 1024;
         const cacheKey = makePdfCacheKey(book.id, resolvedSha);
 
         setTotalBytes(resolvedSize);
 
-        // Preload existing device cache stats for this book
-        const existingMeta = await getBookCacheMeta(cacheKey);
-        if (!cancelled && existingMeta) {
-          setCachedBytes(Math.min(resolvedSize || existingMeta.sizeBytes, existingMeta.cachedBytes));
-          if (existingMeta.cachedBytes > 0) setUsedDeviceCache(true);
+        // Preload existing device cache stats for this book (only when device cache is enabled)
+        if (resolvedTtl > 0) {
+          const existingMeta = await getBookCacheMeta(cacheKey);
+          if (!cancelled && existingMeta) {
+            setCachedBytes(Math.min(resolvedSize || existingMeta.sizeBytes, existingMeta.cachedBytes));
+            if (existingMeta.cachedBytes > 0) setUsedDeviceCache(true);
+          }
         }
 
         setLoadingStage('document');
@@ -811,7 +832,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     lang,
   ]);
 
-  // Debounced POST /book/event (2.5s after page change)
+  // Debounced POST /book/event (4s after page change per PDFGate v4.9.1 Optimized)
   useEffect(() => {
     if (loadingStage !== 'ready' || !token || currentPage < 1) return;
     if (currentPage === lastReportedPageRef.current) return;
@@ -825,7 +846,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           window.setTimeout(() => setProgressSaved(false), 1800);
         }
       );
-    }, 2500);
+    }, 4000);
 
     return () => window.clearTimeout(timer);
   }, [currentPage, loadingStage, book.id, token]);

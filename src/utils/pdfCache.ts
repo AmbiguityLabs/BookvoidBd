@@ -5,12 +5,12 @@
  * auth & daily quota via POST /download/ticket before opening a book.
  */
 
-const DB_NAME = 'ebookbd_pdf_device_cache_v1';
+const DB_NAME = 'ebookbd_pdf_device_cache_v2';
 const DB_VERSION = 1;
 const STORE_CHUNKS = 'chunks';
 const STORE_META = 'books';
 
-export const PDF_CACHE_CHUNK_SIZE = 131072; // 128 KB (matches PDF.js rangeChunkSize)
+export const PDF_CACHE_CHUNK_SIZE = 524288; // 512 KB (matches PDFGate v4.9.1 Optimized rangeChunkSize)
 
 export interface CachedBookMeta {
   cacheKey: string; // `${bookId}:${sha256}`
@@ -125,6 +125,8 @@ export async function putCachedChunk(
   chunkIndex: number,
   bytes: Uint8Array
 ): Promise<void> {
+  if (params.ttlSec <= 0) return; // Respect DEVICE_CACHE_SEC=0 (no-store)
+  if (params.ttlSec <= 0) return; // Respect DEVICE_CACHE_SEC=0 (no-store)
   const db = await openDb();
   if (!db) return;
 

@@ -23,7 +23,7 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   ...props
 }) => {
-  const baseClasses = `group relative inline-flex items-center justify-center font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-full cursor-pointer ${fullWidth ? 'w-full' : ''}`;
+  const baseClasses = `group relative inline-flex items-center justify-center font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] disabled:opacity-50 disabled:cursor-not-allowed select-none touch-press whitespace-nowrap shrink-0 rounded-lg cursor-pointer ${fullWidth ? 'w-full' : ''}`;
 
   // Size styling ensuring minimum 44px mobile touch target
   const sizeClasses = {

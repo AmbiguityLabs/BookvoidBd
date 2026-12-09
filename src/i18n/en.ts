@@ -1,6 +1,5 @@
 /**
  * e-bookBd English Localization Dictionary
- * Crisp, minimal copy paired with lively animated emojis.
  * TypeScript enforces 100% key parity with `bn.ts`.
  */
 
@@ -113,7 +112,6 @@ export const en = {
     relatedBooks: 'More like this',
     pendingWarning: 'Pending review',
     rejectedWarning: 'Rejected:',
-    cachedReady: (size: string) => `${size} cached · instant read`,
     loginToRead: 'Sign in to read online',
     digitalEdition: 'PDF',
   },
@@ -152,7 +150,7 @@ export const en = {
     authorPlaceholder: 'Author name',
     category: 'Topic',
     categoryPlaceholder: 'Pick topic',
-    description: 'Note (optional)',
+    description: 'Summary (optional)',
     descriptionPlaceholder: 'Short summary...',
     rightsConfirmation: 'I have the right to share this PDF.',
     rightsWarning: 'No pirated content.',
@@ -212,7 +210,7 @@ export const en = {
     login: 'Sign in',
     roleLabel: 'Role:',
     adminBadge: 'Admin',
-    moderatorBadge: 'Mod',
+    moderatorBadge: 'Moderator',
     userBadge: 'Reader',
   },
   admin: {
@@ -234,7 +232,7 @@ export const en = {
     confirmReject: 'Reject',
     noPending: 'All clear',
     noReports: 'No reports',
-    reportTarget: 'Item:',
+    reportTarget: 'Book:',
     reportReason: 'Issue:',
     reportDetails: 'Note:',
     dismiss: 'Dismiss',
@@ -294,9 +292,9 @@ export const en = {
     loading: 'Loading...',
     retry: 'Retry',
     emptyTitle: 'Nothing here',
-    errorTitle: 'Oops!',
+    errorTitle: 'Something went wrong',
     errorDefault: 'Could not load data.',
-    offlineNotice: 'Offline · cached mode',
+    offlineNotice: 'You are offline',
     save: 'Save',
     cancel: 'Cancel',
     confirm: 'OK',

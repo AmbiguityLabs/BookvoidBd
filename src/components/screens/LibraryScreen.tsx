@@ -150,7 +150,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-fade-in"
         >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
@@ -164,8 +164,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       </div>
 
       {!user ? (
-        <div className="p-8 sm:p-10 folio-slice folio-blend text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
-          <div className="w-12 h-12 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
+        <div className="p-8 sm:p-10 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
+          <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
             </svg>
@@ -385,7 +385,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
+                  <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
                     {historyItems.map((item) => {
                       const bk = item.book;
                       if (!bk) return null;
@@ -468,7 +468,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
+                  <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
                     {myUploads.map((b) => {
                       const statusConfig = {
                         pending: {
@@ -531,7 +531,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           </div>
 
                           {b.reject_reason && (
-                            <div className="p-3.5 folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
+                            <div className="p-3.5 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
                               <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
                             </div>
                           )}

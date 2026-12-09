@@ -1,8 +1,7 @@
 import React from 'react';
-import { ChevronUp, Flame } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
-import { AnimatedIcon } from './AnimatedIcon';
 
 interface VoteButtonProps {
   count: number;
@@ -29,20 +28,13 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
       disabled={disabled}
       aria-pressed={iVoted}
       title={title || (iVoted ? t.demand.unvoteBtn : t.demand.voteBtn)}
-      className={`group w-[54px] h-[60px] folio-slice-sm flex flex-col items-center justify-center gap-0.5 transition-all duration-150 select-none touch-press focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+      className={`w-[52px] h-[56px] rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-colors select-none focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
         iVoted
-          ? 'bg-[var(--vote-bg)] text-[var(--vote)] font-bold'
-          : 'bg-[var(--surface-subtle)]/80 text-[var(--muted)] hover:bg-[var(--vote-bg)]/70 hover:text-[var(--ink)]'
+          ? 'bg-[var(--vote-bg)] border-[var(--vote)]/40 text-[var(--vote)] font-bold'
+          : 'bg-[var(--surface)] border-[var(--line)] text-[var(--muted)] hover:border-[var(--vote)]/50 hover:text-[var(--ink)]'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      <AnimatedIcon
-        key={iVoted ? 'voted' : 'unvoted'}
-        icon={iVoted ? Flame : ChevronUp}
-        motion={iVoted ? 'pulse' : 'bounce'}
-        hoverOnly={!iVoted}
-        fill={iVoted ? 'currentColor' : 'none'}
-        className={`w-4.5 h-4.5 ${iVoted ? 'text-[var(--vote)]' : 'group-hover:text-[var(--vote)]'}`}
-      />
+      <ChevronUp className="w-4 h-4" strokeWidth={iVoted ? 2.5 : 2} aria-hidden="true" />
       <span className="text-xs font-semibold tabular-nums leading-none">
         {formatNumber(count, bengaliDigits)}
       </span>

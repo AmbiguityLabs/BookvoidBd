@@ -268,11 +268,11 @@ export const AuthModal: React.FC = () => {
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={closeAuthModal} />
 
-      <div className="relative w-full max-w-md folio-blend text-[var(--ink)] rounded-[28px_10px_28px_10px] shadow-2xl border border-[var(--line)]/70 overflow-hidden z-10 flex flex-col animate-scale-in">
+      <div className="relative w-full max-w-md bg-[var(--surface)] text-[var(--ink)] rounded-xl shadow-2xl border border-[var(--line)] overflow-hidden z-10 flex flex-col animate-scale-in">
         {/* Header */}
-        <div className="px-6 pt-5 pb-3 flex items-center justify-between border-b border-[var(--line)]/55">
+        <div className="px-6 pt-5 pb-3 flex items-center justify-between border-b border-[var(--line)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path
                   strokeLinecap="round"
@@ -302,7 +302,7 @@ export const AuthModal: React.FC = () => {
               setPassword('');
               closeAuthModal();
             }}
-            className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer shrink-0"
             aria-label="Close"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -327,7 +327,7 @@ export const AuthModal: React.FC = () => {
           {errorMsg && (
             <div
               role="alert"
-              className="p-3.5 text-xs sm:text-sm folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] flex items-start gap-2"
+              className="p-3.5 text-xs sm:text-sm rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-[var(--danger)] flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -339,7 +339,7 @@ export const AuthModal: React.FC = () => {
           {infoMsg && !errorMsg && (
             <div
               role="status"
-              className="p-3.5 text-xs folio-slice-sm bg-[var(--brand-50)] text-[var(--brand)] leading-relaxed"
+              className="p-3.5 text-xs rounded-lg border border-[var(--brand)]/20 bg-[var(--brand-50)] text-[var(--brand)] leading-relaxed"
             >
               {infoMsg}
             </div>
@@ -348,7 +348,7 @@ export const AuthModal: React.FC = () => {
           {successMsg && (
             <div
               role="status"
-              className="p-3.5 text-xs sm:text-sm folio-slice-sm bg-[var(--ok-bg)] text-[var(--ok)] flex items-start gap-2"
+              className="p-3.5 text-xs sm:text-sm rounded-lg border border-[var(--ok)]/25 bg-[var(--ok-bg)] text-[var(--ok)] flex items-start gap-2"
             >
               <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
@@ -390,7 +390,7 @@ export const AuthModal: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   autoComplete="current-password"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl border border-[var(--line)]/85 bg-[var(--surface-subtle)]/55 focus:bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-colors"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)] transition-colors"
                 />
                 <div className="flex justify-end pt-0.5">
                   <button
@@ -412,7 +412,7 @@ export const AuthModal: React.FC = () => {
 
           {step === 'complete' && !successMsg && (
             <>
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 folio-slice-sm bg-[var(--surface-subtle)]/75 text-xs">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] text-xs">
                 <span className="truncate font-medium text-[var(--ink)]">{email.trim()}</span>
                 <button
                   type="button"

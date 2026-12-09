@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { getPublicProfile, getPublicUploaderBooks, getPublicUploaderStats } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { BookCoverVisual } from './BookCard';
-import { BookOpeningLoader } from './BookOpeningLoader';
+import { CircularLoader } from './CircularLoader';
 import { Pagination } from './Pagination';
 import type { Book } from '../../types';
 
@@ -145,7 +145,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl folio-blend text-[var(--ink)] border border-[var(--line)]/70 rounded-[32px_12px_32px_12px] shadow-elevated overflow-hidden max-h-[92vh] flex flex-col relative animate-scale-in"
+        className="w-full max-w-3xl bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl shadow-elevated overflow-hidden max-h-[92vh] flex flex-col relative animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Panoramic Banner */}
@@ -170,7 +170,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="relative z-10 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
+            className="relative z-10 w-9 h-9 rounded-lg bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 18L18 6M6 6l12 12" />
@@ -260,7 +260,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   placeholder={lang === 'bn' ? 'বই খুঁজুন...' : 'Search books...'}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full px-4 py-1.5 rounded-full bg-[var(--surface-subtle)]/75 border border-[var(--line)]/75 text-xs text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)]"
+                  className="w-full px-3.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)]"
                 />
               </div>
             )}
@@ -268,10 +268,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
           {loading || booksLoading ? (
             <div className="py-10 flex items-center justify-center">
-              <BookOpeningLoader size="md" />
+              <CircularLoader size="md" />
             </div>
           ) : error ? (
-            <div className="p-6 folio-slice bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
+            <div className="p-6 rounded-lg border border-red-500/20 bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
               <p>{error}</p>
               <button
                 type="button"
@@ -285,7 +285,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
               </button>
             </div>
           ) : books.length === 0 ? (
-            <div className="p-10 folio-slice bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
+            <div className="p-10 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
               <svg className="w-8 h-8 text-[var(--muted)] opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
@@ -305,7 +305,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                       onClose();
                       onSelectBook(book);
                     }}
-                    className="p-3.5 folio-leaf-sm bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface)] border border-transparent hover:border-[var(--brand)]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group"
+                    className="p-3.5 rounded-lg bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface)] border border-[var(--line)]/60 hover:border-[var(--brand)]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">

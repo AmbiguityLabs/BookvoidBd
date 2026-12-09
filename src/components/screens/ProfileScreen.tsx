@@ -9,7 +9,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Camera, Image as ImageIcon, Trash2, HardDrive, Infinity as InfinityIcon } from 'lucide-react';
+import { Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -20,12 +20,6 @@ import {
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
-import { getMyQuota } from '../../api/worker';
-import {
-  getPdfCacheSummary,
-  clearAllPdfCache,
-  type CachedBookMeta,
-} from '../../utils/pdfCache';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -35,7 +29,7 @@ import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
-import type { Book, UserQuota } from '../../types';
+import type { Book } from '../../types';
 import { useToast } from '../../utils/useToast';
 
 const UPLOADS_PAGE_SIZE = 10;
@@ -67,7 +61,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     refreshProfile,
   } = useAuth();
 
-  const { t, lang, setLang, formatNumber, formatDate, formatFileSize } = useI18n();
+  const { t, lang, setLang, formatNumber, formatDate } = useI18n();
   const { palette, setPalette } = useTheme();
 
   // Statistics State
@@ -78,14 +72,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [requestCount, setRequestCount] = useState<number | null>(null);
   const [pendingBooksCount, setPendingBooksCount] = useState<number>(0);
   const [readingCount, setReadingCount] = useState<number>(0);
-
-  // Live Daily Quota (GET /me/quota) & IndexedDB Device Cache
-  const [quota, setQuota] = useState<UserQuota | null>(null);
-  const [cacheSummary, setCacheSummary] = useState<{ books: CachedBookMeta[]; totalBytes: number }>({
-    books: [],
-    totalBytes: 0,
-  });
-  const [clearingCache, setClearingCache] = useState(false);
 
   // Uploaded Books
   const [uploadedBooks, setUploadedBooks] = useState<Book[]>([]);
@@ -196,37 +182,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   useEffect(() => {
     fetchUploadedBooks();
   }, [fetchUploadedBooks]);
-
-  // Fetch live daily quota & local device PDF cache summary
-  useEffect(() => {
-    let active = true;
-    if (token) {
-      getMyQuota(token)
-        .then((q) => active && setQuota(q))
-        .catch(() => active && setQuota(null));
-    } else {
-      setQuota(null);
-    }
-    getPdfCacheSummary()
-      .then((summary) => active && setCacheSummary(summary))
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
-  const handleClearDeviceCache = async () => {
-    setClearingCache(true);
-    try {
-      await clearAllPdfCache();
-      setCacheSummary({ books: [], totalBytes: 0 });
-      showFeedbackToast(
-        lang === 'bn' ? 'ডিভাইস পিডিএফ ক্যাশ পরিষ্কার করা হয়েছে।' : 'Device PDF cache cleared.'
-      );
-    } finally {
-      setClearingCache(false);
-    }
-  };
 
   useEffect(() => {
     const handleBooksChanged = () => {
@@ -719,7 +674,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   {user.bio && (
                     <p className="text-xs sm:text-sm text-[var(--muted)] mt-2 leading-relaxed max-w-lg italic">
-                      „{user.bio}“
+                      “{user.bio}”
                     </p>
                   )}
                 </div>
@@ -855,7 +810,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">
-                    {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Demands'}
+                    {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
                   </span>
                   <svg className="w-3.5 h-3.5 text-[var(--vote)] opacity-70 group-hover:opacity-100 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" />
@@ -870,117 +825,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               </a>
             </div>
           </section>
-
-          {/* Daily Quota (GET /me/quota) & Offline Device PDF Cache */}
-          {(quota || cacheSummary.totalBytes > 0) && (
-            <section
-              aria-label="Daily Quota & Device Cache"
-              className="grid grid-cols-1 md:grid-cols-2 gap-4"
-            >
-              {quota && (
-                <div className="p-5 folio-leaf-sm folio-blend border border-[var(--line)]/70 flex flex-col gap-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                      {lang === 'bn' ? 'আজকের ব্যবহার কোটা' : "Today's Usage Quota"}
-                    </h2>
-                    {quota.unlimited && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--brand-50)] text-[var(--brand)] border border-[var(--brand)]/25">
-                        <InfinityIcon className="w-3 h-3" />
-                        {lang === 'bn' ? 'আনলিমিটেড' : 'Unlimited'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    {[
-                      {
-                        label: lang === 'bn' ? 'পড়া (ভিউ)' : 'Reads',
-                        used: quota.views.used,
-                        limit: quota.views.limit,
-                      },
-                      {
-                        label: lang === 'bn' ? 'ডাউনলোড' : 'Downloads',
-                        used: quota.downloads.used,
-                        limit: quota.downloads.limit,
-                      },
-                      {
-                        label: lang === 'bn' ? 'আপলোড' : 'Uploads',
-                        used: quota.uploads.used,
-                        limit: quota.uploads.limit,
-                      },
-                      {
-                        label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending',
-                        used: quota.pending.count,
-                        limit: quota.pending.limit,
-                      },
-                    ].map((row) => {
-                      const pct =
-                        quota.unlimited || row.limit <= 0
-                          ? 0
-                          : Math.min(100, Math.round((row.used / row.limit) * 100));
-                      return (
-                        <div key={row.label} className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-[var(--muted)]">{row.label}</span>
-                            <span className="font-semibold text-[var(--ink)] tabular-nums">
-                              {formatNumber(row.used)}
-                              {quota.unlimited ? '' : ` / ${formatNumber(row.limit)}`}
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                pct >= 90 ? 'bg-[var(--danger)]' : 'bg-[var(--brand)]'
-                              }`}
-                              style={{ width: quota.unlimited ? '100%' : `${Math.max(4, pct)}%`, opacity: quota.unlimited ? 0.28 : 1 }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="p-5 folio-leaf-sm folio-blend border border-[var(--line)]/70 flex flex-col justify-between gap-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
-                      <HardDrive className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                        {lang === 'bn' ? 'ডিভাইস পিডিএফ ক্যাশ' : 'Device PDF Cache'}
-                      </h2>
-                      <p className="text-[11px] text-[var(--muted)] tabular-nums">
-                        {cacheSummary.books.length > 0
-                          ? lang === 'bn'
-                            ? `${formatNumber(cacheSummary.books.length)}টি বই · ${formatFileSize(cacheSummary.totalBytes)} সংরক্ষিত`
-                            : `${cacheSummary.books.length} ${cacheSummary.books.length === 1 ? 'book' : 'books'} · ${formatFileSize(cacheSummary.totalBytes)} cached`
-                          : lang === 'bn'
-                          ? 'এখনো কোনো বই ক্যাশ হয়নি'
-                          : 'No cached pages yet'}
-                      </p>
-                    </div>
-                  </div>
-                  {cacheSummary.totalBytes > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={clearingCache}
-                      onClick={handleClearDeviceCache}
-                    >
-                      {lang === 'bn' ? 'ক্যাশ মুছুন' : 'Clear'}
-                    </Button>
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  {lang === 'bn'
-                    ? 'পড়া পৃষ্ঠাগুলো এই ডিভাইসে ৭ দিন পর্যন্ত সংরক্ষিত থাকে, ফলে পরের বার ০ সেকেন্ডে লোড হয়।'
-                    : 'Pages you read are stored locally for up to 7 days for instant reloading.'}
-                </p>
-              </div>
-            </section>
-          )}
 
           {/* ========================================================================= */}
           {/* 3. SECTION: MY UPLOADED VOLUMES */}
@@ -1208,7 +1052,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Row 1: Language */}
               <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/35">
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                  {lang === 'bn' ? 'ভাষা (Language)' : 'Language'}
+                  {lang === 'bn' ? 'ভাষা' : 'Language'}
                 </span>
 
                 <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-subtle)]/90 text-xs font-medium">
@@ -1236,7 +1080,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {/* Row 2: Theme */}
               <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/35">
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                  {lang === 'bn' ? 'রঙিন থিম (Theme)' : 'Theme Mode'}
+                  {lang === 'bn' ? 'থিম' : 'Theme'}
                 </span>
 
                 <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-subtle)]/90 text-xs font-medium">
@@ -1256,7 +1100,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       selectedTheme === 'light' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
-                    {lang === 'bn' ? 'দিবা' : 'Light'}
+                    {lang === 'bn' ? 'লাইট' : 'Light'}
                   </button>
                   <button
                     type="button"
@@ -1265,7 +1109,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       selectedTheme === 'dark' ? 'bg-[var(--surface)] text-[var(--ink)] font-bold shadow-xs' : 'text-[var(--muted)]'
                     }`}
                   >
-                    {lang === 'bn' ? 'নিশীথ' : 'Dark'}
+                    {lang === 'bn' ? 'ডার্ক' : 'Dark'}
                   </button>
                 </div>
               </div>
@@ -1278,10 +1122,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                 <div className="flex items-center gap-2 flex-wrap">
                   {[
-                    { id: 'teal' as const, label: lang === 'bn' ? 'বনানী টিয়াল' : 'Forest Teal', color: '#0F5E54' },
-                    { id: 'indigo' as const, label: lang === 'bn' ? 'ইন্ডিগো' : 'Royal Indigo', color: '#364FC7' },
-                    { id: 'crimson' as const, label: lang === 'bn' ? 'ক্রিমসন' : 'Wine Crimson', color: '#A61E4D' },
-                    { id: 'amber' as const, label: lang === 'bn' ? 'অ্যাম্বার' : 'Warm Amber', color: '#B45309' },
+                    { id: 'teal' as const, label: lang === 'bn' ? 'টিয়াল' : 'Teal', color: '#0F5E54' },
+                    { id: 'indigo' as const, label: lang === 'bn' ? 'ইন্ডিগো' : 'Indigo', color: '#364FC7' },
+                    { id: 'crimson' as const, label: lang === 'bn' ? 'ক্রিমসন' : 'Crimson', color: '#A61E4D' },
+                    { id: 'amber' as const, label: lang === 'bn' ? 'অ্যাম্বার' : 'Amber', color: '#B45309' },
                   ].map((p) => (
                     <button
                       key={p.id}
@@ -1310,7 +1154,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)] transition-colors"
               >
                 <span className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                  {lang === 'bn' ? 'বিজ্ঞপ্তি ও নোটিফিকেশন' : 'Notifications'}
+                  {lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 </span>
                 <div className="flex items-center gap-2">
                   {unreadCount > 0 && (
@@ -1322,14 +1166,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 </div>
               </button>
 
-              {/* Row 4: Sign Out */}
+              {/* Row 5: Sign Out */}
               <button
                 type="button"
                 onClick={signOut}
                 className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-red-500/5 transition-colors text-red-600 dark:text-red-400"
               >
                 <span className="text-xs sm:text-sm font-semibold">
-                  {lang === 'bn' ? 'অ্যাকাউন্ট থেকে সাইন-আউট' : 'Sign Out'}
+                  {lang === 'bn' ? 'সাইন আউট' : 'Sign Out'}
                 </span>
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
@@ -1506,7 +1350,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       <Modal
         isOpen={isNotifModalOpen}
         onClose={() => setIsNotifModalOpen(false)}
-        title={lang === 'bn' ? 'বিজ্ঞপ্তি ও নোটিফিকেশন' : 'Notifications'}
+        title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
         maxWidth="md"
       >
         <div className="flex flex-col gap-4 max-h-[60vh] overflow-y-auto">

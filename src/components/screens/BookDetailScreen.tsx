@@ -19,7 +19,6 @@ import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
-import { getBookCacheMeta, makePdfCacheKey, type CachedBookMeta } from '../../utils/pdfCache';
 import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
 import { Rating } from '../ui/Rating';
@@ -45,7 +44,6 @@ import {
   Bookmark,
   Heart,
   Share2,
-  Zap,
   ArrowLeft,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
@@ -76,7 +74,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const { user, token, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
   const { config } = useAppConfig();
-  const [cachedMeta, setCachedMeta] = useState<CachedBookMeta | null>(null);
 
   const [book, setBook] = useState<Book>(initialBook);
   const [bookmarked, setBookmarked] = useState(false);
@@ -239,10 +236,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setUploaderProfile(null);
     }
 
-    getBookCacheMeta(makePdfCacheKey(initialBook.id, initialBook.sha256))
-      .then((meta) => active && setCachedMeta(meta))
-      .catch(() => active && setCachedMeta(null));
-
     return () => {
       active = false;
       downloadAbortRef.current?.abort();
@@ -282,7 +275,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setBookmarked(next);
     showToast(
       next
-        ? (lang === 'bn' ? 'বইটি বুকমার্কে সংরক্ষণ করা হয়েছে' : 'Volume saved to bookmarks')
+        ? (lang === 'bn' ? 'বইটি বুকমার্কে সংরক্ষণ করা হয়েছে' : 'Book saved to bookmarks')
         : (lang === 'bn' ? 'বুকমার্ক সরানো হয়েছে' : 'Removed from bookmarks')
     );
     try {
@@ -354,7 +347,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     if (isDownloading) return;
 
     if (!user || !token) {
-      showToast(lang === 'bn' ? 'ডাউনলোড করার জন্য অনুগ্রহ করে প্রথমে প্রবেশ করুন।' : 'Please sign in to download this volume.');
+      showToast(lang === 'bn' ? 'ডাউনলোড করতে আগে সাইন ইন করুন।' : 'Please sign in to download this book.');
       openAuthModal('signin');
       return;
     }
@@ -371,7 +364,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setIsDownloading(true);
       setDownloadState({
         progress: 0.08,
-        statusLabel: lang === 'bn' ? 'নিরাপত্তা যাচাই ও কালি প্রস্তুত হচ্ছে…' : 'Verifying security…',
+        statusLabel: lang === 'bn' ? 'ডাউনলোড প্রস্তুত হচ্ছে…' : 'Preparing download…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
       });
@@ -384,7 +377,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       setDownloadState({
         progress: 0.22,
-        statusLabel: lang === 'bn' ? 'অনুমোদিত কপি প্রস্তুত হচ্ছে…' : 'Preparing authorized copy…',
+        statusLabel: lang === 'bn' ? 'ফাইল প্রস্তুত হচ্ছে…' : 'Preparing file…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
       });
@@ -404,7 +397,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         try {
           setDownloadState({
             progress: 0.28,
-            statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+            statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
             loadedBytes: 0,
             totalBytes: book.size_bytes || null,
           });
@@ -433,7 +426,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 1 - Math.exp(-received / (1024 * 1024));
                   setDownloadState({
                     progress: 0.28 + 0.68 * frac,
-                    statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষর ও ডাউনলোড চলছে…' : 'Signing & downloading…',
+                    statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
                     loadedBytes: received,
                     totalBytes: expectedTotal > 0 ? expectedTotal : null,
                   });
@@ -453,7 +446,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
             setDownloadState({
               progress: 1,
-              statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
+              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
               loadedBytes: received,
               totalBytes: expectedTotal > 0 ? expectedTotal : received,
             });
@@ -466,7 +459,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             savedDirectly = true;
             setDownloadState({
               progress: 1,
-              statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ফাইল সংরক্ষিত' : 'Authorized · File saved',
+              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
               loadedBytes: blob.size,
               totalBytes: blob.size,
             });
@@ -483,7 +476,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         triggerBrowserSave(ticketUrl, filename);
         setDownloadState({
           progress: 1,
-          statusLabel: lang === 'bn' ? 'স্বত্বাধিকার স্বাক্ষরিত · ডাউনলোড শুরু' : 'Authorized · Download started',
+          statusLabel: lang === 'bn' ? 'ডাউনলোড শুরু হয়েছে' : 'Download started',
           loadedBytes: book.size_bytes || 0,
           totalBytes: book.size_bytes || null,
         });
@@ -498,7 +491,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
       console.error('Download ticket failure:', err);
       setDownloadState(null);
-      let errMsg = lang === 'bn' ? 'ডাউনলোড করতে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
+      let errMsg = lang === 'bn' ? 'ডাউনলোড করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
       if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
         errMsg = err.detail;
       }
@@ -921,14 +914,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               </button>
             </div>
           </div>
-
-          {/* Instant Cache Indicator */}
-          {cachedMeta && cachedMeta.cachedBytes > 0 && (
-            <div className="inline-flex items-center gap-1.5 text-xs text-[var(--brand)] font-medium">
-              <AnimatedIcon icon={Zap} motion="pulse" className="w-3.5 h-3.5" />
-              <span>{t.book.cachedReady(formatFileSize(cachedMeta.cachedBytes))}</span>
-            </div>
-          )}
 
           {/* Live Inline Download Progress Desk */}
           {downloadState && (

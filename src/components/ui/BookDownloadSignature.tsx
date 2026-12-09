@@ -309,7 +309,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             fontWeight="700"
             letterSpacing="0.9"
           >
-            {lang === 'bn' ? 'স্বত্বাধিকার · EX LIBRIS' : 'EX LIBRIS · RIGHTS'}
+            {lang === 'bn' ? 'ব্যক্তিগত কপি · EX LIBRIS' : 'EX LIBRIS'}
           </text>
           <line x1="162" y1="47" x2="229" y2="47" stroke="var(--line)" strokeWidth="0.7" />
 
@@ -330,7 +330,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
           {/* Signature Baseline */}
           <line x1="154" y1="108" x2="237" y2="108" stroke="var(--muted)" strokeOpacity="0.45" strokeWidth="0.75" />
           <text x="155" y="118" fill="var(--text-muted)" fontSize="5.8">
-            {lang === 'bn' ? 'পাঠকের স্বাক্ষর' : 'Authorized Signatory'}
+            {lang === 'bn' ? 'পাঠকের স্বাক্ষর' : 'Reader Signature'}
           </text>
 
           {/* Live Ink Signature Path (Stroke strictly follows real progress) */}

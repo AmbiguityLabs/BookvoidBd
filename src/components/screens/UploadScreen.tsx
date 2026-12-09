@@ -956,7 +956,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {isAdminOrMod && (
             <div className="p-3.5 folio-slice-sm bg-amber-500/10">
               <Checkbox
-                label={lang === 'bn' ? 'প্রশাসক হিসেবে তাৎক্ষণিক অনুমোদন করুন' : 'Auto-approve immediately as staff/curator'}
+                label={lang === 'bn' ? 'সরাসরি অনুমোদন করুন' : 'Approve immediately'}
                 checked={autoApproveAsAdmin}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAutoApproveAsAdmin(e.target.checked)}
               />
@@ -986,7 +986,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               {!user
                 ? (lang === 'bn' ? 'প্রথমে লগইন করুন' : 'Sign In to Upload')
                 : matchedSession
-                ? (lang === 'bn' ? 'আপলোড রিজিউম করুন' : 'Resume Upload')
+                ? (lang === 'bn' ? 'আপলোড চালিয়ে যান' : 'Resume Upload')
                 : (t.upload?.uploadBtn || 'Submit for Moderation')}
             </Button>
           </div>
@@ -1051,7 +1051,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </h2>
             <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1.5">
               {isAutoApproved
-                ? (lang === 'bn' ? 'বইটি অনুমোদিত হয়ে ক্যাটালগে যুক্ত হয়েছে।' : 'Volume has been approved and published to the catalog.')
+                ? (lang === 'bn' ? 'বইটি অনুমোদিত হয়ে লাইব্রেরিতে যুক্ত হয়েছে।' : 'Book has been approved and added to the library.')
                 : (t.upload?.successPendingDesc || 'Your book has been received and queued for review.')}
             </p>
           </div>

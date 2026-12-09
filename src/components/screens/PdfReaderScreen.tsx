@@ -37,7 +37,6 @@ import {
   Sun,
   WifiOff,
   X,
-  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -60,7 +59,6 @@ import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
 import {
   PDF_CACHE_CHUNK_SIZE,
-  getBookCacheMeta,
   makePdfCacheKey,
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
@@ -118,9 +116,6 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     () => readUrlPageHint() || readLocalPageHint(book.id) || 1
   );
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1.414);
-  const [usedDeviceCache, setUsedDeviceCache] = useState<boolean>(false);
-  const [cachedBytes, setCachedBytes] = useState<number>(0);
-  const [totalBytes, setTotalBytes] = useState<number>(book.size_bytes || 0);
 
   // Navigation & UI overlays
   const [scrubPage, setScrubPage] = useState<number | null>(null);
@@ -357,18 +352,6 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           ticket.max_chunk_bytes || (config.read.max_chunk_mb || 4) * 1024 * 1024;
         const cacheKey = makePdfCacheKey(book.id, resolvedSha);
 
-        setTotalBytes(resolvedSize);
-
-        if (resolvedTtl > 0) {
-          const existingMeta = await getBookCacheMeta(cacheKey);
-          if (!cancelled && existingMeta) {
-            setCachedBytes(
-              Math.min(resolvedSize || existingMeta.sizeBytes, existingMeta.cachedBytes)
-            );
-            if (existingMeta.cachedBytes > 0) setUsedDeviceCache(true);
-          }
-        }
-
         setLoadingStage('document');
 
         if (resolvedSize > 0) {
@@ -385,11 +368,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             },
             maxChunkBytes,
             ticketManager,
-            onCacheActivity: (delta, fromCache) => {
-              if (cancelled) return;
-              if (fromCache) setUsedDeviceCache(true);
-              if (delta > 0) setCachedBytes((prev) => Math.min(resolvedSize, prev + delta));
-            },
+            onCacheActivity: () => {},
             onConnectionState: (state) => {
               if (!cancelled) setConnectionState(state);
             },
@@ -739,9 +718,6 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       setInlineBanner(classifyReaderError(err, lang));
     }
   };
-
-  const cachePercent =
-    totalBytes > 0 ? Math.min(100, Math.round((cachedBytes / totalBytes) * 100)) : 0;
 
   return (
     <div
@@ -1199,16 +1175,6 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 className="w-full accent-[var(--brand)] cursor-pointer"
               />
             </div>
-
-            {totalBytes > 0 && cachedBytes > 0 && (
-              <div className={`pt-2 border-t flex items-center justify-between text-[11px] ${palette.border} ${palette.muted}`}>
-                <span className="inline-flex items-center gap-1">
-                  <Zap className="w-3 h-3 text-[var(--brand)]" />
-                  {lang === 'bn' ? 'ডিভাইস ক্যাশ' : 'Device cache'}
-                </span>
-                <span className="font-mono tabular-nums">{cachePercent}%</span>
-              </div>
-            )}
           </div>
         </>
       )}
@@ -1405,19 +1371,12 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                       : 'Opening…'}
                   </span>
                 </p>
-                <p className={`inline-flex items-center justify-center gap-1 text-xs ${palette.muted}`}>
-                  {usedDeviceCache ? (
-                    <>
-                      <Zap className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
-                      <span>{lang === 'bn' ? 'ক্যাশ থেকে দ্রুত লোড' : 'Loading from cache'}</span>
-                    </>
-                  ) : book.size_bytes > 0 ? (
-                    <>
-                      <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{formatFileSize(book.size_bytes)}</span>
-                    </>
-                  ) : null}
-                </p>
+                {book.size_bytes > 0 && (
+                  <p className={`inline-flex items-center justify-center gap-1 text-xs ${palette.muted}`}>
+                    <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{formatFileSize(book.size_bytes)}</span>
+                  </p>
+                )}
               </div>
             </div>
           )}

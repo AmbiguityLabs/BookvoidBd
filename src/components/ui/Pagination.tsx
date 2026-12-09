@@ -93,10 +93,10 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasPrevPage}
           onClick={() => hasPrevPage && onPageChange(currentPage - 1)}
           aria-label={lang === 'bn' ? 'আগের পাতা' : 'Previous page'}
-          className={`min-h-[40px] px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
             hasPrevPage
-              ? 'bg-[var(--surface-subtle)]/80 hover:bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)]/70 hover:border-[var(--brand)] cursor-pointer'
-              : 'bg-[var(--surface-subtle)]/40 text-[var(--muted)]/40 cursor-not-allowed opacity-50'
+              ? 'bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] cursor-pointer'
+              : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-50'
           }`}
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -129,7 +129,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => onPageChange(pageNum)}
-                  className={`min-w-[40px] min-h-[40px] px-2 rounded-full text-xs sm:text-sm tabular-nums font-semibold transition-colors cursor-pointer ${
+                  className={`min-w-[38px] min-h-[38px] px-2 rounded-lg text-xs sm:text-sm tabular-nums font-semibold transition-colors cursor-pointer ${
                     isActive
                       ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
                       : 'bg-transparent hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
@@ -148,10 +148,10 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasNextPage}
           onClick={() => hasNextPage && onPageChange(currentPage + 1)}
           aria-label={lang === 'bn' ? 'পরের পাতা' : 'Next page'}
-          className={`min-h-[40px] px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
             hasNextPage
               ? 'bg-[var(--brand)] hover:opacity-90 text-[var(--brand-ink)] cursor-pointer'
-              : 'bg-[var(--surface-subtle)]/40 text-[var(--muted)]/40 cursor-not-allowed opacity-50'
+              : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-50'
           }`}
         >
           <span>{lang === 'bn' ? 'পরের পাতা' : 'Next'}</span>

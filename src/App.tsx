@@ -11,8 +11,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
-import { OfflineBanner } from './components/ui/States';
-import { BookOpeningLoader } from './components/ui/BookOpeningLoader';
+import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -293,7 +292,7 @@ function MainApp() {
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-gradient-to-r from-[var(--brand-50)]/70 via-[var(--brand-50)] to-[var(--brand-50)]/70 border-b border-[var(--line)]/60 px-4 py-2 text-xs sm:text-sm text-center text-[var(--brand)] animate-fade-in">
+        <div className="bg-[var(--surface-subtle)] border-b border-[var(--line)] px-4 py-2 text-xs sm:text-sm text-center text-[var(--ink)]">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -308,8 +307,8 @@ function MainApp() {
       <main className="flex-1 w-full" id="main-content">
         <Suspense
           fallback={
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center animate-fade-in">
-              <BookOpeningLoader size="lg" />
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center">
+              <BookOpeningLoader size="md" />
             </div>
           }
         >

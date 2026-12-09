@@ -16,7 +16,7 @@ import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
-import { EmptyState, ErrorState, BookOpeningLoader } from '../ui/States';
+import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useToast } from '../../utils/useToast';
 
@@ -220,7 +220,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-fade-in"
         >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
@@ -252,15 +252,15 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       {/* Filtering & Sorting Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Status Filter Segmented Control */}
-        <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full">
+        <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
           <button
             onClick={() => {
               setStatusFilter('open');
               setCurrentPage(1);
             }}
-            className={`min-h-[38px] px-4 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+            className={`min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               statusFilter === 'open'
-                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
@@ -271,9 +271,9 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
               setStatusFilter('fulfilled');
               setCurrentPage(1);
             }}
-            className={`min-h-[38px] px-4 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+            className={`min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               statusFilter === 'fulfilled'
-                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
@@ -291,7 +291,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
                 setCurrentPage(1);
               }}
               aria-label="Category filter"
-              className="min-h-[38px] px-4 py-1 text-xs rounded-full bg-[var(--surface)]/85 border border-[var(--line)]/80 text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
+              className="min-h-[38px] px-3.5 py-1 text-xs rounded-lg bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
             >
               <option value="">{t.demand.allCategories}</option>
               {categories.map((c) => (
@@ -309,7 +309,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
               setCurrentPage(1);
             }}
             aria-label="Sort order"
-            className="min-h-[38px] px-4 py-1 text-xs rounded-full bg-[var(--surface)]/85 border border-[var(--line)]/80 text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
+            className="min-h-[38px] px-3.5 py-1 text-xs rounded-lg bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
           >
             <option value="votes">{t.demand.sortByVotes}</option>
             <option value="new">{t.demand.sortByNew}</option>
@@ -319,24 +319,17 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
 
       {/* Main Demands List */}
       {loading ? (
-        <div className="relative py-2 animate-fade-in">
-          <div className="divide-y divide-[var(--line)]/60 opacity-35 pointer-events-none" aria-hidden="true">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="p-4 sm:p-5 flex items-center justify-between gap-4">
-                <div className="flex flex-col gap-2 flex-1">
-                  <div className="h-3 bg-[var(--surface-subtle)] rounded-full w-24 shimmer-paper" />
-                  <div className="h-5 bg-[var(--surface-subtle)] rounded-full w-2/3 shimmer-paper" />
-                  <div className="h-3.5 bg-[var(--surface-subtle)] rounded-full w-1/3 shimmer-paper" />
-                </div>
-                <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] folio-slice-sm shrink-0 shimmer-paper" />
+        <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] animate-fade-in" aria-hidden="true">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="p-4 sm:p-5 flex items-center justify-between gap-4">
+              <div className="flex flex-col gap-2 flex-1">
+                <div className="h-3 bg-[var(--surface-subtle)] rounded w-24 shimmer-paper" />
+                <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3 shimmer-paper" />
+                <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-1/3 shimmer-paper" />
               </div>
-            ))}
-          </div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="p-8 rounded-full folio-halo">
-              <BookOpeningLoader size="md" />
+              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-lg shrink-0 shimmer-paper" />
             </div>
-          </div>
+          ))}
         </div>
       ) : error ? (
         <ErrorState message={error} onRetry={loadRequests} />
@@ -352,7 +345,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         />
       ) : (
         <div className="flex flex-col gap-5">
-          <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
+          <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
             {requests.map((req, idx) => {
               const isTop = idx === 0 && currentPage === 1 && statusFilter === 'open' && req.vote_count > 0;
               return (
@@ -452,7 +445,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       >
         <form onSubmit={handleCreateRequest} className="flex flex-col gap-4">
           {formError && (
-            <div className="p-3.5 folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium leading-relaxed">
+            <div className="p-3.5 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium leading-relaxed">
               {formError}
             </div>
           )}

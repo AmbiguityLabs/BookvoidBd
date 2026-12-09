@@ -115,7 +115,7 @@ export function classifyReaderError(err: unknown, lang: 'bn' | 'en'): ReaderFata
         message:
           lang === 'bn'
             ? 'এই বইটির পিডিএফ ফাইল সার্ভারে পাওয়া যায়নি।'
-            : 'The PDF file for this volume could not be found.',
+            : 'The PDF file for this book could not be found.',
       };
     }
     if (s === 410) {
@@ -142,8 +142,8 @@ export function classifyReaderError(err: unknown, lang: 'bn' | 'en'): ReaderFata
       status: 0,
       message:
         lang === 'bn'
-          ? 'ইন্টারনেট সংযোগ বিচ্ছিন্ন। আগে পড়া ক্যাশড পৃষ্ঠাগুলো দেখতে পারবেন।'
-          : 'You are offline. Previously cached pages remain readable.',
+          ? 'ইন্টারনেট সংযোগ বিচ্ছিন্ন। আগে খোলা পৃষ্ঠাগুলো অফলাইনে পড়া যাবে।'
+          : 'You are offline. Previously opened pages remain readable.',
     };
   }
 

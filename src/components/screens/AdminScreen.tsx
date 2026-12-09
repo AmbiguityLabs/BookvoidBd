@@ -484,7 +484,7 @@ export const AdminScreen: React.FC = () => {
             <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-y-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.1" d="M5 15l7-7 7 7" />
             </svg>
-            <span>{lang === 'bn' ? 'চাহিদা কিউ' : 'Demand Queue'}</span>
+            <span>{lang === 'bn' ? 'চাহিদা' : 'Requests'}</span>
           </button>
           <button
             onClick={() => setActiveTab('categories')}
@@ -510,7 +510,7 @@ export const AdminScreen: React.FC = () => {
             <svg className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197" />
             </svg>
-            <span>{lang === 'bn' ? 'ইউজার' : 'Readers'}</span>
+            <span>{lang === 'bn' ? 'পাঠক' : 'Readers'}</span>
           </button>
           <button
             onClick={() => setActiveTab('settings')}
@@ -588,8 +588,6 @@ export const AdminScreen: React.FC = () => {
                           </p>
                           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mt-1.5 tabular-nums">
                             <span>{formatFileSize(book.size_bytes || 0)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono text-[11px] truncate max-w-[200px]">SHA: {book.sha256?.slice(0, 10)}...</span>
                           </div>
                         </div>
                       </div>
@@ -784,7 +782,7 @@ export const AdminScreen: React.FC = () => {
               {/* Categories Table */}
               <div className="folio-leaf folio-blend border border-[var(--line)]/70 overflow-hidden shadow-xs">
                 <div className="px-5 py-3.5 border-b border-[var(--line)]/70 font-bold text-sm font-serif">
-                  {lang === 'bn' ? `বিদ্যমান ক্যাটাগরি তালিকা (${categories.length})` : `Category Taxonomy (${categories.length})`}
+                  {lang === 'bn' ? `বিদ্যমান ক্যাটাগরি (${categories.length})` : `Categories (${categories.length})`}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
@@ -977,7 +975,7 @@ export const AdminScreen: React.FC = () => {
               {settings && (
                 <div className="p-6 folio-leaf folio-blend border border-[var(--line)]/70 shadow-xs flex flex-col gap-4">
                   <h3 className="text-base font-bold text-[var(--ink)] font-serif">
-                    {lang === 'bn' ? 'সাইট কনফিগারেশন সেটিংস' : 'System & Feature Gates'}
+                    {lang === 'bn' ? 'সাইট সেটিংস' : 'Site Settings'}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="flex items-center justify-between p-3.5 folio-leaf-sm border border-[var(--line)]/65">
@@ -1132,7 +1130,7 @@ export const AdminScreen: React.FC = () => {
       >
         <form onSubmit={handleConfirmReject} className="flex flex-col gap-4">
           <p className="text-sm text-[var(--ink)]">
-            {lang === 'bn' ? 'বই:' : 'Volume:'} <strong>{rejectingBook?.title}</strong>
+            {lang === 'bn' ? 'বই:' : 'Book:'} <strong>{rejectingBook?.title}</strong>
           </p>
           <Textarea
             label={t.admin?.rejectReasonPrompt || 'Reason for rejection'}

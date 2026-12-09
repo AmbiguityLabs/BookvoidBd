@@ -325,14 +325,14 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div
-        className="w-full max-w-2xl folio-blend text-[var(--ink)] border border-[var(--line)]/80 rounded-[28px_10px_28px_10px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+        className="w-full max-w-2xl bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - Clean & Minimal */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-[var(--line)]/70 bg-[var(--surface)]/75 shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-[var(--line)] bg-[var(--surface)] shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
-              <Crop className="w-4.4 h-4.4" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
+              <Crop className="w-4 h-4" />
             </div>
             <h2 className="text-base font-display font-bold text-[var(--ink)]">
               {lang === 'bn'
@@ -361,7 +361,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             <button
               type="button"
               onClick={() => filePickerRef.current?.click()}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 bg-[var(--bg)]/80 text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--line)]/75 transition-colors cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--line)] transition-colors cursor-pointer"
               title={lang === 'bn' ? 'ছবি আপলোড বা পরিবর্তন করুন' : 'Upload or change photo'}
             >
               <Upload className="w-3.5 h-3.5 text-[var(--brand)]" />
@@ -372,10 +372,10 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCompare((v) => !v)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                   showCompare
                     ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-                    : 'bg-[var(--bg)]/80 text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--line)]/75'
+                    : 'bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--line)]'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -386,7 +386,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg)] transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
@@ -397,21 +397,21 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
         {/* Workspace Canvas */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-center gap-4">
           {errorMsg && (
-            <div role="alert" className="w-full max-w-md px-4 py-2.5 folio-slice-sm bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium text-center">
+            <div role="alert" className="w-full max-w-md px-4 py-2.5 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-[var(--danger)] text-xs font-medium text-center">
               {errorMsg}
             </div>
           )}
           <div
             ref={containerRef}
             style={{ aspectRatio: getContainerAspectRatio() }}
-            className={`relative w-full ${isWideRatio ? 'max-w-[480px] sm:max-w-[560px] max-h-[46vh]' : 'max-w-[280px] sm:max-w-[340px] max-h-[50vh]'} folio-leaf-sm overflow-hidden bg-neutral-950 border-2 border-[var(--brand)] shadow-lg select-none flex items-center justify-center`}
+            className={`relative w-full ${isWideRatio ? 'max-w-[480px] sm:max-w-[560px] max-h-[46vh]' : 'max-w-[280px] sm:max-w-[340px] max-h-[50vh]'} rounded-lg overflow-hidden bg-neutral-950 border-2 border-[var(--brand)] shadow-lg select-none flex items-center justify-center`}
           >
             {!img && !busy ? (
               <div
                 onClick={() => filePickerRef.current?.click()}
                 className="w-full h-full flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-neutral-900/80 transition-colors group select-none"
               >
-                <div className="w-12 h-12 rounded-full bg-[var(--brand)]/15 text-[var(--brand)] flex items-center justify-center mb-3">
+                <div className="w-12 h-12 rounded-xl bg-[var(--brand)]/15 text-[var(--brand)] flex items-center justify-center mb-3">
                   <Upload className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-semibold text-white">
@@ -465,11 +465,11 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
           {/* Controls Bar */}
           <div className="w-full max-w-md flex flex-col gap-3">
             {/* Zoom Slider */}
-            <div className="flex items-center gap-3 bg-[var(--bg)]/80 px-3.5 py-1.5 rounded-full border border-[var(--line)]/75">
+            <div className="flex items-center gap-3 bg-[var(--surface-subtle)] px-3.5 py-1.5 rounded-lg border border-[var(--line)]">
               <button
                 type="button"
                 onClick={() => setZoom((z) => clamp(z - 0.15, 1, 3))}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
                 title="Zoom Out"
               >
                 <ZoomOut className="w-4 h-4" />
@@ -486,7 +486,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setZoom((z) => clamp(z + 0.15, 1, 3))}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
                 title="Zoom In"
               >
                 <ZoomIn className="w-4 h-4" />
@@ -497,15 +497,15 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               {/* Aspect Ratio Buttons */}
               {mode === 'banner' ? (
-                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full">
+                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)] rounded-lg border border-[var(--line)]">
                   {(['3:1', '16:9', '2:1', 'free'] as RatioKey[]).map((rKey) => (
                     <button
                       key={rKey}
                       type="button"
                       onClick={() => setRatio(rKey)}
-                      className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                      className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                         ratio === rKey
-                          ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs'
+                          ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
                     >
@@ -520,15 +520,15 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                   ))}
                 </div>
               ) : mode !== 'avatar' ? (
-                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full">
+                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)] rounded-lg border border-[var(--line)]">
                   {(['2:3', '3:4', '1:1', 'free'] as RatioKey[]).map((rKey) => (
                     <button
                       key={rKey}
                       type="button"
                       onClick={() => setRatio(rKey)}
-                      className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                      className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                         ratio === rKey
-                          ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs'
+                          ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
                     >
@@ -543,8 +543,8 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full">
-                  <span className="min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-xs flex items-center">
+                <div className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)] rounded-lg border border-[var(--line)]">
+                  <span className="min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-md bg-[var(--brand)] text-[var(--brand-ink)] flex items-center">
                     1:1
                   </span>
                 </div>
@@ -554,7 +554,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={rotateClockwise}
-                  className="min-h-[40px] px-3.5 py-1.5 bg-[var(--surface)]/85 border border-[var(--line)]/75 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <RotateCw className="w-3.5 h-3.5 text-[var(--brand)]" />
                   <span>90°</span>
@@ -563,9 +563,9 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={resetAdjustments}
-                  className="group min-h-[40px] px-3.5 py-1.5 bg-[var(--surface)]/85 border border-[var(--line)]/75 text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-rotate-90" />
+                  <RefreshCw className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
                 </button>
               </div>
@@ -574,11 +574,11 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-[var(--line)]/70 bg-[var(--surface)]/75 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg)] rounded-full transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] rounded-lg transition-colors cursor-pointer"
           >
             {lang === 'bn' ? 'বাতিল' : 'Cancel'}
           </button>
@@ -588,12 +588,12 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
             disabled={!img || busy}
             onClick={handleApply}
             aria-busy={busy}
-            className="group min-h-[44px] px-6 py-2 text-xs sm:text-sm font-bold bg-[var(--brand)] text-[var(--brand-ink)] rounded-full shadow-sm hover:opacity-95 transition-transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+            className="min-h-[44px] px-6 py-2 text-xs sm:text-sm font-bold bg-[var(--brand)] text-[var(--brand-ink)] rounded-lg hover:opacity-95 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
           >
             {busy ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
             ) : (
-              <Check className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />
+              <Check className="w-4 h-4" />
             )}
             <span>{lang === 'bn' ? 'প্রয়োগ করুন' : 'Apply'}</span>
           </button>

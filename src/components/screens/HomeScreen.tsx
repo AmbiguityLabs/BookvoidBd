@@ -27,7 +27,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const { user } = useAuth();
   const uid = user?.id;
-  const { t, formatNumber } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
 
   const [searchInput, setSearchInput] = useState('');
   const [allCategories, setAllCategories] = useState<Category[]>([]);
@@ -447,7 +447,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   {t.home.contributeCta}
                 </span>
                 <span className="text-xs text-[var(--muted)] truncate">
-                  {t.upload.fileRequirements}
+                  {lang === 'bn' ? 'লাইব্রেরিতে নতুন বই যোগ করুন' : 'Contribute a book to the library'}
                 </span>
               </div>
               <span className="text-sm font-medium text-[var(--brand)] shrink-0" aria-hidden="true">

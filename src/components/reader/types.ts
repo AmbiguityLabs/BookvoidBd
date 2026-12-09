@@ -32,7 +32,7 @@ export const DOUBLE_TAP_ZOOM = 2.0;
 export const PAGE_GAP_PX = 16;
 export const VIRTUAL_OVERSCAN_PAGES = 3; // DOM slots mounted above/below viewport
 export const RENDER_WINDOW_PAGES = 2;    // Canvases kept rasterized around visible range
-export const PROGRESS_DEBOUNCE_MS = 5000;
+export const PROGRESS_DEBOUNCE_MS = 25000;
 
 /**
  * Mobile GPU safety limits:

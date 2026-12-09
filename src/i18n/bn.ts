@@ -108,7 +108,7 @@ export const bn: TranslationDict = {
     reviews: 'রিভিউ',
     writeReview: 'রিভিউ',
     yourRating: 'রেটিং',
-    reviewPlaceholder: 'সংক্ষিপ্ত মতামত...',
+    reviewPlaceholder: 'আপনার মতামত লিখুন...',
     submitReview: 'পোস্ট',
     noReviewsYet: 'রিভিউ নেই',
     relatedBooks: 'আরও এমন বই',

@@ -106,7 +106,7 @@ export const en = {
     reviews: 'Reviews',
     writeReview: 'Review',
     yourRating: 'Rate',
-    reviewPlaceholder: 'Short thought...',
+    reviewPlaceholder: 'Write your review...',
     submitReview: 'Post',
     noReviewsYet: 'No reviews yet',
     relatedBooks: 'More like this',

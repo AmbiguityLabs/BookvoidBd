@@ -185,6 +185,12 @@ export interface BookCollection {
   isSamplePreview?: boolean;
 }
 
+export interface ReaderPlaylistContext {
+  collection: BookCollection;
+  items: CollectionBookItem[];
+  currentIndex: number;
+}
+
 export type ReportTargetType = 'book' | 'review' | 'user' | 'collection';
 export type ReportReason = 'copyright' | 'inappropriate' | 'broken_file' | 'spam' | 'other';
 

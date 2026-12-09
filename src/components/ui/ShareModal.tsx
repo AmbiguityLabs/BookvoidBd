@@ -24,7 +24,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onClose,
   onToast,
 }) => {
-  const { lang, formatNumber } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
   const { config } = useAppConfig();
   const [copied, setCopied] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
@@ -204,7 +204,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
           <button
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t.states.close}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

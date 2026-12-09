@@ -4,8 +4,10 @@ import {
   ArrowUp,
   ArrowDown,
   Bookmark,
-  BookOpen,
+  Check,
   Edit3,
+  ListVideo,
+  Play,
   Plus,
   Search,
   Share2,
@@ -17,24 +19,30 @@ import type {
   CollectionAccentTone,
   CollectionBookItem,
   CollectionKind,
+  ReaderPlaylistContext,
 } from '../../types';
 import {
   getPublicCollections,
+  getMyCollections,
   getCollectionDetail,
   createCollection,
   updateCollection,
   deleteCollection,
   removeBookFromCollection,
   reorderCollectionBooks,
+  updateCollectionBookItem,
   toggleCollectionSave,
   buildCatalogPreviewCollections,
 } from '../../api/collections';
 import { supabase } from '../../api/supabase';
+import { readLocalPageHint } from '../../api/readerTransport';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useToast } from '../../utils/useToast';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { Input } from '../ui/Input';
 import { BookCoverVisual } from '../ui/BookCard';
 import { EmptyState, ErrorState } from '../ui/States';
 import {
@@ -48,7 +56,7 @@ import { AddToCollectionModal } from '../ui/AddToCollectionModal';
 interface CollectionsScreenProps {
   initialCollectionIdOrSlug?: string | null;
   onSelectBook: (book: Book) => void;
-  onQuickRead?: (book: Book) => void;
+  onQuickRead?: (book: Book, playlist?: ReaderPlaylistContext) => void;
   onOpenCollectionRoute?: (idOrSlug: string | null) => void;
 }
 
@@ -66,6 +74,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   const detailSeqRef = useRef(0);
 
   // Directory State
+  const [dirScope, setDirScope] = useState<'public' | 'mine'>('public');
   const [collections, setCollections] = useState<BookCollection[]>([]);
   const [loadingDir, setLoadingDir] = useState(true);
   const [dirError, setDirError] = useState<string | null>(null);
@@ -75,11 +84,18 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
-  // Detail State
+  // Detail / Playlist State
   const [activeCollection, setActiveCollection] = useState<BookCollection | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [manageOrderMode, setManageOrderMode] = useState(false);
+  const [playlistFilter, setPlaylistFilter] = useState('');
+
+  // Inline Part/Note Editor State
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editVolumeLabel, setEditVolumeLabel] = useState('');
+  const [editCuratorNote, setEditCuratorNote] = useState('');
+  const [savingItemMeta, setSavingItemMeta] = useState(false);
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -102,6 +118,52 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       setDirError(null);
     }
     try {
+      if (dirScope === 'mine') {
+        if (!user) {
+          if (seq === dirSeqRef.current) {
+            setCollections([]);
+            setIsSampleMode(false);
+            setDirError(null);
+          }
+          return;
+        }
+        const { owned, saved } = await getMyCollections(user.id);
+        if (seq !== dirSeqRef.current) return;
+
+        // Deduplicate owned + saved playlists
+        const seen = new Set<string>();
+        let merged = [...owned, ...saved].filter((c) => {
+          if (seen.has(c.id)) return false;
+          seen.add(c.id);
+          return true;
+        });
+
+        if (kindFilter !== 'all') {
+          merged = merged.filter((c) => c.kind === kindFilter);
+        }
+        if (debouncedSearch.trim()) {
+          const q = debouncedSearch.trim().toLowerCase();
+          merged = merged.filter(
+            (c) =>
+              c.name.toLowerCase().includes(q) ||
+              (c.author_focus || '').toLowerCase().includes(q) ||
+              (c.description || '').toLowerCase().includes(q)
+          );
+        }
+        if (sortBy === 'newest') {
+          merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
+        } else if (sortBy === 'books') {
+          merged.sort((a, b) => (b.book_count || 0) - (a.book_count || 0));
+        } else {
+          merged.sort((a, b) => (b.save_count || 0) - (a.save_count || 0));
+        }
+
+        setCollections(merged);
+        setIsSampleMode(false);
+        setDirError(null);
+        return;
+      }
+
       const liveRows = await getPublicCollections({
         kind: kindFilter,
         q: debouncedSearch,
@@ -127,7 +189,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       if (seq !== dirSeqRef.current) return;
       console.warn('Load collections directory error:', err);
       if (!silent) {
-        setDirError(err?.message || t.states.errorDefault);
+        setDirError(toUserFriendlyError(err, lang, t.states.errorDefault));
         setCollections([]);
       }
     } finally {
@@ -135,7 +197,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         setLoadingDir(false);
       }
     }
-  }, [kindFilter, debouncedSearch, sortBy, uid, t.states.errorDefault]);
+  }, [dirScope, user, kindFilter, debouncedSearch, sortBy, uid, lang, t.states.errorDefault]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -143,6 +205,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       setActiveCollection(null);
       setDetailError(null);
       setManageOrderMode(false);
+      setPlaylistFilter('');
+      setEditingItemId(null);
       loadDirectory(false);
     }
   }, [authLoading, initialCollectionIdOrSlug, loadDirectory]);
@@ -173,7 +237,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         if (seq !== detailSeqRef.current) return;
         console.warn('Load collection detail error:', err);
         if (!silent) {
-          setDetailError(err?.message || t.states.errorDefault);
+          setDetailError(toUserFriendlyError(err, lang, t.states.errorDefault));
           setActiveCollection(null);
         }
       } finally {
@@ -182,7 +246,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         }
       }
     },
-    [uid, t.states.errorDefault]
+    [uid, lang, t.states.errorDefault]
   );
 
   useEffect(() => {
@@ -213,6 +277,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     const key = c.slug || c.id;
     setActiveCollection(c);
     setDetailError(null);
+    setPlaylistFilter('');
+    setEditingItemId(null);
     if (onOpenCollectionRoute) {
       onOpenCollectionRoute(key);
     } else {
@@ -225,10 +291,29 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     setActiveCollection(null);
     setDetailError(null);
     setManageOrderMode(false);
+    setPlaylistFilter('');
+    setEditingItemId(null);
     if (onOpenCollectionRoute) {
       onOpenCollectionRoute(null);
     } else {
       window.location.hash = '#/collections';
+    }
+  };
+
+  const handlePlayBook = (book: Book, index: number) => {
+    if (!activeCollection) {
+      onSelectBook(book);
+      return;
+    }
+    const items = activeCollection.items || [];
+    if (onQuickRead) {
+      onQuickRead(book, {
+        collection: activeCollection,
+        items,
+        currentIndex: index,
+      });
+    } else {
+      onSelectBook(book);
     }
   };
 
@@ -250,10 +335,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       setActiveCollection((prev) =>
         prev && prev.id === updated.id ? { ...prev, ...updated } : prev
       );
-      showToast(lang === 'bn' ? 'সমগ্র আপডেট করা হয়েছে!' : 'Collection updated!');
+      showToast(lang === 'bn' ? 'বুকলিস্ট আপডেট করা হয়েছে!' : 'Booklist updated!');
     } else {
       const created = await createCollection(user.id, values);
-      showToast(lang === 'bn' ? 'নতুন সমগ্র তৈরি হয়েছে!' : 'New collection created!');
+      showToast(lang === 'bn' ? 'নতুন বুকলিস্ট তৈরি হয়েছে!' : 'New booklist created!');
       openCollection(created);
     }
   };
@@ -263,10 +348,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     try {
       await deleteCollection(activeCollection.id, user.id);
       setIsDeleteModalOpen(false);
-      showToast(lang === 'bn' ? 'সমগ্র মুছে ফেলা হয়েছে।' : 'Collection deleted.');
+      showToast(lang === 'bn' ? 'বুকলিস্ট মুছে ফেলা হয়েছে।' : 'Booklist deleted.');
       backToDirectory();
     } catch (err: any) {
-      showToast(err?.message || t.states.errorDefault);
+      showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
     }
   };
 
@@ -317,7 +402,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         return;
       }
       await navigator.clipboard.writeText(shareUrl);
-      showToast(lang === 'bn' ? 'সমগ্রের লিংক কপি হয়েছে!' : 'Collection link copied!');
+      showToast(lang === 'bn' ? 'বুকলিস্টের লিংক কপি হয়েছে!' : 'Booklist link copied!');
     } catch {}
   };
 
@@ -336,7 +421,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         user.id
       );
     } catch (err) {
-      console.warn('Reorder failed:', err);
+      showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
       loadDetail(activeCollection.id);
     }
   };
@@ -354,9 +439,45 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           items: nextItems,
         };
       });
-      showToast(lang === 'bn' ? 'সমগ্র থেকে বইটি সরানো হয়েছে।' : 'Removed from collection.');
+      showToast(lang === 'bn' ? 'বুকলিস্ট থেকে বইটি সরানো হয়েছে।' : 'Removed from booklist.');
     } catch (err: any) {
-      showToast(err?.message || t.states.errorDefault);
+      showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    }
+  };
+
+  const startEditingItemMeta = (item: CollectionBookItem) => {
+    setEditingItemId(item.book_id);
+    setEditVolumeLabel(item.volume_label || '');
+    setEditCuratorNote(item.curator_note || '');
+  };
+
+  const handleSaveItemMeta = async (item: CollectionBookItem) => {
+    if (!user || !activeCollection || savingItemMeta) return;
+    setSavingItemMeta(true);
+    const nextLabel = editVolumeLabel.trim() || null;
+    const nextNote = editCuratorNote.trim() || null;
+    try {
+      await updateCollectionBookItem(activeCollection.id, item.book_id, user.id, {
+        volume_label: nextLabel,
+        curator_note: nextNote,
+      });
+      setActiveCollection((cur) => {
+        if (!cur || !cur.items) return cur;
+        return {
+          ...cur,
+          items: cur.items.map((it) =>
+            it.book_id === item.book_id
+              ? { ...it, volume_label: nextLabel, curator_note: nextNote }
+              : it
+          ),
+        };
+      });
+      setEditingItemId(null);
+      showToast(lang === 'bn' ? 'পর্বের তথ্য সংরক্ষিত হয়েছে।' : 'Episode details updated.');
+    } catch (err: any) {
+      showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    } finally {
+      setSavingItemMeta(false);
     }
   };
 
@@ -374,10 +495,41 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     return { totalPages, totalBytes, count: items.length || activeCollection?.book_count || 0 };
   }, [activeCollection]);
 
+  // Detect resume part from local reading hints across the playlist
+  const resumeTarget = useMemo(() => {
+    const items = activeCollection?.items || [];
+    if (items.length === 0) return null;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (!it.book) continue;
+      const hint = readLocalPageHint(it.book_id);
+      if (hint && hint > 1) {
+        return { index: i, book: it.book, page: hint };
+      }
+    }
+    return { index: 0, book: items[0].book, page: 1 };
+  }, [activeCollection]);
+
+  const filteredPlaylistItems = useMemo(() => {
+    const items = activeCollection?.items || [];
+    const indexed = items.map((item, idx) => ({ item, idx }));
+    const q = playlistFilter.trim().toLowerCase();
+    if (!q) return indexed;
+    return indexed.filter(({ item }) => {
+      const b = item.book;
+      return (
+        (b?.title || '').toLowerCase().includes(q) ||
+        (b?.author || '').toLowerCase().includes(q) ||
+        (item.volume_label || '').toLowerCase().includes(q) ||
+        (item.curator_note || '').toLowerCase().includes(q)
+      );
+    });
+  }, [activeCollection, playlistFilter]);
+
   const featuredLead = useMemo(() => {
-    if (searchQuery.trim() || kindFilter !== 'all') return null;
+    if (dirScope === 'mine' || searchQuery.trim() || kindFilter !== 'all') return null;
     return collections.find((c) => c.is_featured) || collections[0] || null;
-  }, [collections, searchQuery, kindFilter]);
+  }, [collections, dirScope, searchQuery, kindFilter]);
 
   const gridCollections = useMemo(() => {
     if (!featuredLead) return collections;
@@ -385,11 +537,13 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   }, [collections, featuredLead]);
 
   // ═════════════════════════════════════════════════════════════
-  // RENDER: DETAIL VIEW (#/collection/:idOrSlug)
+  // RENDER: PLAYLIST DETAIL VIEW (#/collection/:idOrSlug)
   // ═════════════════════════════════════════════════════════════
   if (initialCollectionIdOrSlug || activeCollection) {
     const items = activeCollection?.items || [];
-    const firstBook = items[0]?.book || null;
+    const primaryBook = resumeTarget?.book || items[0]?.book || null;
+    const primaryIdx = resumeTarget?.index ?? 0;
+    const isResuming = Boolean(resumeTarget && resumeTarget.page > 1);
 
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
@@ -461,49 +615,63 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               </div>
             )}
 
-            {/* Museum Accession Header Split */}
-            <section className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-stretch border border-[var(--line)] rounded-lg bg-[var(--surface)] overflow-hidden">
-              <div className="md:col-span-4 lg:col-span-4 flex flex-col justify-center bg-[var(--surface-subtle)] border-b md:border-b-0 md:border-r border-[var(--line)]">
-                <CollectionSpineStack collection={activeCollection} size="lg" />
-              </div>
+            {/* Video-Playlist Inspired 2-Column Split: Left Sticky Playlist Card + Right Episode Queue */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start">
+              {/* Left Sticky Playlist Summary Hub */}
+              <aside className="lg:col-span-4 lg:sticky lg:top-20 rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden flex flex-col">
+                <div className="bg-[var(--surface-subtle)] border-b border-[var(--line)]">
+                  <CollectionSpineStack
+                    collection={activeCollection}
+                    size="lg"
+                    showPlaylistOverlay={false}
+                  />
+                </div>
 
-              <div className="md:col-span-8 lg:col-span-8 p-5 sm:p-7 flex flex-col justify-between gap-5">
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center gap-2 text-xs text-[var(--muted)] flex-wrap">
-                    <span className="font-semibold text-[var(--brand)]">
-                      {getCollectionKindLabel(activeCollection.kind, t)}
-                    </span>
-                    {activeCollection.author_focus && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{activeCollection.author_focus}</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>
+                <div className="p-5 flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 text-xs text-[var(--muted)] flex-wrap">
+                      <span className="font-semibold text-[var(--brand)] inline-flex items-center gap-1">
+                        <ListVideo className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{getCollectionKindLabel(activeCollection.kind, t)}</span>
+                      </span>
+                      {activeCollection.author_focus && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{activeCollection.author_focus}</span>
+                        </>
+                      )}
+                    </div>
+
+                    <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--ink)] [text-wrap:balance]">
+                      {activeCollection.name}
+                    </h1>
+
+                    <p className="text-xs text-[var(--muted)]">
                       {t.collections.curatorPrefix}{' '}
                       <strong className="text-[var(--ink)] font-medium">
                         {activeCollection.owner_name || t.book.contributor}
                       </strong>
-                    </span>
+                    </p>
+
+                    {activeCollection.description && (
+                      <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed pt-1">
+                        {activeCollection.description}
+                      </p>
+                    )}
                   </div>
 
-                  <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)] [text-wrap:balance]">
-                    {activeCollection.name}
-                  </h1>
-
-                  {activeCollection.description && (
-                    <p className="text-sm text-[var(--muted)] leading-relaxed max-w-prose">
-                      {activeCollection.description}
-                    </p>
-                  )}
-
-                  {/* Inline Tabular Accession Metrics */}
-                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 mt-1 border-t border-[var(--line-subtle)] tabular-nums">
+                  {/* Clean Tabular Playlist Stats */}
+                  <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[var(--line-subtle)] tabular-nums">
                     <div className="flex flex-col">
-                      <dt className="text-[11px] text-[var(--text-muted)]">{t.home.categories}</dt>
+                      <dt className="text-[11px] text-[var(--text-muted)]">{t.collections.booksLabel}</dt>
                       <dd className="text-sm font-semibold text-[var(--ink)]">
                         {t.collections.booksCount(formatNumber(detailMetrics.count))}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col">
+                      <dt className="text-[11px] text-[var(--text-muted)]">{t.collections.savesLabel}</dt>
+                      <dd className="text-sm font-semibold text-[var(--ink)]">
+                        {formatNumber(activeCollection.save_count)}
                       </dd>
                     </div>
                     <div className="flex flex-col">
@@ -518,43 +686,42 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         {detailMetrics.totalBytes > 0 ? formatFileSize(detailMetrics.totalBytes) : '—'}
                       </dd>
                     </div>
-                    <div className="flex flex-col">
-                      <dt className="text-[11px] text-[var(--text-muted)]">{t.collections.savedCollection}</dt>
-                      <dd className="text-sm font-semibold text-[var(--ink)]">
-                        {formatNumber(activeCollection.save_count)}
-                      </dd>
-                    </div>
                   </dl>
-                </div>
 
-                {/* Primary & Owner Actions */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                  {firstBook && (
-                    <Button
-                      variant="primary"
-                      size="md"
-                      onClick={() => (onQuickRead ? onQuickRead(firstBook) : onSelectBook(firstBook))}
-                      icon={<BookOpen className="w-4 h-4" />}
-                    >
-                      {t.collections.startReading}
-                    </Button>
-                  )}
+                  {/* Primary Playlist Play & Save Actions */}
+                  <div className="flex flex-col gap-2 pt-2 border-t border-[var(--line-subtle)]">
+                    {primaryBook && (
+                      <Button
+                        variant="primary"
+                        size="md"
+                        fullWidth
+                        onClick={() => handlePlayBook(primaryBook, primaryIdx)}
+                        icon={<Play className="w-4 h-4 fill-current" />}
+                      >
+                        {isResuming
+                          ? t.collections.continuePart(formatNumber(primaryIdx + 1))
+                          : t.collections.startReading}
+                      </Button>
+                    )}
 
-                  {!activeCollection.isSamplePreview && (
-                    <Button
-                      variant={activeCollection.i_saved ? 'primary' : 'secondary'}
-                      size="md"
-                      onClick={handleToggleSave}
-                      icon={<Bookmark className="w-4 h-4" />}
-                    >
-                      {activeCollection.i_saved
-                        ? t.collections.savedCollection
-                        : t.collections.saveCollection}
-                    </Button>
-                  )}
+                    {!activeCollection.isSamplePreview && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        fullWidth
+                        onClick={handleToggleSave}
+                        icon={<Bookmark className={`w-4 h-4 ${activeCollection.i_saved ? 'fill-current text-[var(--brand)]' : ''}`} />}
+                      >
+                        {activeCollection.i_saved
+                          ? t.collections.savedCollection
+                          : t.collections.saveCollection}
+                      </Button>
+                    )}
+                  </div>
 
+                  {/* Curator Management Controls */}
                   {isOwnerOrStaff && (
-                    <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                    <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-wrap items-center gap-2">
                       <Button
                         variant="secondary"
                         size="sm"
@@ -564,11 +731,14 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         {t.collections.addBookBtn}
                       </Button>
 
-                      {items.length > 1 && (
+                      {items.length > 0 && (
                         <Button
                           variant={manageOrderMode ? 'primary' : 'ghost'}
                           size="sm"
-                          onClick={() => setManageOrderMode((v) => !v)}
+                          onClick={() => {
+                            setManageOrderMode((v) => !v);
+                            setEditingItemId(null);
+                          }}
                         >
                           {manageOrderMode ? t.collections.doneManaging : t.collections.manageOrder}
                         </Button>
@@ -597,151 +767,266 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
-            </section>
+              </aside>
 
-            {/* Ordered Volume / Chapter Ledger */}
-            <section className="flex flex-col gap-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
-                <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)]">
-                  {lang === 'bn' ? 'সংকলনের বইসমূহ' : 'Volumes in this Collection'}
-                </h2>
-                <span className="text-xs text-[var(--muted)] tabular-nums">
-                  {t.collections.booksCount(formatNumber(items.length))}
-                </span>
-              </div>
+              {/* Right Column: Numbered Playlist Queue */}
+              <section className="lg:col-span-8 flex flex-col gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)]">
+                      {t.collections.playlistQueue}
+                    </h2>
+                    <span className="text-xs text-[var(--muted)] tabular-nums">
+                      ({t.collections.booksCount(formatNumber(items.length))})
+                    </span>
+                  </div>
 
-              {items.length === 0 ? (
-                <EmptyState
-                  title={t.collections.emptyBooksInCollection}
-                  description={t.collections.emptyBooksDesc}
-                  actionLabel={isOwnerOrStaff ? t.collections.addBookBtn : undefined}
-                  onAction={isOwnerOrStaff ? () => setIsAddBookOpen(true) : undefined}
-                />
-              ) : (
-                <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
-                  {items.map((item, idx) => {
-                    const bk = item.book;
-                    if (!bk) return null;
-                    return (
-                      <div
-                        key={item.book_id}
-                        className="p-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/40 transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                          <span className="w-7 text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
+                  {items.length > 4 && (
+                    <div className="relative w-full sm:w-56">
+                      <Search
+                        className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={playlistFilter}
+                        onChange={(e) => setPlaylistFilter(e.target.value)}
+                        placeholder={t.collections.searchInPlaylist}
+                        aria-label={t.collections.searchInPlaylist}
+                        className="w-full min-h-[36px] pl-8 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-xs focus:outline-hidden focus:border-[var(--brand)]"
+                      />
+                    </div>
+                  )}
+                </div>
 
-                          <button
-                            type="button"
-                            onClick={() => onSelectBook(bk)}
-                            className="w-11 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0 cursor-pointer"
-                          >
-                            <BookCoverVisual book={bk} size="sm" />
-                          </button>
+                {items.length === 0 ? (
+                  <EmptyState
+                    title={t.collections.emptyBooksInCollection}
+                    description={t.collections.emptyBooksDesc}
+                    actionLabel={isOwnerOrStaff ? t.collections.addBookBtn : undefined}
+                    onAction={isOwnerOrStaff ? () => setIsAddBookOpen(true) : undefined}
+                  />
+                ) : filteredPlaylistItems.length === 0 ? (
+                  <EmptyState
+                    title={t.browse.noResults}
+                    actionLabel={t.browse.clearFilters}
+                    onAction={() => setPlaylistFilter('')}
+                  />
+                ) : (
+                  <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                    {filteredPlaylistItems.map(({ item, idx }) => {
+                      const bk = item.book;
+                      if (!bk) return null;
+                      const localPage = readLocalPageHint(bk.id);
+                      const isActivePart = isResuming && resumeTarget?.index === idx;
+                      const isEditingThis = editingItemId === item.book_id;
 
-                          <div className="flex flex-col min-w-0 flex-1 gap-0.5">
-                            <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
-                              {item.volume_label && (
-                                <>
-                                  <span className="font-semibold text-[var(--brand)]">
-                                    {item.volume_label}
-                                  </span>
+                      return (
+                        <div
+                          key={item.book_id}
+                          className={`p-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 transition-colors ${
+                            isActivePart
+                              ? 'bg-[var(--brand)]/[0.04]'
+                              : 'hover:bg-[var(--surface-subtle)]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3 sm:gap-4">
+                            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
+                              <span
+                                className={`w-7 text-xs font-mono tabular-nums shrink-0 font-semibold ${
+                                  isActivePart ? 'text-[var(--brand)]' : 'text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => handlePlayBook(bk, idx)}
+                                className="w-11 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0 cursor-pointer group relative"
+                                aria-label={`${t.home.readNow}: ${bk.title}`}
+                              >
+                                <BookCoverVisual book={bk} size="sm" />
+                              </button>
+
+                              <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+                                <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
+                                  {item.volume_label && (
+                                    <>
+                                      <span className="font-semibold text-[var(--brand)]">
+                                        {item.volume_label}
+                                      </span>
+                                      <span aria-hidden="true">·</span>
+                                    </>
+                                  )}
+                                  <span>{bk.category}</span>
+                                  {bk.pages ? (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>
+                                        {formatNumber(bk.pages)} {t.browse.pagesShort}
+                                      </span>
+                                    </>
+                                  ) : null}
                                   <span aria-hidden="true">·</span>
-                                </>
-                              )}
-                              <span>{bk.category}</span>
-                              {bk.pages ? (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>
-                                    {formatNumber(bk.pages)} {t.browse.pagesShort}
-                                  </span>
-                                </>
-                              ) : null}
-                              <span aria-hidden="true">·</span>
-                              <span>{formatFileSize(bk.size_bytes)}</span>
-                            </div>
+                                  <span>{formatFileSize(bk.size_bytes)}</span>
+                                  {localPage && localPage > 1 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-semibold text-[var(--brand)]">
+                                        {t.reader.jumpToPage} {formatNumber(localPage)}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
 
-                            <button
-                              type="button"
-                              onClick={() => onSelectBook(bk)}
-                              className="text-left text-sm sm:text-base font-display font-bold text-[var(--ink)] hover:text-[var(--brand)] truncate cursor-pointer"
-                            >
-                              {bk.title}
-                            </button>
-
-                            <span className="text-xs text-[var(--muted)] truncate">
-                              {bk.author || t.book.unknownAuthor}
-                            </span>
-
-                            {item.curator_note && (
-                              <p className="text-xs text-[var(--text-muted)] italic line-clamp-1 mt-0.5">
-                                {item.curator_note}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Row Actions */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          {manageOrderMode && isOwnerOrStaff ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => handleMoveBook(idx, -1)}
-                                aria-label="Move up"
-                                className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === items.length - 1}
-                                onClick={() => handleMoveBook(idx, 1)}
-                                aria-label="Move down"
-                                className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveBook(item)}
-                                aria-label="Remove"
-                                className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              {onQuickRead && (
                                 <button
                                   type="button"
-                                  onClick={() => onQuickRead(bk)}
-                                  className="min-h-[34px] px-3 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 whitespace-nowrap cursor-pointer"
+                                  onClick={() => onSelectBook(bk)}
+                                  className="text-left text-sm sm:text-base font-display font-bold text-[var(--ink)] hover:text-[var(--brand)] truncate cursor-pointer"
                                 >
-                                  {t.home.readNow}
+                                  {bk.title}
                                 </button>
+
+                                <span className="text-xs text-[var(--muted)] truncate">
+                                  {bk.author || t.book.unknownAuthor}
+                                </span>
+
+                                {item.curator_note && (
+                                  <p className="text-xs text-[var(--text-muted)] italic line-clamp-2 mt-0.5">
+                                    {item.curator_note}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Row Actions */}
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                              {manageOrderMode && isOwnerOrStaff ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      isEditingThis ? setEditingItemId(null) : startEditingItemMeta(item)
+                                    }
+                                    aria-label={t.collections.editItemMeta}
+                                    title={t.collections.editItemMeta}
+                                    className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+                                      isEditingThis
+                                        ? 'border-[var(--brand)] bg-[var(--brand)]/10 text-[var(--brand)]'
+                                        : 'border-[var(--line)] text-[var(--ink)] hover:border-[var(--brand)]'
+                                    }`}
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  {!playlistFilter.trim() && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={idx === 0}
+                                        onClick={() => handleMoveBook(idx, -1)}
+                                        aria-label={t.collections.moveUp}
+                                        title={t.collections.moveUp}
+                                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                      >
+                                        <ArrowUp className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={idx === items.length - 1}
+                                        onClick={() => handleMoveBook(idx, 1)}
+                                        aria-label={t.collections.moveDown}
+                                        title={t.collections.moveDown}
+                                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                      >
+                                        <ArrowDown className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveBook(item)}
+                                    aria-label={t.collections.removeBook}
+                                    title={t.collections.removeBook}
+                                    className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  {onQuickRead && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePlayBook(bk, idx)}
+                                      className="min-h-[34px] px-3 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                                      <span>{t.home.readNow}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectBook(bk)}
+                                    className="hidden sm:inline-flex items-center min-h-[34px] px-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer"
+                                  >
+                                    {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
+                                  </button>
+                                </>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => onSelectBook(bk)}
-                                className="hidden sm:inline-flex items-center min-h-[34px] px-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer"
-                              >
-                                {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
-                              </button>
-                            </>
+                            </div>
+                          </div>
+
+                          {/* Inline Part Label & Episode Note Editor */}
+                          {manageOrderMode && isOwnerOrStaff && isEditingThis && (
+                            <div className="pt-2.5 border-t border-[var(--line-subtle)] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                              <div className="sm:col-span-4">
+                                <Input
+                                  label={t.collections.volumeLabel}
+                                  value={editVolumeLabel}
+                                  onChange={(e) => setEditVolumeLabel(e.target.value)}
+                                  placeholder={t.collections.volumePlaceholder}
+                                  maxLength={40}
+                                />
+                              </div>
+                              <div className="sm:col-span-5">
+                                <Input
+                                  label={t.collections.curatorNoteLabel}
+                                  value={editCuratorNote}
+                                  onChange={(e) => setEditCuratorNote(e.target.value)}
+                                  placeholder={t.collections.curatorNotePlaceholder}
+                                  maxLength={280}
+                                />
+                              </div>
+                              <div className="sm:col-span-3 flex items-center gap-2 justify-end">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setEditingItemId(null)}
+                                >
+                                  {t.states.cancel}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="primary"
+                                  loading={savingItemMeta}
+                                  onClick={() => handleSaveItemMeta(item)}
+                                  icon={<Check className="w-3.5 h-3.5" />}
+                                >
+                                  {t.states.save}
+                                </Button>
+                              </div>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
           </>
         )}
 
@@ -789,7 +1074,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   }
 
   // ═════════════════════════════════════════════════════════════
-  // RENDER: DIRECTORY VIEW (#/collections)
+  // RENDER: BOOKLIST DIRECTORY VIEW (#/collections)
   // ═════════════════════════════════════════════════════════════
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-10 pb-24 sm:pb-16 flex flex-col gap-7">
@@ -802,7 +1087,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         </div>
       )}
 
-      {/* Editorial Masthead */}
+      {/* Editorial Playlist Directory Header */}
       <section className="flex flex-col gap-5 pb-6 border-b border-[var(--line)]">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="flex flex-col gap-1 max-w-2xl">
@@ -848,34 +1133,59 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           </div>
         </div>
 
-        {/* Interactive Segmented Kind Filter + Sort */}
+        {/* Scope + Playlist Type Filter + Sort */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg overflow-x-auto no-scrollbar">
-            {(
-              [
-                { id: 'all', label: t.collections.allKinds },
-                { id: 'somogro', label: t.collections.kindSomogro },
-                { id: 'series', label: t.collections.kindSeries },
-                { id: 'curated', label: t.collections.kindCurated },
-                { id: 'reading_list', label: t.collections.kindReadingList },
-              ] as Array<{ id: CollectionKind | 'all'; label: string }>
-            ).map((tab) => {
-              const active = kindFilter === tab.id;
-              return (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Scope Toggle: Explore All vs My Booklists */}
+            <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
+              {(
+                [
+                  { id: 'public', label: t.collections.scopePublic },
+                  { id: 'mine', label: t.collections.scopeMine },
+                ] as const
+              ).map((sc) => (
                 <button
-                  key={tab.id}
+                  key={sc.id}
                   type="button"
-                  onClick={() => setKindFilter(tab.id)}
+                  onClick={() => setDirScope(sc.id)}
                   className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                    dirScope === sc.id
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  {tab.label}
+                  {sc.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'all', label: t.collections.allKinds },
+                  { id: 'series', label: t.collections.kindSeries },
+                  { id: 'curated', label: t.collections.kindCurated },
+                  { id: 'somogro', label: t.collections.kindSomogro },
+                  { id: 'reading_list', label: t.collections.kindReadingList },
+                ] as Array<{ id: CollectionKind | 'all'; label: string }>
+              ).map((tab) => {
+                const active = kindFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setKindFilter(tab.id)}
+                    className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
@@ -922,7 +1232,14 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         </div>
       )}
 
-      {loadingDir ? (
+      {dirScope === 'mine' && !user ? (
+        <EmptyState
+          title={t.collections.loginRequired}
+          description={t.collections.emptyPersonalDesc}
+          actionLabel={t.profile.login}
+          onAction={() => openAuthModal('signin')}
+        />
+      ) : loadingDir ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <div key={n} className="h-72 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] shimmer-paper" />
@@ -932,8 +1249,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         <ErrorState message={dirError} onRetry={() => loadDirectory(false)} />
       ) : collections.length === 0 ? (
         <EmptyState
-          title={t.collections.emptyDirectory}
-          description={t.collections.emptyDirectoryDesc}
+          title={dirScope === 'mine' ? t.collections.emptyPersonal : t.collections.emptyDirectory}
+          description={dirScope === 'mine' ? t.collections.emptyPersonalDesc : t.collections.emptyDirectoryDesc}
           actionLabel={t.collections.newCollection}
           onAction={() => {
             if (!user) openAuthModal('signin');
@@ -945,7 +1262,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         />
       ) : (
         <div className="flex flex-col gap-8">
-          {/* Featured / Lead Somogro Exhibition Card */}
+          {/* Featured Playlist Exhibition Card */}
           {featuredLead && (
             <section
               onClick={() => openCollection(featuredLead)}
@@ -960,12 +1277,16 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               className="group grid grid-cols-1 md:grid-cols-12 items-stretch rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors overflow-hidden cursor-pointer"
             >
               <div className="md:col-span-5 bg-[var(--surface-subtle)] border-b md:border-b-0 md:border-r border-[var(--line)] flex items-center justify-center">
-                <CollectionSpineStack collection={featuredLead} size="lg" />
+                <CollectionSpineStack
+                  collection={featuredLead}
+                  size="lg"
+                  showPlaylistOverlay
+                />
               </div>
 
               <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-4">
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums">
+                  <div className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums flex-wrap">
                     <span className="font-semibold text-[var(--brand)]">
                       {featuredLead.isSamplePreview
                         ? t.collections.samplePreviewBadge
@@ -1002,14 +1323,14 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   </div>
 
                   <span className="font-semibold text-[var(--brand)] whitespace-nowrap">
-                    {lang === 'bn' ? 'সমগ্র দেখুন →' : 'Open Collection →'}
+                    {t.collections.openBooklist}
                   </span>
                 </div>
               </div>
             </section>
           )}
 
-          {/* Grid of Collections */}
+          {/* Grid of Booklists & Franchises */}
           {gridCollections.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {gridCollections.map((coll) => (

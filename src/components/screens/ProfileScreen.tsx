@@ -55,6 +55,7 @@ import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book, BookCollection, UserQuota } from '../../types';
 import { useToast } from '../../utils/useToast';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 
 const UPLOADS_PAGE_SIZE = 10;
 const NOTIFS_PAGE_SIZE = 15;
@@ -498,7 +499,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           .upload(filePath, avatarFile, { upsert: true, cacheControl: '31536000', contentType: avatarFile.type });
 
         if (uploadErr) {
-          throw new Error(lang === 'bn' ? `ছবি আপলোড ব্যর্থ: ${uploadErr.message}` : `Photo upload failed: ${uploadErr.message}`);
+          throw new Error(
+            toUserFriendlyError(
+              uploadErr,
+              lang,
+              lang === 'bn' ? 'ছবি আপলোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Photo upload failed. Please try again.'
+            )
+          );
         }
 
         const { data: urlData } = supabase.storage
@@ -577,7 +584,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       setIsEditModalOpen(false);
       showFeedbackToast(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
     } catch (err: any) {
-      setEditError(err.message || (lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে।' : 'Save failed.'));
+      setEditError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not save changes.'
+        )
+      );
     } finally {
       setEditLoading(false);
     }

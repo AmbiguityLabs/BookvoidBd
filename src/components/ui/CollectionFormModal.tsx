@@ -6,6 +6,7 @@ import { Select } from './Select';
 import { Switch } from './Switch';
 import { Button } from './Button';
 import { useI18n } from '../../context/I18nContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import type {
   BookCollection,
   CollectionAccentTone,
@@ -40,11 +41,11 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({
   initialCollection,
   onSubmit,
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [name, setName] = useState('');
   const [authorFocus, setAuthorFocus] = useState('');
   const [description, setDescription] = useState('');
-  const [kind, setKind] = useState<CollectionKind>('somogro');
+  const [kind, setKind] = useState<CollectionKind>('series');
   const [accentTone, setAccentTone] = useState<CollectionAccentTone>('evergreen');
   const [isPublic, setIsPublic] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -56,14 +57,14 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({
       setName(initialCollection.name || '');
       setAuthorFocus(initialCollection.author_focus || '');
       setDescription(initialCollection.description || '');
-      setKind(initialCollection.kind || 'somogro');
+      setKind(initialCollection.kind || 'series');
       setAccentTone(initialCollection.accent_tone || 'evergreen');
       setIsPublic(initialCollection.is_public);
     } else {
       setName('');
       setAuthorFocus('');
       setDescription('');
-      setKind('somogro');
+      setKind('series');
       setAccentTone('evergreen');
       setIsPublic(true);
     }
@@ -86,7 +87,7 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({
       });
       onClose();
     } catch (err: any) {
-      setError(err?.message || t.states.errorDefault);
+      setError(toUserFriendlyError(err, lang, t.states.errorDefault));
     } finally {
       setSubmitting(false);
     }
@@ -130,9 +131,9 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({
             value={kind}
             onChange={(e) => setKind(e.target.value as CollectionKind)}
             options={[
-              { value: 'somogro', label: t.collections.kindSomogro },
               { value: 'series', label: t.collections.kindSeries },
               { value: 'curated', label: t.collections.kindCurated },
+              { value: 'somogro', label: t.collections.kindSomogro },
               { value: 'reading_list', label: t.collections.kindReadingList },
             ]}
           />

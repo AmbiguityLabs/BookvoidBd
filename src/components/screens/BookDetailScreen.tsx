@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import type { Book, BookReview, ReportReason } from '../../types';
+import type { Book, BookCollection, BookReview, ReaderPlaylistContext, ReportReason } from '../../types';
 import {
   getBookById,
   getReviews,
@@ -13,13 +13,15 @@ import {
   getPublicProfile,
   supabase,
 } from '../../api/supabase';
+import { getBookPublicCollections, getCollectionDetail } from '../../api/collections';
 import { emitBooksChanged, invalidate } from '../../api/cache';
-import { requestPdfTicket, WorkerApiError } from '../../api/worker';
+import { requestPdfTicket } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
 import { useToast } from '../../utils/useToast';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Rating } from '../ui/Rating';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
@@ -46,10 +48,13 @@ import {
   Share2,
   FolderPlus,
   ArrowLeft,
+  ListVideo,
+  Play,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
+import { getCollectionKindLabel } from '../ui/CollectionCard';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -64,7 +69,7 @@ interface BookDetailScreenProps {
   book: Book;
   onBack: () => void;
   onSelectRelatedBook: (book: Book) => void;
-  onReadBook?: (book: Book) => void;
+  onReadBook?: (book: Book, playlist?: ReaderPlaylistContext) => void;
 }
 
 export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
@@ -86,6 +91,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reviewsHasMore, setReviewsHasMore] = useState(false);
   const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
   const [related, setRelated] = useState<Book[]>([]);
+  const [bookCollections, setBookCollections] = useState<BookCollection[]>([]);
+  const [openingPlaylistId, setOpeningPlaylistId] = useState<string | null>(null);
 
   // Review Form
   const [reviewRating, setReviewRating] = useState(5);
@@ -201,6 +208,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setReviews([]);
     setReviewsHasMore(false);
     setRelated([]);
+    setBookCollections([]);
     setUploaderProfile(null);
 
     // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
@@ -225,6 +233,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       .catch(console.warn);
 
     getRelatedBooks(initialBook.id).then((rows) => active && setRelated(rows)).catch(console.warn);
+    getBookPublicCollections(initialBook.id).then((cols) => active && setBookCollections(cols)).catch(console.warn);
 
     if (initialBook.uploader_id) {
       getPublicProfile(initialBook.uploader_id)
@@ -507,10 +516,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
       console.error('Download ticket failure:', err);
       setDownloadState(null);
-      let errMsg = lang === 'bn' ? 'ডাউনলোড করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।' : 'Unable to download file. Please try again shortly.';
-      if (err instanceof WorkerApiError && err.detail && !/worker|storage|502|cloudflare|supabase|database/i.test(err.detail)) {
-        errMsg = err.detail;
-      }
+      const errMsg = toUserFriendlyError(
+        err,
+        lang,
+        lang === 'bn'
+          ? 'ডাউনলোড করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          : 'Unable to download file. Please try again shortly.'
+      );
       showToast(errMsg, 5000);
     } finally {
       downloadAbortRef.current = null;
@@ -550,7 +562,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setReviewBody('');
       showToast(lang === 'bn' ? 'রিভিউ সফলভাবে পোস্ট হয়েছে!' : 'Your review has been published!');
     } catch (err: any) {
-      showToast(err?.message || (lang === 'bn' ? 'রিভিউ জমা দেওয়া যায়নি।' : 'Failed to post review.'), 4000);
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'রিভিউ জমা দেওয়া যায়নি।' : 'Failed to post review.'
+        ),
+        4000
+      );
     } finally {
       setSubmittingReview(false);
     }
@@ -578,7 +597,43 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         setReportDetails('');
       }, 2000);
     } catch (err: any) {
-      showToast(err?.message || (lang === 'bn' ? 'রিপোর্ট পাঠানো যায়নি।' : 'Could not send report.'));
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'রিপোর্ট পাঠানো যায়নি।' : 'Could not send report.'
+        )
+      );
+    }
+  };
+
+  const handleOpenBookInPlaylist = async (coll: BookCollection) => {
+    if (!onReadBook) {
+      window.location.hash = `#/collection/${encodeURIComponent(coll.slug || coll.id)}`;
+      return;
+    }
+    if (!user || !token) {
+      showToast(t.book.loginToRead);
+      openAuthModal('signin');
+      return;
+    }
+    setOpeningPlaylistId(coll.id);
+    try {
+      const detail = await getCollectionDetail(coll.id);
+      if (detail?.items && detail.items.length > 0) {
+        const idx = Math.max(0, detail.items.findIndex((it) => it.book_id === book.id));
+        onReadBook(book, {
+          collection: detail,
+          items: detail.items,
+          currentIndex: idx,
+        });
+      } else {
+        onReadBook(book);
+      }
+    } catch {
+      onReadBook(book);
+    } finally {
+      setOpeningPlaylistId(null);
     }
   };
 
@@ -965,6 +1020,52 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               </p>
             </div>
           )}
+
+          {/* Included in Booklists & Franchises */}
+          {bookCollections.length > 0 && (
+            <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line)]">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                <ListVideo className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />
+                <span>{t.collections.includedInBooklists}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {bookCollections.map((coll) => (
+                  <div
+                    key={coll.id}
+                    className="p-3.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-3"
+                  >
+                    <a
+                      href={`#/collection/${encodeURIComponent(coll.slug || coll.id)}`}
+                      className="flex flex-col min-w-0 flex-1 group"
+                    >
+                      <span className="text-[11px] font-semibold text-[var(--brand)] truncate tabular-nums">
+                        {getCollectionKindLabel(coll.kind, t)} · {t.collections.booksCount(formatNumber(coll.book_count))}
+                      </span>
+                      <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
+                        {coll.name}
+                      </span>
+                    </a>
+                    {onReadBook && (
+                      <button
+                        type="button"
+                        disabled={openingPlaylistId === coll.id}
+                        onClick={() => handleOpenBookInPlaylist(coll)}
+                        className="min-h-[34px] px-3 rounded-lg bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
+                        title={t.collections.startPlaylist}
+                      >
+                        {openingPlaylistId === coll.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                        )}
+                        <span>{t.collections.startPlaylist}</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1164,14 +1265,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </Suspense>
       )}
 
-      {/* Add to Somogro Collection Modal */}
+      {/* Add to Booklist Modal */}
       {isAddToCollectionOpen && (
         <AddToCollectionModal
           isOpen={isAddToCollectionOpen}
           onClose={() => setIsAddToCollectionOpen(false)}
           book={book}
           onUpdated={() => {
-            showToast(lang === 'bn' ? 'সমগ্র হালনাগাদ হয়েছে' : 'Collection updated');
+            getBookPublicCollections(book.id).then(setBookCollections).catch(() => {});
+            showToast(lang === 'bn' ? 'বুকলিস্ট হালনাগাদ হয়েছে' : 'Booklist updated');
           }}
         />
       )}

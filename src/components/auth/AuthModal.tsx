@@ -7,6 +7,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 
@@ -149,7 +150,7 @@ export const AuthModal: React.FC = () => {
           setErrorMsg(res.error || (lang === 'bn' ? 'রিসেট লিঙ্ক পাঠানো যায়নি।' : 'Could not send reset link.'));
         }
       } catch (err: any) {
-        setErrorMsg(err?.message || (lang === 'bn' ? 'ত্রুটি ঘটেছে।' : 'An error occurred.'));
+        setErrorMsg(toUserFriendlyError(err, lang));
       } finally {
         setIsSubmitting(false);
       }
@@ -202,7 +203,7 @@ export const AuthModal: React.FC = () => {
 
         registerFailedAttempt(res.error || (lang === 'bn' ? 'প্রবেশ ব্যর্থ হয়েছে।' : 'Access failed.'));
       } catch (err: any) {
-        setErrorMsg(err?.message || (lang === 'bn' ? 'নেটওয়ার্ক সংযোগ সমস্যা।' : 'Network connection issue.'));
+        setErrorMsg(toUserFriendlyError(err, lang));
       } finally {
         setIsSubmitting(false);
       }
@@ -252,7 +253,7 @@ export const AuthModal: React.FC = () => {
         closeAuthModal();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || (lang === 'bn' ? 'নেটওয়ার্ক সংযোগ সমস্যা।' : 'Network connection issue.'));
+      setErrorMsg(toUserFriendlyError(err, lang));
     } finally {
       setIsSubmitting(false);
     }
@@ -303,7 +304,7 @@ export const AuthModal: React.FC = () => {
               closeAuthModal();
             }}
             className="w-9 h-9 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer shrink-0"
-            aria-label="Close"
+            aria-label={t.states.close}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />

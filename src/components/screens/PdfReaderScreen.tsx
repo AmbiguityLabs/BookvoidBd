@@ -22,10 +22,12 @@ import {
   Download,
   FileText,
   List,
+  ListVideo,
   Lock,
   LogIn,
   Maximize2,
   Minimize2,
+  Play,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -37,7 +39,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { Book } from '../../types';
+import type { Book, ReaderPlaylistContext } from '../../types';
 import {
   CachedStrictRangeTransport,
   ReadTicketManager,
@@ -83,6 +85,8 @@ interface PdfReaderScreenProps {
   book: Book;
   onClose: () => void;
   onRequestDownload?: () => void;
+  playlist?: ReaderPlaylistContext | null;
+  onSwitchPlaylistBook?: (nextIndex: number) => void;
 }
 
 type LoadingStage = 'auth' | 'ticket' | 'document' | 'ready' | 'error';
@@ -91,6 +95,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   book,
   onClose,
   onRequestDownload,
+  playlist = null,
+  onSwitchPlaylistBook,
 }) => {
   const { user, token, openAuthModal } = useAuth();
   const { t, lang, formatNumber } = useI18n();
@@ -125,6 +131,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   );
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [isTocOpen, setIsTocOpen] = useState<boolean>(false);
+  const [tocTab, setTocTab] = useState<'contents' | 'playlist'>('contents');
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [chromeVisible, setChromeVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -832,21 +839,43 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             <h1 className="text-sm font-display font-semibold truncate leading-tight">
               {resolvedMeta.title || book.title}
             </h1>
-            {loadingStage === 'ready' && numPages > 0 && (
-              <p
-                className={`text-[11px] font-mono tabular-nums truncate transition-opacity duration-500 ${palette.muted} ${
-                  isRevealingReader || !isOpeningOverlayVisible ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                {formatNumber(displayPage)} / {formatNumber(numPages)}
-                {isZoomed ? ` · ${Math.round((sliderZoom ?? zoom) * 100)}%` : ''}
-                {progressSaved && (
-                  <span className="inline-flex items-center gap-0.5 ml-2 text-[var(--brand)]">
-                    <Check className="w-3 h-3" />
+            <div className="flex items-center gap-2 min-w-0">
+              {loadingStage === 'ready' && numPages > 0 && (
+                <p
+                  className={`text-[11px] font-mono tabular-nums truncate transition-opacity duration-500 ${palette.muted} ${
+                    isRevealingReader || !isOpeningOverlayVisible ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  {formatNumber(displayPage)} / {formatNumber(numPages)}
+                  {isZoomed ? ` · ${Math.round((sliderZoom ?? zoom) * 100)}%` : ''}
+                  {progressSaved && (
+                    <span className="inline-flex items-center gap-0.5 ml-2 text-[var(--brand)]">
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </p>
+              )}
+              {playlist && playlist.items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTocTab('playlist');
+                    setIsTocOpen(true);
+                    setIsSettingsOpen(false);
+                  }}
+                  className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium truncate hover:underline cursor-pointer ${palette.muted}`}
+                >
+                  {loadingStage === 'ready' && numPages > 0 && <span aria-hidden="true">·</span>}
+                  <span className="truncate max-w-[180px]">{playlist.collection.name}</span>
+                  <span className="font-mono tabular-nums shrink-0 text-[var(--brand)]">
+                    ({t.collections.partOfProgress(
+                      formatNumber(playlist.currentIndex + 1),
+                      formatNumber(playlist.items.length)
+                    )})
                   </span>
-                )}
-              </p>
-            )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -862,15 +891,46 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
           {loadingStage === 'ready' && (isRevealingReader || !isOpeningOverlayVisible) && (
             <>
+              {playlist && playlist.items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isTocOpen && tocTab === 'playlist') {
+                      setIsTocOpen(false);
+                    } else {
+                      setTocTab('playlist');
+                      setIsTocOpen(true);
+                      setIsSettingsOpen(false);
+                    }
+                  }}
+                  aria-label={t.collections.playlistQueue}
+                  title={t.collections.playlistQueue}
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                    isTocOpen && tocTab === 'playlist'
+                      ? 'text-[var(--brand)] bg-[var(--brand)]/10'
+                      : palette.hoverBg
+                  }`}
+                >
+                  <ListVideo className="w-4.5 h-4.5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
-                  setIsTocOpen((v) => !v);
-                  setIsSettingsOpen(false);
+                  if (isTocOpen && tocTab === 'contents') {
+                    setIsTocOpen(false);
+                  } else {
+                    setTocTab('contents');
+                    setIsTocOpen(true);
+                    setIsSettingsOpen(false);
+                  }
                 }}
                 aria-label={lang === 'bn' ? 'সূচিপত্র' : 'Contents'}
                 className={`w-10 h-10 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
-                  isTocOpen ? 'text-[var(--brand)] bg-[var(--brand)]/10' : palette.hoverBg
+                  isTocOpen && tocTab === 'contents'
+                    ? 'text-[var(--brand)] bg-[var(--brand)]/10'
+                    : palette.hoverBg
                 }`}
               >
                 <List className="w-4.5 h-4.5" />
@@ -1259,7 +1319,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </>
       )}
 
-      {/* Slide-over Table of Contents & Quick Jump Drawer */}
+      {/* Slide-over Table of Contents & Playlist Queue Drawer */}
       {isTocOpen && (
         <div className="fixed inset-0 z-40 flex justify-end">
           <div
@@ -1269,12 +1329,22 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           />
           <aside
             role="dialog"
-            aria-label={lang === 'bn' ? 'সূচিপত্র' : 'Table of contents'}
+            aria-label={
+              tocTab === 'playlist' && playlist
+                ? t.collections.playlistQueue
+                : lang === 'bn'
+                ? 'সূচিপত্র'
+                : 'Table of contents'
+            }
             className={`w-[320px] max-w-[88vw] h-full border-l shadow-2xl flex flex-col ${palette.panelBg} ${palette.border}`}
           >
             <div className={`px-4 h-14 border-b flex items-center justify-between ${palette.border}`}>
-              <h2 className="text-sm font-display font-semibold">
-                {lang === 'bn' ? 'সূচিপত্র ও পৃষ্ঠা' : 'Contents & pages'}
+              <h2 className="text-sm font-display font-semibold truncate">
+                {tocTab === 'playlist' && playlist
+                  ? playlist.collection.name
+                  : lang === 'bn'
+                  ? 'সূচিপত্র ও পৃষ্ঠা'
+                  : 'Contents & pages'}
               </h2>
               <button
                 type="button"
@@ -1286,101 +1356,181 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               </button>
             </div>
 
-            <form
-              onSubmit={(e) => {
-                handleJumpSubmit(e);
-                setIsTocOpen(false);
-              }}
-              className={`p-4 border-b flex items-center gap-2 ${palette.border}`}
-            >
-              <input
-                type="number"
-                min={1}
-                max={numPages}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-                placeholder={`1 – ${numPages}`}
-                className={`flex-1 min-w-0 px-3 py-2 rounded-lg border bg-transparent text-xs font-mono tabular-nums focus:outline-hidden focus:border-[var(--brand)] ${palette.border}`}
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer shrink-0"
-              >
-                {t.reader.go}
-              </button>
-            </form>
+            {playlist && playlist.items.length > 0 && (
+              <div className={`px-3 py-2 border-b grid grid-cols-2 gap-1 ${palette.border}`}>
+                <button
+                  type="button"
+                  onClick={() => setTocTab('contents')}
+                  className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    tocTab === 'contents'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                      : `${palette.muted} ${palette.hoverBg}`
+                  }`}
+                >
+                  {lang === 'bn' ? 'সূচিপত্র' : 'Contents'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTocTab('playlist')}
+                  className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
+                    tocTab === 'playlist'
+                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                      : `${palette.muted} ${palette.hoverBg}`
+                  }`}
+                >
+                  <ListVideo className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.collections.playlistQueue}</span>
+                </button>
+              </div>
+            )}
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
-              {outline.length > 0 ? (
-                <ul className="flex flex-col">
-                  {outline.map((item, idx) => (
-                    <li key={`${item.title}-${idx}`}>
-                      <button
-                        type="button"
-                        disabled={!item.pageNumber}
-                        onClick={() => {
-                          if (item.pageNumber) {
-                            goToPage(item.pageNumber, false);
-                            setIsTocOpen(false);
-                          }
-                        }}
-                        style={{ paddingLeft: `${12 + item.level * 14}px` }}
-                        className={`w-full text-left pr-3 py-2.5 rounded-lg flex items-baseline justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
-                          item.pageNumber === currentPage
-                            ? 'text-[var(--brand)] font-semibold bg-[var(--brand)]/8'
-                            : palette.hoverBg
-                        }`}
-                      >
-                        <span className="leading-snug line-clamp-2">{item.title}</span>
-                        {item.pageNumber && (
-                          <span className={`font-mono tabular-nums text-[11px] shrink-0 ${palette.muted}`}>
-                            {formatNumber(item.pageNumber)}
+            {tocTab === 'playlist' && playlist ? (
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 flex flex-col gap-1">
+                {playlist.items.map((item, idx) => {
+                  const isCur = idx === playlist.currentIndex;
+                  const bk = item.book;
+                  if (!bk) return null;
+                  return (
+                    <button
+                      key={item.book_id}
+                      type="button"
+                      onClick={() => {
+                        setIsTocOpen(false);
+                        if (!isCur && onSwitchPlaylistBook) {
+                          onSwitchPlaylistBook(idx);
+                        }
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 transition-colors cursor-pointer ${
+                        isCur
+                          ? 'bg-[var(--brand)]/12 text-[var(--brand)]'
+                          : palette.hoverBg
+                      }`}
+                    >
+                      <span className="w-5 text-[11px] font-mono tabular-nums pt-0.5 shrink-0 font-semibold">
+                        {isCur ? (
+                          <Play className="w-3.5 h-3.5 fill-current inline" aria-hidden="true" />
+                        ) : (
+                          String(idx + 1).padStart(2, '0')
+                        )}
+                      </span>
+                      <div className="flex flex-col min-w-0 flex-1">
+                        {item.volume_label && (
+                          <span className="text-[10px] font-semibold uppercase tracking-wide opacity-80 truncate">
+                            {item.volume_label}
                           </span>
                         )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="p-3 flex flex-col gap-3">
-                  <p className={`text-xs leading-relaxed ${palette.muted}`}>
-                    {lang === 'bn'
-                      ? 'এই পিডিএফ ফাইলে এম্বেডেড সূচিপত্র নেই। দ্রুত যেতে নিচের কোনো অংশ বাছাই করুন:'
-                      : 'No embedded outline in this PDF. Jump quickly to a section:'}
-                  </p>
-                  {numPages > 1 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {[0, 0.2, 0.4, 0.6, 0.8, 1].map((frac) => {
-                        const target = Math.max(
-                          1,
-                          Math.min(numPages, Math.round(1 + frac * (numPages - 1)))
-                        );
-                        return (
+                        <span className="text-xs font-semibold leading-snug line-clamp-2">
+                          {bk.title}
+                        </span>
+                        {bk.author && (
+                          <span className={`text-[11px] truncate ${palette.muted}`}>
+                            {bk.author}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <>
+                <form
+                  onSubmit={(e) => {
+                    handleJumpSubmit(e);
+                    setIsTocOpen(false);
+                  }}
+                  className={`p-4 border-b flex items-center gap-2 ${palette.border}`}
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    max={numPages}
+                    value={pageInput}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    placeholder={`1 – ${numPages}`}
+                    className={`flex-1 min-w-0 px-3 py-2 rounded-lg border bg-transparent text-xs font-mono tabular-nums focus:outline-hidden focus:border-[var(--brand)] ${palette.border}`}
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    {t.reader.go}
+                  </button>
+                </form>
+
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
+                  {outline.length > 0 ? (
+                    <ul className="flex flex-col">
+                      {outline.map((item, idx) => (
+                        <li key={`${item.title}-${idx}`}>
                           <button
-                            key={frac}
                             type="button"
+                            disabled={!item.pageNumber}
                             onClick={() => {
-                              goToPage(target, false);
-                              setIsTocOpen(false);
+                              if (item.pageNumber) {
+                                goToPage(item.pageNumber, false);
+                                setIsTocOpen(false);
+                              }
                             }}
-                            className={`py-2 px-2 rounded-lg border text-xs font-mono tabular-nums transition-colors cursor-pointer ${
-                              currentPage === target
-                                ? 'border-[var(--brand)] text-[var(--brand)] font-semibold'
-                                : `${palette.border} ${palette.hoverBg}`
+                            style={{ paddingLeft: `${12 + item.level * 14}px` }}
+                            className={`w-full text-left pr-3 py-2.5 rounded-lg flex items-baseline justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                              item.pageNumber === currentPage
+                                ? 'text-[var(--brand)] font-semibold bg-[var(--brand)]/8'
+                                : palette.hoverBg
                             }`}
                           >
-                            {Math.round(frac * 100)}%
-                            <span className={`block text-[10px] ${palette.muted}`}>
-                              p.{formatNumber(target)}
-                            </span>
+                            <span className="leading-snug line-clamp-2">{item.title}</span>
+                            {item.pageNumber && (
+                              <span className={`font-mono tabular-nums text-[11px] shrink-0 ${palette.muted}`}>
+                                {formatNumber(item.pageNumber)}
+                              </span>
+                            )}
                           </button>
-                        );
-                      })}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="p-3 flex flex-col gap-3">
+                      <p className={`text-xs leading-relaxed ${palette.muted}`}>
+                        {lang === 'bn'
+                          ? 'এই পিডিএফ ফাইলে এম্বেডেড সূচিপত্র নেই। দ্রুত যেতে নিচের কোনো অংশ বাছাই করুন:'
+                          : 'No embedded outline in this PDF. Jump quickly to a section:'}
+                      </p>
+                      {numPages > 1 && (
+                        <div className="grid grid-cols-3 gap-2">
+                          {[0, 0.2, 0.4, 0.6, 0.8, 1].map((frac) => {
+                            const target = Math.max(
+                              1,
+                              Math.min(numPages, Math.round(1 + frac * (numPages - 1)))
+                            );
+                            return (
+                              <button
+                                key={frac}
+                                type="button"
+                                onClick={() => {
+                                  goToPage(target, false);
+                                  setIsTocOpen(false);
+                                }}
+                                className={`py-2 px-2 rounded-lg border text-xs font-mono tabular-nums transition-colors cursor-pointer ${
+                                  currentPage === target
+                                    ? 'border-[var(--brand)] text-[var(--brand)] font-semibold'
+                                    : `${palette.border} ${palette.hoverBg}`
+                                }`}
+                              >
+                                {Math.round(frac * 100)}%
+                                <span className={`block text-[10px] ${palette.muted}`}>
+                                  p.{formatNumber(target)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </aside>
         </div>
       )}
@@ -1529,15 +1679,65 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </button>
       )}
 
-      {/* Auto-hiding Floating Bottom Scrubber Dock */}
+      {/* Auto-hiding Floating Bottom Scrubber Dock (+ Playlist Prev/Next Part Bar) */}
       {loadingStage === 'ready' && numPages > 0 && (
         <footer
-          className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex justify-center pointer-events-none transition-all duration-500 ${
+          className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex flex-col items-center gap-2 pointer-events-none transition-all duration-500 ${
             chromeVisible && (isRevealingReader || !isOpeningOverlayVisible)
               ? 'translate-y-0 opacity-100'
               : 'translate-y-6 opacity-0'
           }`}
         >
+          {playlist && playlist.items.length > 1 && onSwitchPlaylistBook && (
+            <div
+              className={`w-full max-w-xl rounded-xl border shadow-lg backdrop-blur-md px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs ${palette.barBg} ${palette.border} ${
+                chromeVisible ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+            >
+              <button
+                type="button"
+                disabled={playlist.currentIndex <= 0}
+                onClick={() => onSwitchPlaylistBook(playlist.currentIndex - 1)}
+                className={`px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+              >
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.collections.prevPart}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTocTab('playlist');
+                  setIsTocOpen(true);
+                  setIsSettingsOpen(false);
+                }}
+                className={`min-w-0 truncate font-medium px-2 py-1 rounded-md cursor-pointer transition-colors ${palette.hoverBg}`}
+              >
+                <span className="font-mono tabular-nums text-[var(--brand)] font-semibold">
+                  {t.collections.partOfProgress(
+                    formatNumber(playlist.currentIndex + 1),
+                    formatNumber(playlist.items.length)
+                  )}
+                </span>
+                {playlist.items[playlist.currentIndex + 1]?.book && (
+                  <span className={`hidden sm:inline ml-1.5 ${palette.muted}`}>
+                    · {t.collections.upNext}: {playlist.items[playlist.currentIndex + 1].book.title}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={playlist.currentIndex >= playlist.items.length - 1}
+                onClick={() => onSwitchPlaylistBook(playlist.currentIndex + 1)}
+                className={`px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+              >
+                <span>{t.collections.nextPart}</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           <div
             className={`w-full max-w-xl rounded-2xl border shadow-xl backdrop-blur-md px-2 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2.5 ${palette.barBg} ${palette.border} ${
               chromeVisible ? 'pointer-events-auto' : 'pointer-events-none'
@@ -1573,6 +1773,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             <button
               type="button"
               onClick={() => {
+                setTocTab('contents');
                 setIsTocOpen(true);
                 setIsSettingsOpen(false);
               }}

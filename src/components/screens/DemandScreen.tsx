@@ -21,6 +21,7 @@ import { Textarea } from '../ui/Textarea';
 import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useToast } from '../../utils/useToast';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 
 interface DemandScreenProps {
   onSelectBook?: (book: Book) => void;
@@ -82,7 +83,13 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
     } catch (err: any) {
       if (seq !== reqSeqRef.current) return;
       if (!silent) {
-        setError(err?.message || (lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'));
+        setError(
+          toUserFriendlyError(
+            err,
+            lang,
+            lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'
+          )
+        );
       }
     } finally {
       if (!silent && seq === reqSeqRef.current) {
@@ -193,7 +200,13 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
           return r;
         })
       );
-      showToast(err?.message || (lang === 'bn' ? 'ভোট সংরক্ষণে সমস্যা হয়েছে।' : 'Failed to update vote.'));
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ভোট সংরক্ষণে সমস্যা হয়েছে।' : 'Could not update vote.'
+        )
+      );
     }
   };
 
@@ -247,13 +260,20 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       setNewNote('');
       showToast(t.demand.requestSuccess);
     } catch (err: any) {
-      const msg = err?.message || '';
-      if (msg.includes('23505') || msg.includes('আগে থেকেই আছে')) {
+      const msg = String(err?.message || '');
+      const code = String(err?.code || '');
+      if (code === '23505' || msg.includes('23505') || msg.includes('আগে থেকেই আছে')) {
         setFormError(t.demand.duplicateError);
-      } else if (msg.includes('P0001') || msg.includes('সীমা')) {
+      } else if (code === 'P0001' || msg.includes('P0001') || msg.includes('সীমা')) {
         setFormError(t.demand.limitExceeded);
       } else {
-        setFormError(msg || (lang === 'bn' ? 'অনুরোধ জমা দিতে সমস্যা হয়েছে।' : 'Could not submit request.'));
+        setFormError(
+          toUserFriendlyError(
+            err,
+            lang,
+            lang === 'bn' ? 'অনুরোধ জমা দিতে সমস্যা হয়েছে।' : 'Could not submit request.'
+          )
+        );
       }
     } finally {
       setSubmitting(false);

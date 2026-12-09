@@ -17,6 +17,7 @@ import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { BookCardSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 
 interface BrowseScreenProps {
   initialCategory?: string;
@@ -386,10 +387,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       } catch (err: any) {
         if (active) {
           setError(
-            err?.message ||
-              (langRef.current === 'bn'
+            toUserFriendlyError(
+              err,
+              langRef.current,
+              langRef.current === 'bn'
                 ? 'বই অনুসন্ধান করতে সমস্যা হয়েছে।'
-                : 'Could not complete catalog search.')
+                : 'Could not search the catalog right now.'
+            )
           );
         }
       } finally {

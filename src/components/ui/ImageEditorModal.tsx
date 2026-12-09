@@ -69,7 +69,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
   initialImageUrl,
   mode = 'cover',
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
 
   const [ratio, setRatio] = useState<RatioKey>(getDefaultRatio(mode));
   const [zoom, setZoom] = useState<number>(1);
@@ -411,7 +411,7 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
               type="button"
               onClick={onClose}
               className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
-              aria-label="Close"
+              aria-label={t.states.close}
             >
               <X className="w-5 h-5" />
             </button>

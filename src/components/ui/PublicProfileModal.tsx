@@ -32,7 +32,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   onClose,
   onSelectBook,
 }) => {
-  const { lang, formatNumber, formatDate } = useI18n();
+  const { t, lang, formatNumber, formatDate } = useI18n();
 
   const [loading, setLoading] = useState(true);
   const [booksLoading, setBooksLoading] = useState(false);
@@ -184,7 +184,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t.states.close}
             className="relative z-10 w-9 h-9 rounded-lg bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

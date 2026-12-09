@@ -127,9 +127,9 @@ function normalizeCollectionRow(raw: any): BookCollection {
     id: raw.id,
     owner_id: raw.owner_id,
     slug: raw.slug ?? null,
-    name: raw.name || 'সংকলন',
+    name: raw.name || 'বুকলিস্ট',
     description: raw.description ?? null,
-    kind: raw.kind || 'somogro',
+    kind: raw.kind || 'series',
     author_focus: raw.author_focus ?? null,
     cover_url: raw.cover_url ?? null,
     accent_tone: raw.accent_tone || 'evergreen',
@@ -299,7 +299,12 @@ export async function getCollectionDetail(idOrSlug: string): Promise<BookCollect
     query = isUuid ? query.eq('id', idOrSlug) : query.eq('slug', idOrSlug);
     const { data, error } = await query.maybeSingle();
 
-    if (error) throw error;
+    if (error) {
+      if (isMissingSchemaError(error) || String(error.code || '') === '22P02') {
+        return null;
+      }
+      throw error;
+    }
     if (!data) return null;
     return normalizeCollectionRow(data);
   });
@@ -585,9 +590,36 @@ export async function getBookCollectionIds(userId: string, bookId: string): Prom
   }
 }
 
+export async function getBookPublicCollections(bookId: string): Promise<BookCollection[]> {
+  return cached(`collections:for_book:${getAuthCacheScope()}:${bookId}`, 30_000, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('collection_books')
+        .select(
+          `collection_id, collections!inner(*, profiles(display_name, avatar_url), collection_books(book_id, position, added_at, books(${BOOK_JOIN_FIELDS})))`
+        )
+        .eq('book_id', bookId)
+        .eq('collections.is_public', true)
+        .limit(8);
+
+      if (error || !Array.isArray(data)) return [];
+      const seen = new Set<string>();
+      const out: BookCollection[] = [];
+      for (const row of data as any[]) {
+        if (!row.collections || seen.has(row.collections.id)) continue;
+        seen.add(row.collections.id);
+        out.push(normalizeCollectionRow(row.collections));
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  });
+}
+
 /**
  * Dynamically groups real approved catalog books by category/author into
- * non-persisted preview Somogro shelves when public collections haven't been created yet.
+ * non-persisted preview Booklists/Playlists when public collections haven't been created yet.
  */
 export async function buildCatalogPreviewCollections(): Promise<BookCollection[]> {
   return cached(
@@ -597,53 +629,53 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
       const books = await searchBooks({ sort: 'popular', limit: 24 });
       if (!books || books.length === 0) return [];
 
-    const groups = new Map<string, Book[]>();
-    for (const b of books) {
-      const key = (b.category || 'সাধারণ সংকলন').trim();
-      const arr = groups.get(key) || [];
-      arr.push(b);
-      groups.set(key, arr);
-    }
+      const groups = new Map<string, Book[]>();
+      for (const b of books) {
+        const key = (b.category || 'নির্বাচিত বই').trim();
+        const arr = groups.get(key) || [];
+        arr.push(b);
+        groups.set(key, arr);
+      }
 
-    const tones: CollectionAccentTone[] = ['evergreen', 'rust', 'indigo', 'amber', 'crimson'];
-    const kinds: CollectionKind[] = ['somogro', 'series', 'curated'];
+      const tones: CollectionAccentTone[] = ['evergreen', 'rust', 'indigo', 'amber', 'crimson'];
+      const kinds: CollectionKind[] = ['series', 'somogro', 'curated'];
 
-    return Array.from(groups.entries())
-      .filter(([, list]) => list.length >= 1)
-      .slice(0, 6)
-      .map(([cat, list], idx): BookCollection => ({
-        id: `preview-${idx + 1}`,
-        owner_id: '',
-        slug: `preview-${idx + 1}`,
-        name: `${cat} — সমগ্র সংকলন`,
-        description: `${cat} বিষয়ের নির্বাচিত ${list.length}টি পিডিএফ বইয়ের পাঠ্য সংকলন।`,
-        kind: kinds[idx % kinds.length],
-        author_focus: list[0]?.author || cat,
-        accent_tone: tones[idx % tones.length],
-        is_public: true,
-        is_featured: idx === 0,
-        book_count: list.length,
-        save_count: 0,
-        created_at: list[0]?.created_at || new Date().toISOString(),
-        owner_name: 'e-bookBd ক্যাটালগ',
-        preview_covers: list.slice(0, 4).map((b) => ({
-          book_id: b.id,
-          title: b.title,
-          author: b.author,
-          cover_url: b.cover_url,
-          category: b.category,
-        })),
-        items: list.map((b, pos) => ({
-          collection_id: `preview-${idx + 1}`,
-          book_id: b.id,
-          position: pos + 1,
-          volume_label: `খণ্ড ${pos + 1}`,
-          curator_note: null,
-          added_at: b.created_at,
-          book: b,
-        })),
-        isSamplePreview: true,
-      }));
+      return Array.from(groups.entries())
+        .filter(([, list]) => list.length >= 1)
+        .slice(0, 6)
+        .map(([cat, list], idx): BookCollection => ({
+          id: `preview-${idx + 1}`,
+          owner_id: '',
+          slug: `preview-${idx + 1}`,
+          name: `${cat} — প্লেলিস্ট`,
+          description: `${cat} বিষয়ের নির্বাচিত ${list.length}টি বইয়ের ধারাবাহিক পাঠ্য প্লেলিস্ট।`,
+          kind: kinds[idx % kinds.length],
+          author_focus: list[0]?.author || cat,
+          accent_tone: tones[idx % tones.length],
+          is_public: true,
+          is_featured: idx === 0,
+          book_count: list.length,
+          save_count: 0,
+          created_at: list[0]?.created_at || new Date().toISOString(),
+          owner_name: 'e-bookBd লাইব্রেরি',
+          preview_covers: list.slice(0, 4).map((b) => ({
+            book_id: b.id,
+            title: b.title,
+            author: b.author,
+            cover_url: b.cover_url,
+            category: b.category,
+          })),
+          items: list.map((b, pos) => ({
+            collection_id: `preview-${idx + 1}`,
+            book_id: b.id,
+            position: pos + 1,
+            volume_label: `পর্ব ${pos + 1}`,
+            curator_note: null,
+            added_at: b.created_at,
+            book: b,
+          })),
+          isSamplePreview: true,
+        }));
     },
     { shouldCache: (rows) => rows.length > 0 }
   );

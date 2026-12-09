@@ -18,7 +18,7 @@ import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
 import { emitBooksChanged } from './api/cache';
-import type { Book, Announcement } from './types';
+import type { Book, Announcement, ReaderPlaylistContext } from './types';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(async () => {
@@ -148,6 +148,7 @@ function MainApp() {
   const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
+  const [readerPlaylist, setReaderPlaylist] = useState<ReaderPlaylistContext | null>(null);
   const [resolvingRoute, setResolvingRoute] = useState<boolean>(initialRoute.resolvingBookRoute);
   const [browseCategory, setBrowseCategory] = useState<string>(initialRoute.browseCategory);
   const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(initialRoute.collectionKey);
@@ -158,6 +159,8 @@ function MainApp() {
   selectedBookRef.current = selectedBook;
   const readingBookRef = useRef<Book | null>(null);
   readingBookRef.current = readingBook;
+  const readerPlaylistRef = useRef<ReaderPlaylistContext | null>(null);
+  readerPlaylistRef.current = readerPlaylist;
   const authRef = useRef({ user, isAdminOrMod, authLoading });
   authRef.current = { user, isAdminOrMod, authLoading };
   const titlesRef = useRef(t.titles);
@@ -288,6 +291,8 @@ function MainApp() {
       if (cleanPath.startsWith('book/')) {
         readingBookRef.current = null;
         setReadingBook(null);
+        readerPlaylistRef.current = null;
+        setReaderPlaylist(null);
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
           if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
@@ -327,6 +332,8 @@ function MainApp() {
           setSelectedBook(null);
           readingBookRef.current = null;
           setReadingBook(null);
+          readerPlaylistRef.current = null;
+          setReaderPlaylist(null);
           setActiveCollectionKey(key);
           setCurrentTab('collections');
           document.title = titlesRef.current.collections;
@@ -370,6 +377,8 @@ function MainApp() {
         setSelectedBook(null);
         readingBookRef.current = null;
         setReadingBook(null);
+        readerPlaylistRef.current = null;
+        setReaderPlaylist(null);
         document.title = titlesRef.current[targetTab] || titlesRef.current.home;
       }
     };
@@ -402,11 +411,36 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleOpenReader = useCallback((book: Book) => {
+  const handleOpenReader = useCallback((book: Book, playlist?: ReaderPlaylistContext) => {
     setResolvingRoute(false);
     readingBookRef.current = book;
     setReadingBook(book);
+    if (playlist) {
+      readerPlaylistRef.current = playlist;
+      setReaderPlaylist(playlist);
+    } else {
+      readerPlaylistRef.current = null;
+      setReaderPlaylist(null);
+    }
     const targetHash = `#/read/${book.id}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, []);
+
+  const handleSwitchPlaylistBook = useCallback((nextIndex: number) => {
+    const curPlaylist = readerPlaylistRef.current;
+    if (!curPlaylist || !curPlaylist.items[nextIndex]?.book) return;
+    const nextBook = curPlaylist.items[nextIndex].book;
+    const updatedPlaylist: ReaderPlaylistContext = {
+      ...curPlaylist,
+      currentIndex: nextIndex,
+    };
+    readerPlaylistRef.current = updatedPlaylist;
+    setReaderPlaylist(updatedPlaylist);
+    readingBookRef.current = nextBook;
+    setReadingBook(nextBook);
+    const targetHash = `#/read/${nextBook.id}`;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
@@ -414,9 +448,15 @@ function MainApp() {
 
   const handleCloseReader = useCallback(() => {
     const book = readingBookRef.current || selectedBookRef.current;
+    const pl = readerPlaylistRef.current;
     readingBookRef.current = null;
     setReadingBook(null);
-    if (book) {
+    readerPlaylistRef.current = null;
+    setReaderPlaylist(null);
+    if (!selectedBookRef.current && pl?.collection) {
+      const colKey = pl.collection.slug || pl.collection.id;
+      window.location.hash = `#/collection/${encodeURIComponent(colKey)}`;
+    } else if (book) {
       window.location.hash = `#/book/${book.id}`;
     } else if (window.history.length > 1) {
       window.history.back();
@@ -654,6 +694,8 @@ function MainApp() {
             <PdfReaderScreen
               key={readingBook.id}
               book={readingBook}
+              playlist={readerPlaylist}
+              onSwitchPlaylistBook={handleSwitchPlaylistBook}
               onClose={handleCloseReader}
             />
           </Suspense>

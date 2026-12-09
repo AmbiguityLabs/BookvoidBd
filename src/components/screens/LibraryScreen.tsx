@@ -27,6 +27,7 @@ import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { useToast } from '../../utils/useToast';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 
 interface LibraryScreenProps {
   onSelectBook: (book: Book) => void;
@@ -184,7 +185,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       showToast(lang === 'bn' ? 'পঠন ইতিহাস সফলভাবে মুছে ফেলা হয়েছে।' : 'Reading history cleared successfully.', 3000);
     } catch (err: any) {
       setIsClearModalOpen(false);
-      showToast(err?.message || (lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'), 4000);
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ইতিহাস মুছতে সমস্যা হয়েছে।' : 'Could not clear history.'
+        ),
+        4000
+      );
     }
   };
 
@@ -407,8 +415,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <BookListSkeleton count={3} />
               ) : ownedCollections.length === 0 && savedCollections.length === 0 ? (
                 <EmptyState
-                  title={t.collections.emptyDirectory}
-                  description={t.collections.emptyDirectoryDesc}
+                  title={t.collections.emptyPersonal}
+                  description={t.collections.emptyPersonalDesc}
                   actionLabel={t.library.createCollection}
                   onAction={() => setIsCollectionFormOpen(true)}
                 />
@@ -728,7 +736,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           if (!user) return;
           const created = await createCollection(user.id, values);
           setOwnedCollections((prev) => [created, ...prev]);
-          showToast(lang === 'bn' ? 'নতুন সমগ্র তৈরি হয়েছে!' : 'Collection created!');
+          showToast(lang === 'bn' ? 'নতুন বুকলিস্ট তৈরি হয়েছে!' : 'Booklist created!');
         }}
       />
     </div>

@@ -22,6 +22,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { supabase } from './supabase';
 import { requestPdfTicket, reportBookEvent, WorkerApiError } from './worker';
 import { getTurnstileToken } from '../utils/turnstile';
+import { sanitizeReadableDetail } from '../utils/errorMessage';
 import {
   PDF_CACHE_CHUNK_SIZE,
   getCachedChunk,
@@ -93,7 +94,7 @@ export function classifyReaderError(err: unknown, lang: 'bn' | 'en'): ReaderFata
         status: 429,
         isQuota: true,
         message:
-          err.detail ||
+          sanitizeReadableDetail(err.detail, lang) ||
           (lang === 'bn'
             ? 'আজকের পড়ার দৈনিক কোটা শেষ হয়ে গেছে। অনুগ্রহ করে আগামীকাল আবার চেষ্টা করুন।'
             : 'Daily reading quota reached. Please try again tomorrow.'),
@@ -103,7 +104,7 @@ export function classifyReaderError(err: unknown, lang: 'bn' | 'en'): ReaderFata
       return {
         status: 403,
         message:
-          err.detail ||
+          sanitizeReadableDetail(err.detail, lang) ||
           (lang === 'bn'
             ? 'নিরাপত্তা যাচাই ব্যর্থ হয়েছে বা নেটওয়ার্ক পরিবর্তিত হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
             : 'Verification failed or network changed. Please retry.'),
@@ -130,7 +131,7 @@ export function classifyReaderError(err: unknown, lang: 'bn' | 'en'): ReaderFata
     return {
       status: s,
       message:
-        err.detail ||
+        sanitizeReadableDetail(err.detail, lang) ||
         (lang === 'bn'
           ? 'পিডিএফ লোড করতে সাময়িক সমস্যা হয়েছে। একটু পর আবার চেষ্টা করুন।'
           : 'Temporary error loading PDF. Please try again shortly.'),

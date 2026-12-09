@@ -8,6 +8,7 @@
 
 import { WORKER_BASE_URL } from './config';
 import { cached, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
+import { getActiveLang, sanitizeReadableDetail, toUserFriendlyError } from '../utils/errorMessage';
 import type {
   AppConfig,
   UserQuota,
@@ -94,26 +95,42 @@ async function request<T>(
     });
 
     if (!res.ok) {
-      let detail = `অনুরোধ ব্যর্থ হয়েছে (${res.status})`;
+      const lang = getActiveLang();
+      let detail = '';
       try {
         const errorJson = await res.json();
-        if (errorJson.detail) {
-          detail = errorJson.detail;
-        } else if (errorJson.message) {
-          detail = errorJson.message;
+        detail =
+          sanitizeReadableDetail(errorJson.detail, lang) ||
+          sanitizeReadableDetail(errorJson.message, lang) ||
+          '';
+      } catch {}
+
+      if (!detail) {
+        if (res.status === 400) {
+          detail = lang === 'bn' ? 'অনুগ্রহ করে প্রদত্ত তথ্যগুলো যাচাই করে আবার চেষ্টা করুন।' : 'Please check your input and try again.';
+        } else if (res.status === 401) {
+          detail = lang === 'bn' ? 'আপনার লগইন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার সাইন ইন করুন।' : 'Your session has expired. Please sign in again.';
+        } else if (res.status === 403) {
+          detail = lang === 'bn' ? 'এই কাজটির অনুমতি নেই বা নিরাপত্তা যাচাই ব্যর্থ হয়েছে।' : 'Permission denied or verification failed.';
+        } else if (res.status === 404) {
+          detail = lang === 'bn' ? 'কাঙ্ক্ষিত বই বা ফাইলটি পাওয়া যায়নি।' : 'The requested book or file was not found.';
+        } else if (res.status === 409) {
+          detail = lang === 'bn' ? 'এই বইটি ইতিমধ্যেই লাইব্রেরিতে রয়েছে।' : 'This book already exists in the library.';
+        } else if (res.status === 410) {
+          detail = lang === 'bn' ? 'সেশন বা টিকেটের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Session expired. Please try again.';
+        } else if (res.status === 413) {
+          detail = lang === 'bn' ? 'ফাইলের আকার অনুমোদিত সীমার (৫০০ MB) চেয়ে বেশি।' : 'File exceeds the 500 MB limit.';
+        } else if (res.status === 415) {
+          detail = lang === 'bn' ? 'শুধুমাত্র পিডিএফ ফাইল আপলোড করা যাবে।' : 'Only PDF files are supported.';
+        } else if (res.status === 422) {
+          detail = lang === 'bn' ? 'পিডিএফ ফাইলটি অসম্পূর্ণ বা ক্ষতিগ্রস্ত হতে পারে।' : 'The PDF file appears incomplete or damaged.';
+        } else if (res.status === 429) {
+          detail = lang === 'bn' ? 'দৈনিক সীমা শেষ হয়ে গেছে। অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল চেষ্টা করুন।' : 'Daily limit reached. Please try again later.';
+        } else if (res.status >= 500) {
+          detail = lang === 'bn' ? 'সার্ভারে সাময়িক সমস্যা দেখা দিয়েছে। অনুগ্রহ করে একটু পর চেষ্টা করুন।' : 'Temporary server issue. Please try again shortly.';
+        } else {
+          detail = toUserFriendlyError({ status: res.status }, lang);
         }
-      } catch {
-        if (res.status === 400) detail = 'ভুল ইনপুট বা প্যারামিটার।';
-        else if (res.status === 401) detail = 'লগইন সেশন মেয়াদোত্তীর্ণ বা লগইন করা নেই।';
-        else if (res.status === 403) detail = 'অনুমতি নেই বা ভেরিফিকেশন ব্যর্থ হয়েছে।';
-        else if (res.status === 404) detail = 'বই বা ফাইল পাওয়া যায়নি।';
-        else if (res.status === 409) detail = 'এই বইটি ইতোমধ্যে লাইব্রেরিতে বিদ্যমান।';
-        else if (res.status === 410) detail = 'সেশন বা টিকেটের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
-        else if (res.status === 413) detail = 'ফাইলের আকার অনুমোদিত সীমার (৫০০ MB) চেয়ে বেশি।';
-        else if (res.status === 415) detail = 'শুধুমাত্র পিডিএফ ফাইল অনুমোদিত।';
-        else if (res.status === 422) detail = 'পিডিএফ ফাইলটি অসম্পূর্ণ বা ক্ষতিগ্রস্ত।';
-        else if (res.status === 429) detail = 'দৈনিক কোটা বা রেট লিমিট শেষ হয়ে গেছে, অনুগ্রহ করে পরে চেষ্টা করুন।';
-        else if (res.status >= 500) detail = 'সার্ভারে সাময়িক ত্রুটি দেখা দিয়েছে।';
       }
       throw new WorkerApiError(res.status, detail);
     }
@@ -121,7 +138,15 @@ async function request<T>(
     return (await res.json()) as T;
   } catch (err: any) {
     if (err instanceof WorkerApiError) throw err;
-    throw new WorkerApiError(0, err.message || 'নেটওয়ার্ক সংযোগ ব্যর্থ হয়েছে।');
+    const lang = getActiveLang();
+    throw new WorkerApiError(
+      0,
+      toUserFriendlyError(
+        err,
+        lang,
+        lang === 'bn' ? 'সার্ভারের সাথে সংযোগ করা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করুন।' : 'Could not reach the server. Please check your connection.'
+      )
+    );
   }
 }
 
@@ -293,7 +318,12 @@ function sendXhrPut(
         }
         resolve({ status: xhr.status, etag: normalizeEtag(etag) });
       } else {
-        const err = new Error(`আপলোড ব্যর্থ হয়েছে (${xhr.status})`) as Error & { status?: number };
+        const lang = getActiveLang();
+        const err = new Error(
+          lang === 'bn'
+            ? 'ফাইল আপলোড সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+            : 'Could not complete file transfer. Please try again.'
+        ) as Error & { status?: number };
         err.status = xhr.status;
         reject(err);
       }
@@ -301,7 +331,12 @@ function sendXhrPut(
 
     xhr.onerror = () => {
       if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
-      const err = new Error('নেটওয়ার্ক বা CORS ত্রুটি দেখা দিয়েছে।') as Error & {
+      const lang = getActiveLang();
+      const err = new Error(
+        lang === 'bn'
+          ? 'নেটওয়ার্ক সংযোগ বিঘ্নিত হয়েছে। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।'
+          : 'Network connection interrupted. Please check your connection and retry.'
+      ) as Error & {
         status?: number;
         isNetworkOrCors?: boolean;
       };
@@ -726,7 +761,16 @@ export async function requestPdfTicket(
       }
       throw err;
     }
-    throw new WorkerApiError(0, err.message || 'পিডিএফ টিকেট অনুরোধে সমস্যা দেখা দিয়েছে।');
+    throw new WorkerApiError(
+      0,
+      toUserFriendlyError(
+        err,
+        getActiveLang(),
+        getActiveLang() === 'bn'
+          ? 'পিডিএফ খোলার অনুরোধ সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+          : 'Could not prepare the PDF right now. Please try again.'
+      )
+    );
   }
 }
 

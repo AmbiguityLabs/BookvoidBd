@@ -8,6 +8,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
 import { invalidate, invalidateUserCaches, setAuthCacheScope } from '../api/cache';
+import { getActiveLang, toUserFriendlyError } from '../utils/errorMessage';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
 interface AuthContextType {
@@ -200,18 +201,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (error) {
-        let msg = error.message;
+        const lang = getActiveLang();
+        const raw = String(error.message || '');
         let code: string | undefined;
-        if (msg.includes('Invalid login credentials')) {
-          msg = 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';
+        if (raw.includes('Invalid login credentials') || raw.includes('User not found')) {
           code = 'invalid_credentials';
-        } else if (msg.includes('Email not confirmed')) {
-          msg = 'আপনার ইমেইল ঠিকানা এখনো নিশ্চিত করা হয়নি। ইনবক্সে ভেরিফিকেশন লিঙ্ক দেখুন।';
+        } else if (raw.includes('Email not confirmed')) {
           code = 'email_not_confirmed';
-        } else if (msg.includes('User not found')) {
-          msg = 'এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।';
-          code = 'invalid_credentials';
         }
+        const msg = toUserFriendlyError(
+          error,
+          lang,
+          lang === 'bn' ? 'লগইন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not sign in. Please try again.'
+        );
         return { success: false, error: msg, code };
       }
 
@@ -232,9 +234,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: true };
       }
 
-      return { success: false, error: 'লগইন ব্যর্থ হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।' };
+      const lang = getActiveLang();
+      return {
+        success: false,
+        error: lang === 'bn' ? 'লগইন ব্যর্থ হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Sign in failed. Please try again.',
+      };
     } catch (err: any) {
-      return { success: false, error: err.message || 'নেটওয়ার্ক সংযোগে ত্রুটি দেখা দিয়েছে।' };
+      const lang = getActiveLang();
+      return {
+        success: false,
+        error: toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'নেটওয়ার্ক সংযোগে ত্রুটি দেখা দিয়েছে।' : 'Network connection issue. Please try again.'
+        ),
+      };
     }
   }, [loadProfile, closeAuthModal]);
 
@@ -263,26 +277,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (error) {
-        let msg = error.message;
+        const lang = getActiveLang();
+        const raw = String(error.message || '');
         let code: string | undefined;
-        if (msg.includes('User already registered')) {
-          msg = 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট নিবন্ধিত রয়েছে। সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করুন।';
+        if (raw.includes('User already registered')) {
           code = 'already_exists';
-        } else if (msg.includes('Password should be at least')) {
-          msg = 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।';
+        } else if (raw.includes('Password should be at least')) {
           code = 'weak_password';
-        } else if (msg.includes('invalid format')) {
-          msg = 'অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।';
         }
+        const msg = toUserFriendlyError(
+          error,
+          lang,
+          lang === 'bn' ? 'নিবন্ধন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not complete registration.'
+        );
         return { success: false, error: msg, code };
       }
 
       // Supabase returns empty identities array when email confirmation is enabled and account already exists
       if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        const lang = getActiveLang();
         return {
           success: false,
           code: 'already_exists',
-          error: 'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট রয়েছে। সঠিক পাসওয়ার্ড দিন অথবা পাসওয়ার্ড রিসেট করুন।',
+          error:
+            lang === 'bn'
+              ? 'এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট রয়েছে। সঠিক পাসওয়ার্ড দিন অথবা পাসওয়ার্ড রিসেট করুন।'
+              : 'An account with this email already exists. Enter your password or reset it.',
         };
       }
 
@@ -302,15 +322,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         closeAuthModal();
         return { success: true };
       } else if (data.user) {
+        const lang = getActiveLang();
         return {
           success: true,
-          error: 'নিবন্ধন সম্পন্ন হয়েছে! আপনার ইনবক্সে ভেরিফিকেশন লিঙ্ক পাঠানো হয়েছে।',
+          error:
+            lang === 'bn'
+              ? 'নিবন্ধন সম্পন্ন হয়েছে! আপনার ইনবক্সে ভেরিফিকেশন লিঙ্ক পাঠানো হয়েছে।'
+              : 'Registration complete! Please check your inbox for the verification link.',
         };
       }
 
-      return { success: false, error: 'নিবন্ধন প্রক্রিয়া সম্পন্ন করা যায়নি।' };
+      const lang = getActiveLang();
+      return {
+        success: false,
+        error: lang === 'bn' ? 'নিবন্ধন প্রক্রিয়া সম্পন্ন করা যায়নি।' : 'Could not complete registration.',
+      };
     } catch (err: any) {
-      return { success: false, error: err.message || 'নিবন্ধন প্রক্রিয়া ব্যর্থ হয়েছে।' };
+      const lang = getActiveLang();
+      return {
+        success: false,
+        error: toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'নিবন্ধন প্রক্রিয়া ব্যর্থ হয়েছে।' : 'Registration failed. Please try again.'
+        ),
+      };
     }
   }, [loadProfile, closeAuthModal]);
 
@@ -367,7 +403,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err.message || 'প্রোফাইল আপডেট ব্যর্থ হয়েছে।' };
+      const lang = getActiveLang();
+      return {
+        success: false,
+        error: toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'প্রোফাইল আপডেট ব্যর্থ হয়েছে।' : 'Profile update failed.'
+        ),
+      };
     }
   }, [user]);
 
@@ -381,20 +425,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Password recovery via Supabase Auth
   const resetPassword = useCallback(async (email: string): Promise<{ success: boolean; error?: string }> => {
+    const lang = getActiveLang();
     try {
       const cleanEmail = email.trim();
       if (!cleanEmail) {
-        return { success: false, error: 'অনুগ্রহ করে ইমেইল ঠিকানা প্রদান করুন।' };
+        return {
+          success: false,
+          error: lang === 'bn' ? 'অনুগ্রহ করে ইমেইল ঠিকানা প্রদান করুন।' : 'Please enter your email address.',
+        };
       }
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: `${window.location.origin}/#/profile`,
       });
       if (error) {
-        return { success: false, error: error.message };
+        return {
+          success: false,
+          error: toUserFriendlyError(
+            error,
+            lang,
+            lang === 'bn' ? 'রিসেট লিঙ্ক পাঠানো যায়নি।' : 'Could not send reset link.'
+          ),
+        };
       }
-      return { success: true, error: 'পাসওয়ার্ড রিসেট লিঙ্ক আপনার ইমেইলে পাঠানো হয়েছে।' };
+      return {
+        success: true,
+        error:
+          lang === 'bn'
+            ? 'পাসওয়ার্ড রিসেট লিঙ্ক আপনার ইমেইলে পাঠানো হয়েছে।'
+            : 'Password reset link has been sent to your email.',
+      };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'রিসেট অনুরোধ সম্পন্ন করা যায়নি।' };
+      return {
+        success: false,
+        error: toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'রিসেট অনুরোধ সম্পন্ন করা যায়নি।' : 'Could not complete reset request.'
+        ),
+      };
     }
   }, []);
 

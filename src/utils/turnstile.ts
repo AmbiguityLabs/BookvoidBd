@@ -227,7 +227,7 @@ export function getTurnstileToken(
           isSettled = true;
           clearTimeout(timer);
           cleanup();
-          reject(new WorkerApiError(403, err?.message || 'টার্নস্টাইল ভেরিফিকেশনে ত্রুটি ঘটেছে।'));
+          reject(new WorkerApiError(403, 'নিরাপত্তা যাচাই সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'));
         }
       }
     });

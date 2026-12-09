@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Bookmark } from 'lucide-react';
+import { BookOpen, Bookmark, ListVideo, Play } from 'lucide-react';
 import type {
   BookCollection,
   CollectionAccentTone,
@@ -46,28 +46,31 @@ const TONE_SURFACES: Record<
 
 export function getCollectionKindLabel(kind: CollectionKind, t: TranslationDict): string {
   switch (kind) {
-    case 'somogro':
-      return t.collections.kindSomogro;
     case 'series':
       return t.collections.kindSeries;
+    case 'somogro':
+      return t.collections.kindSomogro;
     case 'curated':
       return t.collections.kindCurated;
     case 'reading_list':
       return t.collections.kindReadingList;
     default:
-      return t.collections.kindSomogro;
+      return t.collections.kindSeries;
   }
 }
 
 interface CollectionSpineStackProps {
   collection: BookCollection;
   size?: 'sm' | 'md' | 'lg';
+  showPlaylistOverlay?: boolean;
 }
 
 export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
   collection,
   size = 'md',
+  showPlaylistOverlay = size !== 'lg',
 }) => {
+  const { t, formatNumber } = useI18n();
   const tone = TONE_SURFACES[collection.accent_tone || 'evergreen'] || TONE_SURFACES.evergreen;
   const covers = (collection.preview_covers || []).slice(0, 3);
 
@@ -76,6 +79,25 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
   const cardW =
     size === 'lg' ? 'w-28 sm:w-32' : size === 'sm' ? 'w-16' : 'w-20 sm:w-22';
+
+  const playlistOverlay = showPlaylistOverlay && (
+    <>
+      <div
+        className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none"
+        aria-hidden="true"
+      />
+      <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/80 text-white backdrop-blur-xs text-[11px] font-semibold tabular-nums shadow-xs">
+        <ListVideo className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>{t.collections.booksCount(formatNumber(collection.book_count))}</span>
+      </div>
+      <div className="absolute inset-0 z-10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1110]/80 text-white text-xs font-semibold backdrop-blur-xs shadow-sm">
+          <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+          <span>{t.collections.startPlaylist}</span>
+        </span>
+      </div>
+    </>
+  );
 
   if (collection.cover_url) {
     return (
@@ -86,8 +108,9 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           src={collection.cover_url}
           alt={collection.name}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
+        {playlistOverlay}
       </div>
     );
   }
@@ -101,7 +124,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           {/* Back right volume */}
           {covers[2] && (
             <div
-              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)]`}
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)] transition-transform duration-200 group-hover:translate-x-8`}
               aria-hidden="true"
             >
               {covers[2].cover_url ? (
@@ -124,7 +147,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           {/* Back left volume */}
           {covers[1] && (
             <div
-              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)]`}
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)] transition-transform duration-200 group-hover:-translate-x-8`}
               aria-hidden="true"
             >
               {covers[1].cover_url ? (
@@ -146,7 +169,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
           {/* Center front volume */}
           <div
-            className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-md overflow-hidden bg-[var(--surface)]`}
+            className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-md overflow-hidden bg-[var(--surface)] transition-transform duration-200 group-hover:-translate-y-0.5`}
           >
             {covers[0].cover_url ? (
               <img
@@ -189,6 +212,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           </div>
         </div>
       )}
+      {playlistOverlay}
     </div>
   );
 };
@@ -224,8 +248,6 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
                 <span className="truncate">{collection.author_focus}</span>
               </>
             )}
-            <span aria-hidden="true">·</span>
-            <span className="shrink-0">{t.collections.booksCount(formatNumber(collection.book_count))}</span>
           </div>
 
           <h3 className="text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-2 leading-snug">

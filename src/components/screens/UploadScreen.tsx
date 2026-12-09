@@ -19,6 +19,7 @@ import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import {
   getFileFingerprint,
   listActiveUploadSessions,
@@ -812,12 +813,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       if (file) {
         setMatchedSession(findUploadSession(file));
       }
-      let friendlyError = lang === 'bn' ? 'বই আপলোড সম্পন্ন করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।' : 'Upload could not be completed. Please try again.';
-      if (err?.detail && typeof err.detail === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|checksum/i.test(err.detail)) {
-        friendlyError = err.detail;
-      } else if (err?.message && typeof err.message === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|fetch|checksum/i.test(err.message)) {
-        friendlyError = err.message;
-      }
+      const friendlyError = toUserFriendlyError(
+        err,
+        lang,
+        lang === 'bn'
+          ? 'বই আপলোড সম্পন্ন করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।'
+          : 'Upload could not be completed. Please try again.'
+      );
       setUploadError(friendlyError);
       setStep('interrupted');
     }
@@ -849,10 +851,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setStep('completed');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      let friendlyRetryError = lang === 'bn' ? 'পুনরায় আপলোড সম্পন্ন করা যায়নি।' : 'Retry could not be completed.';
-      if (err?.detail && typeof err.detail === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|checksum/i.test(err.detail)) {
-        friendlyRetryError = err.detail;
-      }
+      const friendlyRetryError = toUserFriendlyError(
+        err,
+        lang,
+        lang === 'bn' ? 'পুনরায় আপলোড সম্পন্ন করা যায়নি।' : 'Retry could not be completed.'
+      );
       setUploadError(friendlyRetryError);
       setStep('interrupted');
     }

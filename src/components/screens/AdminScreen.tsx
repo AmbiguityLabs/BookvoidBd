@@ -31,6 +31,7 @@ import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
@@ -122,7 +123,13 @@ export const AdminScreen: React.FC = () => {
       link.click();
       document.body.removeChild(link);
     } catch (err: any) {
-      showError(err.detail || err.message || (lang === 'bn' ? 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।' : 'Could not download file.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ফাইল ডাউনলোড করতে সমস্যা হয়েছে।' : 'Could not download file.'
+        )
+      );
     }
   };
 
@@ -140,7 +147,13 @@ export const AdminScreen: React.FC = () => {
       setDeletingBook(null);
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      showError(err.detail || err.message || (lang === 'bn' ? 'স্থায়ীভাবে মোছা যায়নি।' : 'Permanent delete failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'স্থায়ীভাবে মোছা যায়নি।' : 'Permanent delete failed.'
+        )
+      );
     } finally {
       setActionInProgress(false);
     }
@@ -208,7 +221,13 @@ export const AdminScreen: React.FC = () => {
     } catch (err: any) {
       if (seq !== loadSeqRef.current) return;
       console.error('Admin data fetch error:', err);
-      showError(err.message || (lang === 'bn' ? 'ডাটা লোড করতে সমস্যা হয়েছে।' : 'Failed to load moderation data.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ডাটা লোড করতে সমস্যা হয়েছে।' : 'Failed to load moderation data.'
+        )
+      );
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
@@ -230,7 +249,13 @@ export const AdminScreen: React.FC = () => {
       showToast(lang === 'bn' ? `"${book.title}" অনুমোদিত হয়েছে।` : `"${book.title}" has been approved.`);
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      showError(err.detail || err.message || (lang === 'bn' ? 'অনুমোদন ব্যর্থ হয়েছে।' : 'Approval failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'অনুমোদন ব্যর্থ হয়েছে।' : 'Approval failed.'
+        )
+      );
     } finally {
       setActionInProgress(false);
     }
@@ -248,7 +273,13 @@ export const AdminScreen: React.FC = () => {
       setRejectReason('');
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     } catch (err: any) {
-      showError(err.detail || err.message || (lang === 'bn' ? 'প্রত্যাখ্যান ব্যর্থ হয়েছে।' : 'Action failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'প্রত্যাখ্যান ব্যর্থ হয়েছে।' : 'Action failed.'
+        )
+      );
     } finally {
       setActionInProgress(false);
     }
@@ -279,7 +310,13 @@ export const AdminScreen: React.FC = () => {
       setFulfillingReq(null);
       setSelectedBookForFulfill('');
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'চাহিদা পূরণ ব্যর্থ হয়েছে।' : 'Fulfillment failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'চাহিদা পূরণ ব্যর্থ হয়েছে।' : 'Fulfillment failed.'
+        )
+      );
     } finally {
       setActionInProgress(false);
     }
@@ -296,7 +333,13 @@ export const AdminScreen: React.FC = () => {
       setRejectingReq(null);
       setReqRejectReason('');
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'বাতিল ব্যর্থ হয়েছে।' : 'Rejection failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'বাতিল ব্যর্থ হয়েছে।' : 'Rejection failed.'
+        )
+      );
     } finally {
       setActionInProgress(false);
     }
@@ -326,7 +369,13 @@ export const AdminScreen: React.FC = () => {
       const updated = await adminGetAllCategories();
       setCategories(updated);
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'ক্যাটাগরি তৈরি করা যায়নি।' : 'Could not create category.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ক্যাটাগরি তৈরি করা যায়নি।' : 'Could not create category.'
+        )
+      );
     } finally {
       setCreatingCat(false);
     }
@@ -341,7 +390,13 @@ export const AdminScreen: React.FC = () => {
       );
       showToast(lang === 'bn' ? `"${cat.name}" এর সক্রিয়তা পরিবর্তন হয়েছে।` : `"${cat.name}" status updated.`);
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'ক্যাটাগরি আপডেট করা যায়নি।' : 'Category update failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ক্যাটাগরি আপডেট করা যায়নি।' : 'Category update failed.'
+        )
+      );
     }
   };
 
@@ -363,8 +418,21 @@ export const AdminScreen: React.FC = () => {
         prev.map((u) => (u.id === targetUser.id ? { ...u, banned: !targetUser.banned } : u))
       );
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'ইউজার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।' : 'User status update failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ইউজার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।' : 'User status update failed.'
+        )
+      );
     }
+  };
+
+  const settingLabelMap: Record<string, { bn: string; en: string }> = {
+    registration_open: { bn: 'নিবন্ধন', en: 'Public Registration' },
+    uploads_enabled: { bn: 'বই আপলোড', en: 'Community Uploads' },
+    reviews_enabled: { bn: 'রিভিউ ও রেটিং', en: 'Reviews & Ratings' },
+    maintenance_mode: { bn: 'মেইনটেন্যান্স মোড', en: 'Maintenance Mode' },
   };
 
   const handleToggleSetting = async (key: keyof SiteSettings) => {
@@ -374,9 +442,21 @@ export const AdminScreen: React.FC = () => {
       await adminUpdateSiteSetting(key, newVal);
       invalidate('site_settings');
       setSettings((prev) => (prev ? { ...prev, [key]: newVal } : null));
-      showToast(lang === 'bn' ? `সেটিংস (${key}) আপডেট হয়েছে।` : `Setting (${key}) updated.`);
+      const labelObj = settingLabelMap[String(key)];
+      const labelText = labelObj ? labelObj[lang] : (lang === 'bn' ? 'সেটিংস' : 'Setting');
+      showToast(
+        lang === 'bn'
+          ? `${labelText} ${newVal ? 'চালু' : 'বন্ধ'} করা হয়েছে।`
+          : `${labelText} updated.`
+      );
     } catch (err: any) {
-      showError(err.message || (lang === 'bn' ? 'সেটিংস আপডেট ব্যর্থ।' : 'Settings update failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'সেটিংস আপডেট ব্যর্থ।' : 'Settings update failed.'
+        )
+      );
     }
   };
 
@@ -397,7 +477,13 @@ export const AdminScreen: React.FC = () => {
       URL.revokeObjectURL(url);
       showToast(lang === 'bn' ? 'ব্যাকআপ ফাইল সফলভাবে ডাউনলোড হয়েছে।' : 'Backup downloaded successfully.');
     } catch (err: any) {
-      showError(err?.message || (lang === 'bn' ? 'ব্যাকআপ ডাউনলোড ব্যর্থ হয়েছে।' : 'Backup generation failed.'));
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ব্যাকআপ ডাউনলোড ব্যর্থ হয়েছে।' : 'Backup generation failed.'
+        )
+      );
     } finally {
       setExportingBackup(false);
     }
@@ -1111,7 +1197,13 @@ export const AdminScreen: React.FC = () => {
                               setReports((prev) => prev.filter((r) => r.id !== rep.id));
                               showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
                             } catch (err: any) {
-                              showError(err?.message || (lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন ব্যর্থ হয়েছে।' : 'Failed to resolve report.'));
+                              showError(
+                                toUserFriendlyError(
+                                  err,
+                                  lang,
+                                  lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন ব্যর্থ হয়েছে।' : 'Failed to resolve report.'
+                                )
+                              );
                             }
                           }}
                         >

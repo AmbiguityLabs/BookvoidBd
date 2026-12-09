@@ -6,6 +6,7 @@ import { Button } from './Button';
 import { BookCoverVisual } from './BookCard';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
+import { toUserFriendlyError } from '../../utils/errorMessage';
 import {
   getMyCollections,
   createCollection,
@@ -38,7 +39,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   onUpdated,
 }) => {
   const { user, openAuthModal } = useAuth();
-  const { t, formatNumber } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
 
   const isPickBookMode = Boolean(targetCollection);
 
@@ -51,6 +52,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   const [newName, setNewName] = useState('');
   const [creatingNew, setCreatingNew] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Pick-book state
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,6 +63,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   const existingBookIdsKey = existingBookIds.join(',');
   useEffect(() => {
     setAddedBookSet(new Set(existingBookIdsKey ? existingBookIdsKey.split(',') : []));
+    setErrorMsg(null);
   }, [existingBookIdsKey, isOpen]);
 
   useEffect(() => {
@@ -76,7 +79,10 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
         setMyCollections(mine.owned);
         setSelectedIds(new Set(ids));
       })
-      .catch(console.warn)
+      .catch((err) => {
+        if (!active) return;
+        setErrorMsg(toUserFriendlyError(err, lang, t.states.errorDefault));
+      })
       .finally(() => active && setLoadingColls(false));
 
     return () => {
@@ -98,7 +104,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
         });
         if (active) setCatalogBooks(res);
       } catch (err) {
-        console.warn('Search books for collection error:', err);
+        if (active) setErrorMsg(toUserFriendlyError(err, lang, t.states.errorDefault));
       } finally {
         if (active) setSearchingBooks(false);
       }
@@ -108,11 +114,12 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [isOpen, isPickBookMode, searchQuery]);
+  }, [isOpen, isPickBookMode, searchQuery, lang, t.states.errorDefault]);
 
   const handleToggleCollection = async (collId: string) => {
     if (!user || !book || busyId) return;
     setBusyId(collId);
+    setErrorMsg(null);
     const hasIt = selectedIds.has(collId);
     try {
       if (hasIt) {
@@ -131,7 +138,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
       }
       onUpdated?.();
     } catch (err) {
-      console.warn('Toggle book in collection error:', err);
+      setErrorMsg(toUserFriendlyError(err, lang, t.states.errorDefault));
     } finally {
       setBusyId(null);
     }
@@ -141,10 +148,11 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
     e.preventDefault();
     if (!user || !book || !newName.trim() || creatingNew) return;
     setCreatingNew(true);
+    setErrorMsg(null);
     try {
       const created = await createCollection(user.id, {
         name: newName.trim(),
-        kind: 'somogro',
+        kind: 'series',
         author_focus: book.author || null,
         is_public: true,
       });
@@ -157,7 +165,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
       setNewName('');
       onUpdated?.();
     } catch (err) {
-      console.warn('Quick create collection error:', err);
+      setErrorMsg(toUserFriendlyError(err, lang, t.states.errorDefault));
     } finally {
       setCreatingNew(false);
     }
@@ -166,6 +174,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   const handleAddBookToTarget = async (pickedBook: Book) => {
     if (!user || !targetCollection || busyId) return;
     setBusyId(pickedBook.id);
+    setErrorMsg(null);
     try {
       await addBookToCollection(targetCollection.id, pickedBook.id, user.id, {
         volume_label: volumeLabel.trim() || null,
@@ -176,7 +185,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
       setCuratorNote('');
       onUpdated?.();
     } catch (err) {
-      console.warn('Add book to target collection error:', err);
+      setErrorMsg(toUserFriendlyError(err, lang, t.states.errorDefault));
     } finally {
       setBusyId(null);
     }
@@ -209,6 +218,12 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
       maxWidth="md"
     >
       <div className="flex flex-col gap-4">
+        {errorMsg && (
+          <p role="alert" className="px-3 py-2 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-xs font-medium text-[var(--danger)]">
+            {errorMsg}
+          </p>
+        )}
+
         {/* Optional Volume / Note inputs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input

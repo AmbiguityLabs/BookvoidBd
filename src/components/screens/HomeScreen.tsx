@@ -1,15 +1,20 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Search, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
-import type { Book, Category, BookRequest, ContinueReadingItem } from '../../types';
+import type { Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
   getCategories,
   getRecentlyAddedBooks,
   getTopRequests,
   getContinueReading,
 } from '../../api/supabase';
+import {
+  getPublicCollections,
+  buildCatalogPreviewCollections,
+} from '../../api/collections';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
+import { CollectionCard } from '../ui/CollectionCard';
 import { BookCardSkeleton } from '../ui/States';
 
 interface HomeScreenProps {
@@ -44,6 +49,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const [continueItems, setContinueItems] = useState<ContinueReadingItem[]>([]);
   const [continueExpanded, setContinueExpanded] = useState<boolean>(false);
+  const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>([]);
 
   const loadCategories = useCallback(async () => {
     setChipsLoading(true);
@@ -87,11 +93,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, []);
 
+  const loadCollections = useCallback(async () => {
+    try {
+      const live = await getPublicCollections({ sort: 'popular', limit: 3 });
+      if (live.length > 0) {
+        setFeaturedCollections(live.slice(0, 3));
+      } else {
+        const preview = await buildCatalogPreviewCollections();
+        setFeaturedCollections(preview.slice(0, 3));
+      }
+    } catch {
+      setFeaturedCollections([]);
+    }
+  }, []);
+
   const fetchAllData = useCallback(() => {
     loadCategories();
     loadTopRequests();
     loadLatestBooks();
-  }, [loadCategories, loadTopRequests, loadLatestBooks]);
+    loadCollections();
+  }, [loadCategories, loadTopRequests, loadLatestBooks, loadCollections]);
 
   useEffect(() => {
     fetchAllData();
@@ -456,6 +477,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </a>
           </aside>
         </div>
+
+        {/* 4. Curated Somogro Collections Band */}
+        {featuredCollections.length > 0 && (
+          <section aria-labelledby="section-somogro" className="flex flex-col gap-5 pt-2">
+            <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+              <h2
+                id="section-somogro"
+                className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+              >
+                {t.collections.homeSectionTitle}
+              </h2>
+              <a
+                href="#/collections"
+                className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+              >
+                {t.home.viewAll} →
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {featuredCollections.map((coll) => (
+                <CollectionCard
+                  key={coll.id}
+                  collection={coll}
+                  onSelect={(c) => {
+                    window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
       </div>
     </div>

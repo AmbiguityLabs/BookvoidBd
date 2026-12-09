@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Home,
   Search,
+  Layers,
   Flame,
   Library,
   User,
@@ -23,6 +24,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
   const navItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
     { id: 'home', label: t.nav.home, icon: Home },
     { id: 'browse', label: t.nav.browse, icon: Search },
+    { id: 'collections', label: t.nav.collections, icon: Layers },
     { id: 'demand', label: t.nav.demand, icon: Flame },
     { id: 'library', label: t.nav.library, icon: Library },
     { id: 'profile', label: t.nav.profile, icon: User },

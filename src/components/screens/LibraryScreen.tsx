@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Bookmark, Book, HistoryItem, ContinueReadingItem } from '../../types';
+import type {
+  Bookmark,
+  Book,
+  BookCollection,
+  CollectionAccentTone,
+  CollectionKind,
+  HistoryItem,
+  ContinueReadingItem,
+} from '../../types';
 import {
   getBookmarks,
   getMyUploads,
@@ -8,9 +16,12 @@ import {
   clearUserHistory,
   getUserLibraryCounts,
 } from '../../api/supabase';
+import { getMyCollections, createCollection } from '../../api/collections';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
+import { CollectionCard } from '../ui/CollectionCard';
+import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
@@ -23,7 +34,7 @@ interface LibraryScreenProps {
   onNavigateToBrowse: () => void;
 }
 
-type LibraryTab = 'reading' | 'bookmarks' | 'uploads' | 'history';
+type LibraryTab = 'reading' | 'bookmarks' | 'collections' | 'uploads' | 'history';
 
 const PAGE_SIZE = 15;
 
@@ -50,6 +61,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyHasMore, setHistoryHasMore] = useState(false);
+
+  const [ownedCollections, setOwnedCollections] = useState<BookCollection[]>([]);
+  const [savedCollections, setSavedCollections] = useState<BookCollection[]>([]);
+  const [isCollectionFormOpen, setIsCollectionFormOpen] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [toastMsg, showToast] = useToast(3000);
@@ -91,6 +106,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         const rows = await getMyUploads(uid, { limit: PAGE_SIZE + 1, offset });
         setMyUploads(rows.slice(0, PAGE_SIZE));
         setUploadsHasMore(rows.length > PAGE_SIZE);
+      } else if (activeTab === 'collections') {
+        const res = await getMyCollections(uid);
+        setOwnedCollections(res.owned);
+        setSavedCollections(res.saved);
       } else if (activeTab === 'history') {
         const offset = (historyPage - 1) * PAGE_SIZE;
         const rows = await getUserHistory(uid, { limit: PAGE_SIZE + 1, offset });
@@ -205,6 +224,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('collections')}
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'collections'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.library.collections}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('uploads')}
               className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                 activeTab === 'uploads'
@@ -315,6 +345,78 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collections / Somogro Shelves */}
+          {activeTab === 'collections' && (
+            <div className="flex flex-col gap-6">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <a
+                  href="#/collections"
+                  className="text-xs font-semibold text-[var(--brand)] hover:underline"
+                >
+                  {t.collections.backToCollections} →
+                </a>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setIsCollectionFormOpen(true)}
+                >
+                  + {t.library.createCollection}
+                </Button>
+              </div>
+
+              {loading ? (
+                <BookListSkeleton count={3} />
+              ) : ownedCollections.length === 0 && savedCollections.length === 0 ? (
+                <EmptyState
+                  title={t.collections.emptyDirectory}
+                  description={t.collections.emptyDirectoryDesc}
+                  actionLabel={t.library.createCollection}
+                  onAction={() => setIsCollectionFormOpen(true)}
+                />
+              ) : (
+                <div className="flex flex-col gap-8">
+                  {ownedCollections.length > 0 && (
+                    <div className="flex flex-col gap-3">
+                      <h3 className="text-sm font-display font-bold text-[var(--ink)]">
+                        {t.collections.myCollectionsTab} ({formatNumber(ownedCollections.length)})
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {ownedCollections.map((c) => (
+                          <CollectionCard
+                            key={c.id}
+                            collection={c}
+                            onSelect={(col) => {
+                              window.location.hash = `#/collection/${encodeURIComponent(col.slug || col.id)}`;
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {savedCollections.length > 0 && (
+                    <div className="flex flex-col gap-3">
+                      <h3 className="text-sm font-display font-bold text-[var(--ink)]">
+                        {t.collections.savedCollectionsTab} ({formatNumber(savedCollections.length)})
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {savedCollections.map((c) => (
+                          <CollectionCard
+                            key={c.id}
+                            collection={c}
+                            onSelect={(col) => {
+                              window.location.hash = `#/collection/${encodeURIComponent(col.slug || col.id)}`;
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -578,6 +680,23 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </div>
         </div>
       </Modal>
+      <CollectionFormModal
+        isOpen={isCollectionFormOpen}
+        onClose={() => setIsCollectionFormOpen(false)}
+        onSubmit={async (values: {
+          name: string;
+          author_focus: string;
+          description: string;
+          kind: CollectionKind;
+          accent_tone: CollectionAccentTone;
+          is_public: boolean;
+        }) => {
+          if (!user) return;
+          const created = await createCollection(user.id, values);
+          setOwnedCollections((prev) => [created, ...prev]);
+          showToast(lang === 'bn' ? 'নতুন সমগ্র তৈরি হয়েছে!' : 'Collection created!');
+        }}
+      />
     </div>
   );
 };

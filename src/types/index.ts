@@ -134,15 +134,55 @@ export interface HistoryItem {
   book?: Book;
 }
 
+export type CollectionKind = 'somogro' | 'series' | 'curated' | 'reading_list';
+export type CollectionAccentTone = 'evergreen' | 'rust' | 'indigo' | 'amber' | 'crimson';
+
+export interface CollectionPreviewBook {
+  book_id: string;
+  title: string;
+  author: string;
+  cover_url: string | null;
+  category?: string;
+}
+
+export interface CollectionBookItem {
+  collection_id: string;
+  book_id: string;
+  position: number;
+  volume_label?: string | null;
+  curator_note?: string | null;
+  added_at: string;
+  book: Book;
+}
+
 export interface BookCollection {
   id: string;
-  user_id: string;
-  title: string;
+  owner_id: string;
+  user_id?: string; // legacy alias
+  slug?: string | null;
+  name: string;
+  title?: string; // legacy alias
   description: string | null;
+  kind: CollectionKind;
+  author_focus?: string | null;
+  cover_url?: string | null;
+  accent_tone?: CollectionAccentTone;
   is_public: boolean;
+  is_featured?: boolean;
+  featured_order?: number | null;
+  book_count: number;
+  save_count: number;
+  view_count?: number;
   created_at: string;
-  book_count?: number;
+  updated_at?: string;
+  owner_name?: string | null;
+  owner_username?: string | null;
+  owner_avatar?: string | null;
+  i_saved?: boolean;
+  preview_covers?: CollectionPreviewBook[];
+  items?: CollectionBookItem[];
   books?: Book[];
+  isSamplePreview?: boolean;
 }
 
 export type ReportTargetType = 'book' | 'review' | 'user' | 'collection';

@@ -20,23 +20,25 @@ import type { Book, Announcement } from './types';
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
 
-const BrowseScreen     = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
-const BookDetailScreen = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
-const PdfReaderScreen  = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
-const UploadScreen     = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
-const LibraryScreen    = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
-const DemandScreen     = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
-const ProfileScreen    = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
-const AdminScreen      = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
+const BrowseScreen      = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
+const CollectionsScreen = lz(() => import('./components/screens/CollectionsScreen'), 'CollectionsScreen');
+const BookDetailScreen  = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
+const PdfReaderScreen   = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
+const UploadScreen      = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
+const LibraryScreen     = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
+const DemandScreen      = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
+const ProfileScreen     = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
+const AdminScreen       = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
 function MainApp() {
   const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
   const { t, lang, toggleLang } = useI18n();
 
-  const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
+  const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
   const [browseCategory, setBrowseCategory] = useState<string>('');
+  const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
@@ -162,8 +164,23 @@ function MainApp() {
         }
       }
 
+      // Check if it's a collection detail route: collection/:idOrSlug
+      if (cleanPath.startsWith('collection/')) {
+        const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        if (key) {
+          selectedBookRef.current = null;
+          setSelectedBook(null);
+          readingBookRef.current = null;
+          setReadingBook(null);
+          setActiveCollectionKey(key);
+          setCurrentTab('collections');
+          document.title = titlesRef.current.collections;
+          return;
+        }
+      }
+
       // Check for standard tabs
-      if (['home', 'browse', 'demand', 'upload', 'library', 'profile', 'admin'].includes(cleanPath) || cleanPath === '') {
+      if (['home', 'browse', 'collections', 'demand', 'upload', 'library', 'profile', 'admin'].includes(cleanPath) || cleanPath === '') {
         const targetTab = (cleanPath === '' ? 'home' : cleanPath) as any;
 
         // Security check for admin route
@@ -184,6 +201,11 @@ function MainApp() {
 
         if (targetTab !== 'browse') {
           setBrowseCategory('');
+        }
+        if (targetTab !== 'collections') {
+          setActiveCollectionKey(null);
+        } else {
+          setActiveCollectionKey(null);
         }
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
@@ -277,6 +299,9 @@ function MainApp() {
     if (tab === 'browse') {
       setBrowseCategory('');
     }
+    if (tab === 'collections') {
+      setActiveCollectionKey(null);
+    }
     if (tab === 'home' && currentTab === 'home') {
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
     }
@@ -337,6 +362,19 @@ function MainApp() {
                   initialCategory={browseCategory}
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
+                />
+              )}
+              {currentTab === 'collections' && (
+                <CollectionsScreen
+                  initialCollectionIdOrSlug={activeCollectionKey}
+                  onSelectBook={handleSelectBook}
+                  onQuickRead={handleOpenReader}
+                  onOpenCollectionRoute={(key) => {
+                    setActiveCollectionKey(key);
+                    window.location.hash = key
+                      ? `#/collection/${encodeURIComponent(key)}`
+                      : '#/collections';
+                  }}
                 />
               )}
               {currentTab === 'demand' && (

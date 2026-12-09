@@ -44,10 +44,12 @@ import {
   Bookmark,
   Heart,
   Share2,
+  FolderPlus,
   ArrowLeft,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
+import { AddToCollectionModal } from '../ui/AddToCollectionModal';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -108,6 +110,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const downloadAbortRef = useRef<AbortController | null>(null);
   const downloadHideTimerRef = useRef<number | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isAddToCollectionOpen, setIsAddToCollectionOpen] = useState(false);
 
   // Contributor Public Profile Modal
   const [isUploaderModalOpen, setIsUploaderModalOpen] = useState(false);
@@ -858,13 +861,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </div>
 
             {/* Compact Lively Animated Icon Secondary Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleToggleBookmark}
                 aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
                 aria-pressed={bookmarked}
-                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press ${
+                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap ${
                   bookmarked
                     ? 'bg-amber-500/12 border-amber-500/45 text-amber-700 dark:text-amber-300'
                     : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-[var(--brand)]'
@@ -883,10 +886,20 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
               <button
                 type="button"
+                onClick={() => setIsAddToCollectionOpen(true)}
+                aria-label={t.collections.addToCollection}
+                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap"
+              >
+                <FolderPlus className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
+                <span>{t.collections.addToCollection}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleToggleLike}
                 aria-label={liked ? t.book.liked : t.book.like}
                 aria-pressed={liked}
-                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press tabular-nums ${
+                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press tabular-nums whitespace-nowrap ${
                   liked
                     ? 'bg-rose-500/12 border-rose-500/45 text-rose-600 dark:text-rose-400'
                     : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-rose-400/60'
@@ -907,7 +920,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 type="button"
                 onClick={handleShare}
                 aria-label={t.book.share}
-                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press"
+                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap"
               >
                 <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" />
                 <span>{t.book.share}</span>
@@ -1137,6 +1150,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           />
         </Suspense>
       )}
+
+      {/* Add to Somogro Collection Modal */}
+      <AddToCollectionModal
+        isOpen={isAddToCollectionOpen}
+        onClose={() => setIsAddToCollectionOpen(false)}
+        book={book}
+        onUpdated={() => {
+          showToast(lang === 'bn' ? 'সমগ্র হালনাগাদ হয়েছে' : 'Collection updated');
+        }}
+      />
     </div>
   );
 };

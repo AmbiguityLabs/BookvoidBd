@@ -1,0 +1,256 @@
+import React from 'react';
+import { BookOpen, Bookmark } from 'lucide-react';
+import type {
+  BookCollection,
+  CollectionAccentTone,
+  CollectionKind,
+} from '../../types';
+import { useI18n } from '../../context/I18nContext';
+import type { TranslationDict } from '../../i18n/en';
+
+const TONE_SURFACES: Record<
+  CollectionAccentTone,
+  { bg: string; spine: string; text: string; border: string }
+> = {
+  evergreen: {
+    bg: 'from-[#0F5E54] to-[#08342F]',
+    spine: 'bg-[#062622]',
+    text: 'text-[#F3F8F6]',
+    border: 'border-[#197C6F]/40',
+  },
+  rust: {
+    bg: 'from-[#9A3412] to-[#5C1D09]',
+    spine: 'bg-[#421305]',
+    text: 'text-[#FFF7F2]',
+    border: 'border-[#C2410C]/40',
+  },
+  indigo: {
+    bg: 'from-[#364FC7] to-[#1C2866]',
+    spine: 'bg-[#121B47]',
+    text: 'text-[#F4F6FF]',
+    border: 'border-[#4C6EF5]/40',
+  },
+  amber: {
+    bg: 'from-[#92400E] to-[#451A03]',
+    spine: 'bg-[#321202]',
+    text: 'text-[#FFFBEB]',
+    border: 'border-[#D97706]/40',
+  },
+  crimson: {
+    bg: 'from-[#881337] to-[#4C0519]',
+    spine: 'bg-[#360311]',
+    text: 'text-[#FFF1F2]',
+    border: 'border-[#E11D48]/40',
+  },
+};
+
+export function getCollectionKindLabel(kind: CollectionKind, t: TranslationDict): string {
+  switch (kind) {
+    case 'somogro':
+      return t.collections.kindSomogro;
+    case 'series':
+      return t.collections.kindSeries;
+    case 'curated':
+      return t.collections.kindCurated;
+    case 'reading_list':
+      return t.collections.kindReadingList;
+    default:
+      return t.collections.kindSomogro;
+  }
+}
+
+interface CollectionSpineStackProps {
+  collection: BookCollection;
+  size?: 'sm' | 'md' | 'lg';
+}
+
+export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
+  collection,
+  size = 'md',
+}) => {
+  const tone = TONE_SURFACES[collection.accent_tone || 'evergreen'] || TONE_SURFACES.evergreen;
+  const covers = (collection.preview_covers || []).slice(0, 3);
+
+  const heightCls =
+    size === 'lg' ? 'h-56 sm:h-64' : size === 'sm' ? 'h-32' : 'h-40';
+
+  const cardW =
+    size === 'lg' ? 'w-28 sm:w-32' : size === 'sm' ? 'w-16' : 'w-20 sm:w-22';
+
+  if (collection.cover_url) {
+    return (
+      <div
+        className={`relative w-full ${heightCls} bg-[var(--surface-subtle)] border-b border-[var(--line)] overflow-hidden flex items-center justify-center`}
+      >
+        <img
+          src={collection.cover_url}
+          alt={collection.name}
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`relative w-full ${heightCls} bg-[var(--surface-subtle)] border-b border-[var(--line)] overflow-hidden flex items-center justify-center px-4 select-none`}
+    >
+      {covers.length > 0 ? (
+        <div className="relative flex items-end justify-center h-[82%] w-full max-w-[260px]">
+          {/* Back right volume */}
+          {covers[2] && (
+            <div
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)]`}
+              aria-hidden="true"
+            >
+              {covers[2].cover_url ? (
+                <img
+                  src={covers[2].cover_url}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2 flex flex-col justify-end`}>
+                  <span className="text-[9px] font-display font-bold line-clamp-2 leading-tight">
+                    {covers[2].title}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Back left volume */}
+          {covers[1] && (
+            <div
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)]`}
+              aria-hidden="true"
+            >
+              {covers[1].cover_url ? (
+                <img
+                  src={covers[1].cover_url}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2 flex flex-col justify-end`}>
+                  <span className="text-[9px] font-display font-bold line-clamp-2 leading-tight">
+                    {covers[1].title}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Center front volume */}
+          <div
+            className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] border border-[var(--line)] shadow-md overflow-hidden bg-[var(--surface)]`}
+          >
+            {covers[0].cover_url ? (
+              <img
+                src={covers[0].cover_url}
+                alt={covers[0].title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2.5 flex flex-col justify-between relative`}>
+                <div className={`absolute inset-y-0 left-0 w-1.5 ${tone.spine}`} />
+                <span className="text-[9px] opacity-80 pl-1.5 truncate">
+                  {covers[0].author || collection.author_focus || ''}
+                </span>
+                <span className="text-[11px] font-display font-bold line-clamp-3 leading-snug pl-1.5">
+                  {covers[0].title}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* Typographic Archival Linen Volume Fallback */
+        <div
+          className={`relative ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] bg-gradient-to-br ${tone.bg} ${tone.text} border ${tone.border} shadow-md p-3 flex flex-col justify-between overflow-hidden`}
+        >
+          <div className={`absolute inset-y-0 left-0 w-2 ${tone.spine}`} aria-hidden="true" />
+          <div className="pl-2 flex items-center justify-between opacity-75">
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+          </div>
+          <div className="pl-2 flex flex-col gap-1">
+            <span className="text-xs font-display font-bold leading-snug line-clamp-3">
+              {collection.name}
+            </span>
+            {collection.author_focus && (
+              <span className="text-[10px] opacity-80 truncate">
+                {collection.author_focus}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface CollectionCardProps {
+  collection: BookCollection;
+  onSelect: (collection: BookCollection) => void;
+}
+
+export const CollectionCard: React.FC<CollectionCardProps> = ({
+  collection,
+  onSelect,
+}) => {
+  const { t, formatNumber } = useI18n();
+  const kindLabel = getCollectionKindLabel(collection.kind, t);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(collection)}
+      className="group text-left rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors duration-150 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+    >
+      <CollectionSpineStack collection={collection} size="md" />
+
+      <div className="p-4 flex flex-col gap-2 flex-1 justify-between">
+        <div className="flex flex-col gap-1.5">
+          {/* Quiet unboxed metadata line */}
+          <div className="flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums min-w-0">
+            <span className="font-semibold text-[var(--brand)] shrink-0">{kindLabel}</span>
+            {collection.author_focus && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{collection.author_focus}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{t.collections.booksCount(formatNumber(collection.book_count))}</span>
+          </div>
+
+          <h3 className="text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-2 leading-snug">
+            {collection.name}
+          </h3>
+
+          {collection.description && (
+            <p className="text-xs text-[var(--muted)] line-clamp-2 leading-relaxed">
+              {collection.description}
+            </p>
+          )}
+        </div>
+
+        <div className="pt-2.5 mt-1 border-t border-[var(--line-subtle)] flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] tabular-nums">
+          <span className="truncate">
+            {collection.isSamplePreview
+              ? t.collections.samplePreviewBadge
+              : collection.owner_name || t.book.contributor}
+          </span>
+          <span className="inline-flex items-center gap-1 shrink-0">
+            <Bookmark className="w-3 h-3" aria-hidden="true" />
+            <span>{formatNumber(collection.save_count)}</span>
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+};

@@ -22,6 +22,7 @@ export const Header: React.FC<HeaderProps> = ({
   const navItems: Array<{ id: string; label: string }> = [
     { id: 'home', label: t.nav.home },
     { id: 'browse', label: t.nav.browse },
+    { id: 'collections', label: t.nav.collections },
     { id: 'demand', label: t.nav.demand },
     { id: 'library', label: t.nav.library },
     ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin }] : []),

@@ -1,23 +1,16 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Search, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import type { Book, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
-  Library,
-  Search,
-  Sparkles,
-  Flame,
-  GraduationCap,
-  ChevronUp,
-  Plus,
-  Upload,
-  RefreshCw,
-  AlertTriangle,
-  BookOpen,
-} from 'lucide-react';
-import type { Book, Category, BookRequest } from '../../types';
-import { getCategories, getRecentlyAddedBooks, getTopRequests } from '../../api/supabase';
+  getCategories,
+  getRecentlyAddedBooks,
+  getTopRequests,
+  getContinueReading,
+} from '../../api/supabase';
+import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
-import { BookCardSkeleton, BookOpeningLoader } from '../ui/States';
+import { BookCardSkeleton } from '../ui/States';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -32,11 +25,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigateToCategory,
   onNavigateToBrowse,
 }) => {
+  const { user } = useAuth();
+  const uid = user?.id;
   const { t, formatNumber } = useI18n();
-  const tRef = useRef(t);
-  tRef.current = t;
 
-  const [chips, setChips] = useState<Category[]>([]);
+  const [searchInput, setSearchInput] = useState('');
+  const [allCategories, setAllCategories] = useState<Category[]>([]);
   const [chipsLoading, setChipsLoading] = useState<boolean>(true);
   const [chipsError, setChipsError] = useState<boolean>(false);
 
@@ -48,36 +42,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [latestLoading, setLatestLoading] = useState<boolean>(true);
   const [latestError, setLatestError] = useState<boolean>(false);
 
-  const [classBooks, setClassBooks] = useState<Category[]>([]);
-  const [classLoading, setClassLoading] = useState<boolean>(true);
-  const [classError, setClassError] = useState<boolean>(false);
+  const [continueItems, setContinueItems] = useState<ContinueReadingItem[]>([]);
+  const [continueExpanded, setContinueExpanded] = useState<boolean>(false);
 
   const loadCategories = useCallback(async () => {
     setChipsLoading(true);
-    setClassLoading(true);
     setChipsError(false);
-    setClassError(false);
-
     try {
-      const allCategories = await getCategories();
-      const topLevel = allCategories.filter(
-        (c) => c.parent_id === null || c.parent_id === undefined
-      );
-      setChips(topLevel);
-
-      const classParent = allCategories.find((c) => c.slug === 'class-books');
-      if (classParent && classParent.id) {
-        setClassBooks(allCategories.filter((c) => c.parent_id === classParent.id));
-      } else {
-        setClassBooks([]);
-      }
+      const data = await getCategories();
+      setAllCategories(data);
     } catch (err) {
       console.warn('Categories load error:', err);
       setChipsError(true);
-      setClassError(true);
     } finally {
       setChipsLoading(false);
-      setClassLoading(false);
     }
   }, []);
 
@@ -95,14 +73,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, []);
 
-  const loadNewestBooks = useCallback(async () => {
+  const loadLatestBooks = useCallback(async () => {
     setLatestLoading(true);
     setLatestError(false);
     try {
-      const data = await getRecentlyAddedBooks(8);
-      setLatestBooks(data);
+      const newest = await getRecentlyAddedBooks(8);
+      setLatestBooks(newest);
     } catch (err) {
-      console.warn('Newest books fetch error:', err);
+      console.warn('Latest books fetch error:', err);
       setLatestError(true);
     } finally {
       setLatestLoading(false);
@@ -112,8 +90,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const fetchAllData = useCallback(() => {
     loadCategories();
     loadTopRequests();
-    loadNewestBooks();
-  }, [loadCategories, loadTopRequests, loadNewestBooks]);
+    loadLatestBooks();
+  }, [loadCategories, loadTopRequests, loadLatestBooks]);
 
   useEffect(() => {
     fetchAllData();
@@ -122,277 +100,331 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => window.removeEventListener('ebookbd:books_changed', handleRefetch);
   }, [fetchAllData]);
 
-  const handleCategoryClick = (catName?: string) => {
-    if (catName) onNavigateToCategory(catName);
-    else onNavigateToBrowse();
+  useEffect(() => {
+    if (!uid) {
+      setContinueItems([]);
+      setContinueExpanded(false);
+      return;
+    }
+    let active = true;
+    getContinueReading(uid, { limit: 4 })
+      .then((items) => {
+        if (active) setContinueItems(items);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [uid]);
+
+  const topLevelCategories = useMemo(
+    () =>
+      allCategories
+        .filter((c) => c.parent_id === null || c.parent_id === undefined)
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+    [allCategories]
+  );
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchInput.trim();
+    if (trimmed) {
+      window.location.hash = `#/browse?q=${encodeURIComponent(trimmed)}&sort=relevance`;
+    } else {
+      onNavigateToBrowse();
+    }
   };
+
+  const handleResumeContinueItem = (item: ContinueReadingItem) => {
+    const bookProxy: Book = {
+      id: item.book_id,
+      title: item.title,
+      author: item.author,
+      category: item.category,
+      description: null,
+      language: 'bn',
+      pages: item.pages,
+      size_bytes: 0,
+      sha256: '',
+      file_url: item.file_url,
+      cover_url: item.cover_url,
+      status: 'approved',
+      reject_reason: null,
+      uploader_id: '',
+      is_featured: false,
+      featured_order: null,
+      view_count: 0,
+      download_count: 0,
+      like_count: 0,
+      bookmark_count: 0,
+      rating_count: 0,
+      rating_avg: 0,
+      created_at: item.updated_at,
+    };
+    if (onQuickRead) onQuickRead(bookProxy);
+    else onSelectBook(bookProxy);
+  };
+
+  const primaryContinue = continueItems[0] || null;
+  const extraContinue = continueItems.slice(1);
 
   return (
     <div className="w-full bg-[var(--bg)] text-[var(--ink)]">
-      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-5 pb-22 sm:pb-12 flex flex-col gap-4 sm:gap-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-10 pb-24 sm:pb-16 flex flex-col gap-8">
 
-        {/* Compact Above-the-Fold Search & Quick Title Row */}
-        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center gap-2 min-w-0">
-            <AnimatedIcon icon={Library} motion="flutter" className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--brand)]" />
-            <h1 className="text-lg sm:text-2xl font-display font-bold tracking-tight text-[var(--ink)] truncate">
-              {t.home.heroTitle}
-            </h1>
+        {/* 1. Editorial Masthead & Direct Search */}
+        <section className="flex flex-col gap-5 pb-6 border-b border-[var(--line)]">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="flex flex-col gap-1 max-w-xl">
+              <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
+                {t.home.heroTitle}
+              </h1>
+              <p className="text-sm text-[var(--muted)]">
+                {t.home.heroDesc}
+              </p>
+            </div>
+
+            <form onSubmit={handleSearchSubmit} className="relative w-full md:w-[340px] shrink-0">
+              <Search
+                className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={t.home.heroSearchPlaceholder}
+                aria-label={t.home.heroSearchPlaceholder}
+                className="w-full min-h-[42px] pl-10 pr-4 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden focus:border-[var(--brand)] transition-colors"
+              />
+            </form>
           </div>
 
-          <button
-            type="button"
-            onClick={onNavigateToBrowse}
-            className="group w-full sm:w-[340px] lg:w-[380px] min-h-[40px] sm:min-h-[42px] px-4 rounded-full folio-blend border border-[var(--line)]/80 hover:border-[var(--brand)] flex items-center gap-2.5 text-[var(--muted)] transition-colors text-left shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press"
-          >
-            <AnimatedIcon icon={Search} motion="wiggle" hoverOnly className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" />
-            <span className="text-xs sm:text-sm truncate">
-              {t.home.heroSearchPlaceholder}
-            </span>
-          </button>
-        </section>
-
-        {/* Horizontal One-Tap Category Bar */}
-        <section aria-label={t.home.categories}>
-          {chipsLoading ? (
-            <div className="flex items-center gap-2 overflow-x-auto py-0.5 no-scrollbar select-none">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div
-                  key={n}
-                  className="h-8 w-20 rounded-full bg-[var(--surface-subtle)] shimmer-paper shrink-0"
-                />
-              ))}
-            </div>
-          ) : chipsError ? (
-            <div className="p-2.5 folio-slice-sm folio-blend flex items-center justify-between gap-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 text-[var(--danger)]">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                {t.home.errCategories}
-              </span>
-              <button
-                type="button"
-                onClick={loadCategories}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                {t.states.retry}
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 no-scrollbar scroll-smooth">
-              <button
-                type="button"
-                onClick={() => handleCategoryClick()}
-                className="group inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
-              >
-                <AnimatedIcon icon={Sparkles} motion="pulse" className="w-3.5 h-3.5" />
-                <span>{t.home.allBooks}</span>
-              </button>
-
-              {chips.map((cat) => (
+          {/* Unboxed Typographic Subject Links */}
+          <nav aria-label={t.home.categories}>
+            {chipsLoading ? (
+              <div className="flex items-center gap-4 py-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <div
+                    key={n}
+                    className="h-4 w-16 rounded bg-[var(--surface-subtle)] shimmer-paper"
+                  />
+                ))}
+              </div>
+            ) : chipsError ? (
+              <div className="flex items-center gap-3 text-xs text-[var(--danger)]">
+                <span>{t.home.errCategories}</span>
                 <button
-                  key={cat.id || cat.slug}
                   type="button"
-                  onClick={() => handleCategoryClick(cat.name)}
-                  className="min-h-[34px] px-3.5 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-[var(--surface)]/85 text-[var(--ink)] border border-[var(--line)]/75 hover:border-[var(--brand)] hover:text-[var(--brand)] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer"
+                  onClick={loadCategories}
+                  className="inline-flex items-center gap-1 font-medium text-[var(--brand)] hover:underline cursor-pointer"
                 >
-                  {cat.name}
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  {t.states.retry}
                 </button>
-              ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-x-5 gap-y-2 flex-wrap text-sm">
+                <button
+                  type="button"
+                  onClick={onNavigateToBrowse}
+                  className="font-semibold text-[var(--brand)] hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {t.browse.allCategories}
+                </button>
+
+                {topLevelCategories.map((cat) => (
+                  <button
+                    key={cat.id ?? cat.slug}
+                    type="button"
+                    onClick={() => onNavigateToCategory(cat.slug || cat.name)}
+                    className="text-[var(--muted)] hover:text-[var(--ink)] hover:underline underline-offset-4 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </nav>
+
+          {/* Folded Continue Reading Bar (Single Compact Row, Expandable) */}
+          {primaryContinue && (
+            <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
+                  <span className="text-[var(--muted)] shrink-0">{t.home.continueReading}:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleResumeContinueItem(primaryContinue)}
+                    className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] truncate cursor-pointer text-left"
+                  >
+                    {primaryContinue.title}
+                  </button>
+                  <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap shrink-0">
+                    · {t.reader.jumpToPage} {formatNumber(primaryContinue.last_page)}
+                    {primaryContinue.pages ? `/${formatNumber(primaryContinue.pages)}` : ''}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0 ml-auto">
+                  {extraContinue.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setContinueExpanded((v) => !v)}
+                      aria-expanded={continueExpanded}
+                      className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--ink)] tabular-nums cursor-pointer"
+                    >
+                      <span>+{formatNumber(extraContinue.length)}</span>
+                      {continueExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleResumeContinueItem(primaryContinue)}
+                    className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    {t.home.readNow} →
+                  </button>
+                </div>
+              </div>
+
+              {continueExpanded && extraContinue.length > 0 && (
+                <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col divide-y divide-[var(--line-subtle)]">
+                  {extraContinue.map((item) => (
+                    <div
+                      key={item.book_id}
+                      className="py-1.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleResumeContinueItem(item)}
+                        className="font-medium text-[var(--ink)] hover:text-[var(--brand)] truncate text-left cursor-pointer"
+                      >
+                        {item.title}
+                      </button>
+                      <span className="text-[var(--text-muted)] tabular-nums whitespace-nowrap shrink-0">
+                        {t.reader.jumpToPage} {formatNumber(item.last_page)}
+                        {item.pages ? `/${formatNumber(item.pages)}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>
 
-        {/* Main Book Grid & Compact Demands Rail */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* 2. Latest Books & Quiet Community Side Column */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <section aria-labelledby="section-newest" className="lg:col-span-8 flex flex-col gap-5">
+            <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+              <h2
+                id="section-newest"
+                className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+              >
+                {t.home.latest}
+              </h2>
+              <a
+                href="#/browse?sort=newest"
+                className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+              >
+                {t.home.viewAll} →
+              </a>
+            </div>
 
-          <div className="lg:col-span-8 flex flex-col gap-7">
-            {/* Latest Books — Immediately visible above the fold */}
-            <section aria-labelledby="section-newest" className="flex flex-col gap-3.5">
-              <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
-                <h2
-                  id="section-newest"
-                  className="inline-flex items-center gap-2 text-base sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
-                >
-                  <AnimatedIcon icon={Sparkles} motion="float" className="w-4.5 h-4.5 text-[var(--brand)]" />
-                  <span>{t.home.latest}</span>
-                </h2>
-                <a
-                  href="#/browse?sort=newest"
-                  className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
-                >
-                  {t.home.viewAll} →
-                </a>
+            {latestLoading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                  <BookCardSkeleton key={i} />
+                ))}
               </div>
+            ) : latestError ? (
+              <div className="py-10 border border-[var(--line)] rounded-lg bg-[var(--surface)] flex flex-col items-center justify-center text-center gap-2.5">
+                <p className="text-sm text-[var(--danger)]">{t.home.errLatest}</p>
+                <button
+                  type="button"
+                  onClick={loadLatestBooks}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t.states.retry}
+                </button>
+              </div>
+            ) : latestBooks.length === 0 ? (
+              <div className="py-10 border border-[var(--line)] rounded-lg bg-[var(--surface)] text-center">
+                <p className="text-sm text-[var(--muted)]">{t.home.emptyBooks}</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 items-start">
+                {latestBooks.map((book, index) => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    onClick={onSelectBook}
+                    onQuickRead={onQuickRead}
+                    priority={index < 4}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
 
-              {latestLoading ? (
-                <div className="relative py-2">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-5 opacity-35 pointer-events-none" aria-hidden="true">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                      <BookCardSkeleton key={i} />
-                    ))}
-                  </div>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="p-6 rounded-full folio-halo">
-                      <BookOpeningLoader size="md" />
-                    </div>
-                  </div>
-                </div>
-              ) : latestError ? (
-                <div className="p-5 folio-slice folio-blend flex flex-col items-center justify-center text-center gap-2.5">
-                  <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6 text-[var(--danger)]" />
-                  <p className="text-xs sm:text-sm text-[var(--danger)]">{t.home.errLatest}</p>
-                  <button
-                    type="button"
-                    onClick={loadNewestBooks}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t.states.retry}
-                  </button>
-                </div>
-              ) : latestBooks.length === 0 ? (
-                <div className="p-8 folio-slice folio-blend text-center flex flex-col items-center justify-center gap-2">
-                  <AnimatedIcon icon={BookOpen} motion="float" className="w-7 h-7 text-[var(--muted)]" />
-                  <p className="text-sm font-medium text-[var(--muted)]">{t.home.emptyBooks}</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-5 items-start">
-                  {latestBooks.map((book, index) => (
-                    <BookCard
-                      key={book.id}
-                      book={book}
-                      onClick={onSelectBook}
-                      onQuickRead={onQuickRead}
-                      priority={index < 4}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* Academic / Class-Wise */}
-            {(!classLoading && classBooks.length > 0) || classLoading || classError ? (
-              <section aria-labelledby="section-classes" className="flex flex-col gap-3">
-                <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
-                  <h2
-                    id="section-classes"
-                    className="inline-flex items-center gap-2 text-base sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
-                  >
-                    <AnimatedIcon icon={GraduationCap} motion="float" className="w-4.5 h-4.5 text-[var(--brand)]" />
-                    <span>{t.home.academic}</span>
-                  </h2>
-                </div>
-
-                {classLoading ? (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {[1, 2, 3, 4].map((i) => (
-                      <div
-                        key={i}
-                        className="h-14 folio-leaf-sm folio-blend border border-[var(--line)]/65 shimmer-paper"
-                      />
-                    ))}
-                  </div>
-                ) : classError ? (
-                  <div className="p-3 folio-slice-sm folio-blend flex items-center justify-between gap-3 text-xs">
-                    <span className="inline-flex items-center gap-1.5 text-[var(--danger)]">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      {t.home.errAcademic}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={loadCategories}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                      {t.states.retry}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {classBooks.map((cat) => (
-                      <button
-                        key={cat.id || cat.slug}
-                        type="button"
-                        onClick={() => handleCategoryClick(cat.name)}
-                        className="min-h-[50px] px-3.5 py-2.5 folio-leaf-sm folio-blend border border-[var(--line)]/70 hover:border-[var(--brand)] text-left transition-colors flex items-center justify-between gap-2 focus-visible:outline-2 focus-visible:outline-[var(--brand)] touch-press group cursor-pointer"
-                      >
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] truncate group-hover:text-[var(--brand)] transition-colors">
-                            {cat.name}
-                          </span>
-                          <span className="text-[11px] text-[var(--muted)] tabular-nums">
-                            {formatNumber(cat.book_count || 0)} {t.home.bookCountSuffix}
-                          </span>
-                        </div>
-                        <span className="text-xs text-[var(--muted)] group-hover:text-[var(--brand)] group-hover:translate-x-0.5 transition-all shrink-0" aria-hidden="true">
-                          →
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            ) : null}
-          </div>
-
-          {/* Side Column: Top Requests & Share PDF */}
-          <aside className="lg:col-span-4 flex flex-col gap-4">
-            <div className="folio-slice folio-blend p-4 sm:p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-between border-b border-[var(--line)]/75 pb-2.5">
-                <h3 className="inline-flex items-center gap-1.5 text-base font-display font-bold text-[var(--ink)] tracking-tight">
-                  <AnimatedIcon icon={Flame} motion="pulse" className="w-4.5 h-4.5 text-[var(--vote)]" />
-                  <span>{t.demand.title}</span>
+          {/* 3. Side Rail: Top Requests & Contribute */}
+          <aside className="lg:col-span-4 flex flex-col gap-6">
+            <div className="border border-[var(--line)] rounded-lg bg-[var(--surface)] p-5 flex flex-col gap-4">
+              <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+                <h3 className="text-base font-display font-bold text-[var(--ink)]">
+                  {t.demand.title}
                 </h3>
                 <a
                   href="#/demand"
-                  className="text-xs font-semibold text-[var(--vote)] hover:underline whitespace-nowrap"
+                  className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap"
                 >
                   {t.home.viewAll} →
                 </a>
               </div>
 
               {requestsLoading ? (
-                <div className="py-5 flex items-center justify-center">
-                  <BookOpeningLoader size="sm" />
+                <div className="flex flex-col gap-3 py-1">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-9 rounded bg-[var(--surface-subtle)] shimmer-paper" />
+                  ))}
                 </div>
               ) : requestsError ? (
-                <div className="p-2.5 folio-slice-sm bg-[var(--surface-subtle)] text-xs text-[var(--danger)] inline-flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  {t.home.errRequests}
-                </div>
+                <p className="text-xs text-[var(--danger)]">{t.home.errRequests}</p>
               ) : requests.length === 0 ? (
-                <div className="py-3 text-center text-xs text-[var(--muted)]">
-                  {t.demand.emptyTitle}
-                </div>
+                <p className="text-xs text-[var(--muted)] py-2">{t.demand.emptyTitle}</p>
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--line)]/65">
+                <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                   {requests.map((req, idx) => (
                     <a
                       key={req.id}
                       href="#/demand"
-                      className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2.5 group"
+                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <span className="text-[11px] font-mono font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
+                      <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
+                        <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0">
                           {formatNumber(idx + 1).padStart(2, '0')}
                         </span>
                         <div className="flex flex-col min-w-0">
-                          <h4 className="text-xs sm:text-sm font-semibold text-[var(--ink)] line-clamp-1 group-hover:text-[var(--brand)] transition-colors">
+                          <h4 className="text-sm font-medium text-[var(--ink)] line-clamp-1 group-hover:text-[var(--brand)] transition-colors">
                             {req.title}
                           </h4>
                           {req.author && (
-                            <span className="text-[11px] text-[var(--muted)] truncate">
+                            <span className="text-xs text-[var(--muted)] truncate">
                               {req.author}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-0.5 text-xs font-semibold text-[var(--vote)] tabular-nums shrink-0">
-                        <ChevronUp className="w-3.5 h-3.5 transition-transform duration-150 group-hover:-translate-y-0.5" aria-hidden="true" />
-                        <span>{formatNumber(req.vote_count)}</span>
-                      </div>
+                      <span className="text-xs font-medium text-[var(--muted)] tabular-nums shrink-0">
+                        {formatNumber(req.vote_count)}
+                      </span>
                     </a>
                   ))}
                 </div>
@@ -400,26 +432,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               <a
                 href="#/demand"
-                className="group w-full min-h-[38px] py-1.5 px-4 rounded-full text-xs font-semibold bg-[var(--vote-bg)] text-[var(--vote)] text-center hover:bg-[var(--vote)] hover:text-white transition-colors flex items-center justify-center gap-1.5 touch-press"
+                className="w-full min-h-[38px] px-4 rounded-lg text-xs font-semibold border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors flex items-center justify-center"
               >
-                <AnimatedIcon icon={Plus} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
-                <span>{t.demand.newRequestBtn}</span>
+                {t.demand.newRequestBtn}
               </a>
             </div>
 
             <a
               href="#/upload"
-              className="folio-slice-sm folio-blend hover:bg-[var(--surface)] p-3.5 sm:p-4 flex items-center justify-between gap-3 transition-colors group touch-press"
+              className="border border-[var(--line)] rounded-lg bg-[var(--surface)] hover:border-[var(--brand)] px-5 py-4 flex items-center justify-between gap-3 transition-colors group"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
-                  <AnimatedIcon icon={Upload} motion="float" className="w-4 h-4" />
-                </span>
-                <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
                   {t.home.contributeCta}
                 </span>
+                <span className="text-xs text-[var(--muted)] truncate">
+                  {t.upload.fileRequirements}
+                </span>
               </div>
-              <span className="text-sm font-semibold text-[var(--brand)] group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true">
+              <span className="text-sm font-medium text-[var(--brand)] shrink-0" aria-hidden="true">
                 →
               </span>
             </a>

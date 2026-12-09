@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Bookmark, Book, HistoryItem } from '../../types';
+import type { Bookmark, Book, HistoryItem, ContinueReadingItem } from '../../types';
 import {
   getBookmarks,
   getMyUploads,
   getUserHistory,
+  getContinueReading,
   clearUserHistory,
   getUserLibraryCounts,
 } from '../../api/supabase';
@@ -18,15 +19,17 @@ import { useToast } from '../../utils/useToast';
 
 interface LibraryScreenProps {
   onSelectBook: (book: Book) => void;
+  onQuickRead?: (book: Book) => void;
   onNavigateToBrowse: () => void;
 }
 
-type LibraryTab = 'bookmarks' | 'uploads' | 'history';
+type LibraryTab = 'reading' | 'bookmarks' | 'uploads' | 'history';
 
 const PAGE_SIZE = 15;
 
 export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onSelectBook,
+  onQuickRead,
   onNavigateToBrowse,
 }) => {
   const { user, openAuthModal } = useAuth();
@@ -34,6 +37,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
   const [counts, setCounts] = useState({ bookmarks: 0, uploads: 0, history: 0 });
+  const [readingItems, setReadingItems] = useState<ContinueReadingItem[]>([]);
 
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [bookmarksPage, setBookmarksPage] = useState(1);
@@ -64,6 +68,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   const loadActiveTabData = useCallback(async () => {
     if (!uid) {
+      setReadingItems([]);
       setBookmarks([]);
       setMyUploads([]);
       setHistoryItems([]);
@@ -73,7 +78,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
     setLoading(true);
     try {
-      if (activeTab === 'bookmarks') {
+      if (activeTab === 'reading') {
+        const rows = await getContinueReading(uid, { limit: PAGE_SIZE });
+        setReadingItems(rows);
+      } else if (activeTab === 'bookmarks') {
         const offset = (bookmarksPage - 1) * PAGE_SIZE;
         const rows = await getBookmarks(uid, { limit: PAGE_SIZE + 1, offset });
         setBookmarks(rows.slice(0, PAGE_SIZE));
@@ -137,7 +145,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Toast Alert */}
       {toastMsg && (
         <div
@@ -172,50 +180,145 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       ) : (
         <div className="flex flex-col gap-6">
           {/* Segmented Shelves / Tabs */}
-          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveTab('bookmarks')}
-              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                 activeTab === 'bookmarks'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'bookmarks' ? 'text-[var(--brand)] animate-bookmark-dip' : 'group-hover:-translate-y-0.5'}`} fill={activeTab === 'bookmarks' ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-              </svg>
-              <span>{t.library.bookmarks} ({formatNumber(counts.bookmarks)})</span>
+              {t.library.bookmarks} ({formatNumber(counts.bookmarks)})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reading')}
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'reading'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.library.continueReading}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('uploads')}
-              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                 activeTab === 'uploads'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'uploads' ? 'text-[var(--brand)] animate-icon-pop' : 'group-hover:-translate-y-0.5'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-              <span>{lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})</span>
+              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`group min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                 activeTab === 'history'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${activeTab === 'history' ? 'text-[var(--brand)] animate-icon-pop' : 'group-hover:-rotate-12'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>{t.library.history} ({formatNumber(counts.history)})</span>
+              {t.library.history} ({formatNumber(counts.history)})
             </button>
           </div>
+
+          {/* Continue Reading Shelf */}
+          {activeTab === 'reading' && (
+            <div className="flex flex-col gap-4">
+              {loading ? (
+                <BookListSkeleton count={4} />
+              ) : readingItems.length === 0 ? (
+                <EmptyState
+                  title={t.library.noContinueReading}
+                  description={t.library.noContinueReadingDesc || undefined}
+                  actionLabel={t.library.exploreBooks}
+                  onAction={onNavigateToBrowse}
+                />
+              ) : (
+                <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                  {readingItems.map((item) => {
+                    const bookProxy: Book = {
+                      id: item.book_id,
+                      title: item.title,
+                      author: item.author,
+                      category: item.category,
+                      description: null,
+                      language: 'bn',
+                      pages: item.pages,
+                      size_bytes: 0,
+                      sha256: '',
+                      file_url: item.file_url,
+                      cover_url: item.cover_url,
+                      status: 'approved',
+                      reject_reason: null,
+                      uploader_id: '',
+                      is_featured: false,
+                      featured_order: null,
+                      view_count: 0,
+                      download_count: 0,
+                      like_count: 0,
+                      bookmark_count: 0,
+                      rating_count: 0,
+                      rating_avg: 0,
+                      created_at: item.updated_at,
+                    };
+                    return (
+                      <div
+                        key={item.book_id}
+                        className="p-3.5 sm:px-4 flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/50 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectBook(bookProxy)}
+                          className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer group"
+                        >
+                          <div className="w-10 h-14 rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0">
+                            <BookCoverVisual
+                              book={{
+                                title: item.title,
+                                author: item.author,
+                                category: item.category,
+                                cover_url: item.cover_url,
+                                language: 'bn',
+                                pages: item.pages,
+                              }}
+                              size="sm"
+                            />
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
+                              {item.title}
+                            </span>
+                            <span className="text-xs text-[var(--muted)] truncate">
+                              {item.author || t.book.unknownAuthor}
+                              {item.category ? ` · ${item.category}` : ''}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                              {t.reader.jumpToPage} {formatNumber(item.last_page)}
+                              {item.pages ? ` / ${formatNumber(item.pages)}` : ''}
+                            </span>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => (onQuickRead ? onQuickRead(bookProxy) : onSelectBook(bookProxy))}
+                          className="min-h-[34px] px-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--brand)] shrink-0 cursor-pointer"
+                        >
+                          {t.home.readNow} →
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bookmarks Shelf Content */}
           {activeTab === 'bookmarks' && (

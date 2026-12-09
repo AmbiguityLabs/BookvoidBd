@@ -183,6 +183,9 @@ function MainApp() {
           }
         }
 
+        if (targetTab !== 'browse') {
+          setBrowseCategory('');
+        }
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
         setSelectedBook(null);
@@ -206,6 +209,7 @@ function MainApp() {
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
+    setBrowseCategory('');
     readingBookRef.current = null;
     setReadingBook(null);
     selectedBookRef.current = book;
@@ -259,7 +263,7 @@ function MainApp() {
     selectedBookRef.current = null;
     setSelectedBook(null);
     setCurrentTab('browse');
-    window.location.hash = '#/browse';
+    window.location.hash = cat ? `#/browse?cat=${encodeURIComponent(cat)}` : '#/browse';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -333,6 +337,7 @@ function MainApp() {
                 <BrowseScreen
                   initialCategory={browseCategory}
                   onSelectBook={handleSelectBook}
+                  onQuickRead={handleOpenReader}
                 />
               )}
               {currentTab === 'demand' && (
@@ -349,6 +354,7 @@ function MainApp() {
               {currentTab === 'library' && (
                 <LibraryScreen
                   onSelectBook={handleSelectBook}
+                  onQuickRead={handleOpenReader}
                   onNavigateToBrowse={() => handleTabChange('browse')}
                 />
               )}
@@ -361,9 +367,9 @@ function MainApp() {
         </Suspense>
       </main>
 
-      {/* Compact Icon Footer */}
+      {/* Compact Footer */}
       <footer className="border-t border-[var(--line)]/65 bg-[var(--surface)]/70 pb-20 md:pb-6 pt-5 px-4 sm:px-6 text-xs text-[var(--muted)]">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[var(--ink)]">
               <BookOpen className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />

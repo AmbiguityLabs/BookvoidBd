@@ -1,9 +1,8 @@
 import React from 'react';
-import { BookOpen, Clock, Star, Download } from 'lucide-react';
+import { BookOpen, Clock, Star } from 'lucide-react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 import { prefetchBookDetail } from '../../api/supabase';
-import { AnimatedIcon } from './AnimatedIcon';
 
 const BOOK_EDITIONS = [
   { bg: 'bg-[#1B332F]', border: 'border-[#335A53]', text: 'text-[#ECF4F2]', muted: 'text-[#A8CBC4]', rule: 'bg-[#4E8077]' },
@@ -128,24 +127,18 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           onClick(book);
         }
       }}
-      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl select-none touch-press"
+      className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg select-none"
     >
-      <div className="relative aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80">
+      <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
         <BookCoverVisual book={book} size="md" priority={priority} />
 
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-1 right-0 w-1 bg-gradient-to-l from-white/55 via-amber-50/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10"
-        />
-
         {book.status === 'pending' && (
-          <div className="absolute top-2 left-3 bg-amber-700/90 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full z-20 inline-flex items-center gap-1">
+          <div className="absolute top-2 left-3 bg-amber-800/90 text-white text-[10px] font-medium px-2 py-0.5 rounded z-20 inline-flex items-center gap-1">
             <Clock className="w-3 h-3" aria-hidden="true" />
             <span>{t.book.pendingWarning}</span>
           </div>
         )}
 
-        {/* Instant 1-tap Read icon button right on the cover */}
         {onQuickRead && book.status !== 'pending' && (
           <button
             type="button"
@@ -155,39 +148,41 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
             }}
             title={t.book.readOnline}
             aria-label={`${t.book.readOnline}: ${book.title}`}
-            className="absolute bottom-2 right-2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[var(--brand)]/95 text-[var(--brand-ink)] shadow-md flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all duration-150 hover:scale-105 cursor-pointer"
+            className="absolute bottom-2 right-2 z-20 w-8 h-8 rounded-lg bg-[var(--surface)]/95 text-[var(--ink)] border border-[var(--line)] shadow-sm flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 hover:text-[var(--brand)] hover:border-[var(--brand)] cursor-pointer"
           >
-            <AnimatedIcon icon={BookOpen} motion="flutter" className="w-4 h-4" />
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {/* Compact Icon-Driven Metadata */}
-      <div className="mt-2 flex flex-col gap-0.5 w-full min-w-0">
-        <h4 className="text-[13px] sm:text-sm font-semibold text-[var(--ink)] line-clamp-2 min-h-[2.2rem] leading-snug group-hover:text-[var(--brand)] transition-colors">
+      {/* Unboxed Typographic Metadata */}
+      <div className="mt-2.5 flex flex-col gap-0.5 w-full min-w-0">
+        <h4 className="text-[13px] sm:text-sm font-semibold text-[var(--ink)] line-clamp-2 leading-snug group-hover:text-[var(--brand)] transition-colors">
           {book.title}
         </h4>
-        <p className="text-[11px] sm:text-xs text-[var(--muted)] truncate font-normal leading-4">
+        <p className="text-xs text-[var(--muted)] truncate leading-4">
           {book.author || t.book.unknownAuthor}
         </p>
 
-        <div className="flex items-center gap-2.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
-          {book.rating_avg > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-medium shrink-0">
-              <Star className="w-3 h-3 fill-current" aria-hidden="true" />
-              <span>{book.rating_avg.toFixed(1)}</span>
-            </span>
-          )}
-          {book.download_count > 0 && (
-            <span className="inline-flex items-center gap-0.5 shrink-0">
-              <Download className="w-3 h-3" aria-hidden="true" />
-              <span>{formatNumber(book.download_count)}</span>
-            </span>
-          )}
-          {!book.rating_avg && !book.download_count && book.category && (
-            <span className="truncate">{book.category}</span>
-          )}
-        </div>
+        {(book.rating_avg > 0 || book.download_count > 0 || book.category) && (
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
+            {book.rating_avg > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium shrink-0">
+                <Star className="w-3 h-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+                <span>{book.rating_avg.toFixed(1)}</span>
+              </span>
+            )}
+            {book.rating_avg > 0 && book.download_count > 0 && <span aria-hidden="true">·</span>}
+            {book.download_count > 0 && (
+              <span className="shrink-0">
+                {formatNumber(book.download_count)} {t.book.downloads.toLowerCase()}
+              </span>
+            )}
+            {!book.rating_avg && !book.download_count && book.category && (
+              <span className="truncate">{book.category}</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

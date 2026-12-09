@@ -74,6 +74,8 @@ export interface Category {
   sort_order: number;
   is_active: boolean;
   book_count?: number;
+  total_book_count?: number;
+  depth?: number;
 }
 
 export interface Tag {

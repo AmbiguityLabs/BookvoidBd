@@ -30,7 +30,7 @@ Branch: main
 - **S3 (BrowseScreen)**: Debounced query resets page only on true query change via `lastQ.current !== query`. Preserves `?page=N` deep-links. [COMPLETED]
 - **S4 (Supabase Search)**: Sanitized input for table query fallback, removed slow `description` ilike, throws errors properly, cached with 60s TTL. [COMPLETED]
 - **S5 (server.ts)**: Dynamic Vite import in dev mode only; `trust proxy` enabled; rate-limiting map with 60s auto-cleanup timer; upload proxy concurrency limiter (`MAX_ACTIVE_UPLOADS=6`, HTTP 503 + `Retry-After: 3`); hostname allowlist validation; deprecation log on `/api/file`. Client upload retries increased to 5. [COMPLETED]
-- **S6 (worker.js)**: Worker drift documented; deployed Worker has `/download/ticket` while local worker lacks it; local repository worker retained safely without overwriting production worker. [VERIFIED & NOTED]
+- **S6 (worker.js)**: Synced repository `worker.js` to deployed `PDFGate v4.9.1` (includes `/download/ticket`, `/app/config`, `/me/quota`, `/upload/part`, `/embed/*`, parallel `uploadInit` DB checks, `authCache`/`authInflight`, `hfSignedCache`, and `approvedBookCache`). [COMPLETED]
 - **S7 (Catalog Backup)**: `adminExportCatalogBackup` paginates using `fetchAllRows<T>` with range-based pagination, preventing silent truncation at 1,000/500 rows. [COMPLETED]
 - **S8 (Top Requests)**: Direct table fallback corrected to query `requester_id` and map `user_id: r.requester_id`. [COMPLETED]
 

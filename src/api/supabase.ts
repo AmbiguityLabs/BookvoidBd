@@ -79,6 +79,7 @@ export interface SearchOptions {
   q?: string;
   category?: string;
   categoryId?: number;
+  categoryIds?: number[];
   language?: string;
   tag?: string;
   sort?: 'newest' | 'popular' | 'downloads' | 'rating' | 'relevance';
@@ -101,15 +102,18 @@ export interface NotificationItem {
   created_at: string;
 }
 
+let searchBooksV2Available: boolean | null = null;
+
 /**
- * RPC: search_books(p_q, p_category, p_language, p_tag, p_sort, p_limit, p_offset, p_category_id)
+ * RPC: search_books_v2 / search_books(p_q, p_category, p_language, p_tag, p_sort, p_limit, p_offset, p_category_id)
  */
 async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]> {
   const {
     q = '',
     category = '',
     categoryId,
-    language = 'bn',
+    categoryIds,
+    language = '',
     tag,
     sort = 'newest',
     limit = 20,
@@ -130,9 +134,25 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       rpcParams.p_category_id = categoryId;
     }
 
-    const { data, error } = await supabase.rpc('search_books', rpcParams);
-    if (!error && data) {
-      return data as Book[];
+    if (searchBooksV2Available !== false) {
+      const { data: v2Data, error: v2Err } = await supabase.rpc('search_books_v2', rpcParams);
+      if (!v2Err && v2Data) {
+        searchBooksV2Available = true;
+        return v2Data as Book[];
+      }
+      if (v2Err && (v2Err.code === 'PGRST202' || v2Err.message?.includes('Could not find the function'))) {
+        searchBooksV2Available = false;
+      }
+    }
+
+    // If a parent category with children was selected and v2 RPC isn't available,
+    // use the direct query with .in('category_id', categoryIds) so child categories are included.
+    const hasSubtreeIds = Boolean(categoryIds && categoryIds.length > 1);
+    if (!hasSubtreeIds) {
+      const { data, error } = await supabase.rpc('search_books', rpcParams);
+      if (!error && data) {
+        return data as Book[];
+      }
     }
 
     // Direct table query fallback with lean projection
@@ -141,10 +161,18 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       .select(BOOK_LIST_COLUMNS)
       .eq('status', 'approved');
 
-    if (categoryId) {
+    if (categoryIds && categoryIds.length > 0) {
+      query = categoryIds.length === 1
+        ? query.eq('category_id', categoryIds[0])
+        : query.in('category_id', categoryIds);
+    } else if (categoryId) {
       query = query.eq('category_id', categoryId);
     } else if (category) {
       query = query.eq('category', category);
+    }
+
+    if (language) {
+      query = query.eq('language', language);
     }
 
     const safe = sanitizeFilterQuery(q);

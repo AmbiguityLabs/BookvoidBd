@@ -16,14 +16,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bookmark,
-  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
   FileText,
-  HardDrive,
-  KeyRound,
   List,
   Lock,
   LogIn,
@@ -62,7 +59,7 @@ import {
   makePdfCacheKey,
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
-import { BookOpeningLoader } from '../ui/BookOpeningLoader';
+import { BookReadOpeningStage } from '../ui/BookReadOpeningStage';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { PdfRenderQueue } from '../reader/PdfRenderQueue';
 import { ReaderViewport, type ReaderViewportHandle } from '../reader/ReaderViewport';
@@ -96,11 +93,15 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   onRequestDownload,
 }) => {
   const { user, token, openAuthModal } = useAuth();
-  const { t, lang, formatNumber, formatFileSize } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
   const { config } = useAppConfig();
 
   // Boot & error state
   const [loadingStage, setLoadingStage] = useState<LoadingStage>('ticket');
+  const [openProgress, setOpenProgress] = useState<number>(0.06);
+  const [isFirstPagePainted, setIsFirstPagePainted] = useState<boolean>(false);
+  const [isOpeningOverlayVisible, setIsOpeningOverlayVisible] = useState<boolean>(true);
+  const [isRevealingReader, setIsRevealingReader] = useState<boolean>(false);
   const [fatalError, setFatalError] = useState<ReaderFatalError | null>(null);
   const [inlineBanner, setInlineBanner] = useState<ReaderFatalError | null>(null);
   const [connectionState, setConnectionState] = useState<ReaderConnectionState>('idle');
@@ -346,15 +347,32 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       try {
         stageState.current = 'ticket';
         setLoadingStage('ticket');
+        setOpenProgress(0.08);
+        setIsFirstPagePainted(false);
+        setIsRevealingReader(false);
+        setIsOpeningOverlayVisible(true);
         setFatalError(null);
         setInlineBanner(null);
         setRenderQueue(null);
         setOutline([]);
         setResolvedMeta({});
 
+        let currentProg = 0.08;
+        let chunkLoadedBytes = 0;
+        const advanceProgress = (next: number) => {
+          if (cancelled) return;
+          const clamped = Math.min(0.94, Math.max(0, next));
+          if (clamped > currentProg) {
+            currentProg = clamped;
+            setOpenProgress(clamped);
+          }
+        };
+
         // Reuse valid cached ticket across refreshes; force refresh only on explicit Retry
+        advanceProgress(0.14);
         const ticket = await ticketManager.acquire(reloadNonce > 0);
         if (cancelled) return;
+        advanceProgress(0.28);
 
         let resolvedSize = ticket.size_bytes || bookRef.current.size_bytes || 0;
         const resolvedSha = ticket.sha256 || bookRef.current.sha256 || 'default';
@@ -383,6 +401,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         stageState.current = 'document';
         setLoadingStage('document');
+        advanceProgress(0.34);
 
         if (resolvedSize > 0) {
           activeTransport = new CachedStrictRangeTransport({
@@ -398,7 +417,22 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             },
             maxChunkBytes,
             ticketManager,
-            onCacheActivity: () => {},
+            onCacheActivity: (cachedDelta, fromCache) => {
+              if (cancelled || stageState.current !== 'document') return;
+              const delta =
+                cachedDelta > 0
+                  ? cachedDelta
+                  : fromCache
+                  ? PDF_CACHE_CHUNK_SIZE
+                  : PDF_CACHE_CHUNK_SIZE * 0.5;
+              chunkLoadedBytes += delta;
+              const expectedBootBytes = Math.min(
+                resolvedSize,
+                Math.max(PDF_CACHE_CHUNK_SIZE * 2, resolvedSize * 0.18)
+              );
+              const frac = Math.min(1, chunkLoadedBytes / Math.max(1, expectedBootBytes));
+              advanceProgress(0.34 + frac * 0.48);
+            },
             onConnectionState: (state) => {
               if (!cancelled) setConnectionState(state);
             },
@@ -432,11 +466,21 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           });
         }
 
+        loadingTask.onProgress = ({ loaded, total }: { loaded: number; total?: number }) => {
+          if (cancelled || stageState.current !== 'document') return;
+          const denom = total && total > 0 ? total : resolvedSize;
+          if (denom > 0 && loaded > 0) {
+            const frac = Math.min(1, loaded / denom);
+            advanceProgress(0.34 + frac * 0.48);
+          }
+        };
+
         const doc = await loadingTask.promise;
         if (cancelled) {
           await loadingTask.destroy().catch(() => {});
           return;
         }
+        advanceProgress(0.88);
 
         activeDoc = doc;
 
@@ -467,6 +511,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         setCurrentPage(startPage);
         setPageInput(String(startPage));
         setRenderQueue(activeQueue);
+        setOpenProgress(1);
         stageState.current = 'ready';
         setLoadingStage('ready');
 
@@ -756,7 +801,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       {/* Persistent 2px hairline reading progress bar */}
       {loadingStage === 'ready' && numPages > 0 && (
         <div
-          className="fixed top-0 inset-x-0 z-50 h-[2px] bg-black/8 dark:bg-white/8 pointer-events-none"
+          className={`fixed top-0 inset-x-0 z-50 h-[2px] bg-black/8 dark:bg-white/8 pointer-events-none transition-opacity duration-500 ${
+            isRevealingReader || !isOpeningOverlayVisible ? 'opacity-100' : 'opacity-0'
+          }`}
           aria-hidden="true"
         >
           <div
@@ -786,7 +833,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               {resolvedMeta.title || book.title}
             </h1>
             {loadingStage === 'ready' && numPages > 0 && (
-              <p className={`text-[11px] font-mono tabular-nums truncate ${palette.muted}`}>
+              <p
+                className={`text-[11px] font-mono tabular-nums truncate transition-opacity duration-500 ${palette.muted} ${
+                  isRevealingReader || !isOpeningOverlayVisible ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
                 {formatNumber(displayPage)} / {formatNumber(numPages)}
                 {isZoomed ? ` · ${Math.round((sliderZoom ?? zoom) * 100)}%` : ''}
                 {progressSaved && (
@@ -809,7 +860,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             </span>
           )}
 
-          {loadingStage === 'ready' && (
+          {loadingStage === 'ready' && (isRevealingReader || !isOpeningOverlayVisible) && (
             <>
               <button
                 type="button"
@@ -1335,131 +1386,138 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       )}
 
       {/* Main Content Area */}
-      {loadingStage === 'ready' && renderQueue && numPages > 0 ? (
-        <ReaderViewport
-          ref={viewportRef}
-          queue={renderQueue}
-          numPages={numPages}
-          currentPage={currentPage}
-          initialStartPage={initialStartPage}
-          defaultAspectRatio={defaultAspectRatio}
-          viewMode={viewMode}
-          fitMode={fitMode}
-          zoom={zoom}
-          rotation={rotation}
-          pageRotations={pageRotations}
-          theme={readerTheme}
-          invertInDark={invertInDark}
-          brightness={brightness}
-          lang={lang}
-          onPageChange={handleViewportPageChange}
-          onZoomChange={setZoom}
-          onToggleChrome={handleToggleChrome}
-          onDismissPopovers={handleDismissPopovers}
-        />
-      ) : (
-        <div className="flex-1 min-h-0 flex items-center justify-center px-4 pt-14">
-          {loadingStage === 'auth' && (
-            <div className="flex flex-col items-center text-center gap-3.5 max-w-sm">
-              <div className="w-12 h-12 rounded-full bg-[var(--brand)]/12 text-[var(--brand)] flex items-center justify-center">
-                <AnimatedIcon icon={Lock} motion="wiggle" className="w-6 h-6" />
-              </div>
-              <h2 className="text-lg sm:text-xl font-display font-bold">{t.book.loginToRead}</h2>
-              <div className="flex items-center gap-2.5 pt-1">
-                <Button
-                  variant="primary"
-                  onClick={() => openAuthModal('signin')}
-                  icon={<AnimatedIcon icon={LogIn} motion="bounce" hoverOnly className="w-4 h-4" />}
-                >
-                  {t.profile.login}
-                </Button>
-                <Button variant="ghost" onClick={onClose}>
-                  {t.reader.close}
-                </Button>
-              </div>
-            </div>
-          )}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {loadingStage === 'ready' && renderQueue && numPages > 0 ? (
+          <div
+            className={`flex-1 min-h-0 flex flex-col transition-all duration-500 ease-out ${
+              isRevealingReader || !isOpeningOverlayVisible
+                ? 'opacity-100 scale-100'
+                : 'opacity-0 scale-[0.986] pointer-events-none'
+            }`}
+          >
+            <ReaderViewport
+              ref={viewportRef}
+              queue={renderQueue}
+              numPages={numPages}
+              currentPage={currentPage}
+              initialStartPage={initialStartPage}
+              defaultAspectRatio={defaultAspectRatio}
+              viewMode={viewMode}
+              fitMode={fitMode}
+              zoom={zoom}
+              rotation={rotation}
+              pageRotations={pageRotations}
+              theme={readerTheme}
+              invertInDark={invertInDark}
+              brightness={brightness}
+              lang={lang}
+              onPageChange={handleViewportPageChange}
+              onZoomChange={setZoom}
+              onToggleChrome={handleToggleChrome}
+              onDismissPopovers={handleDismissPopovers}
+              onPagePainted={(pageNum) => {
+                if (pageNum === initialStartPage) {
+                  setIsFirstPagePainted(true);
+                }
+              }}
+            />
+          </div>
+        ) : (
+          (loadingStage === 'auth' || loadingStage === 'error') && (
+            <div className="flex-1 min-h-0 flex items-center justify-center px-4 pt-14">
+              {loadingStage === 'auth' && (
+                <div className="flex flex-col items-center text-center gap-3.5 max-w-sm">
+                  <div className="w-12 h-12 rounded-full bg-[var(--brand)]/12 text-[var(--brand)] flex items-center justify-center">
+                    <AnimatedIcon icon={Lock} motion="wiggle" className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-display font-bold">{t.book.loginToRead}</h2>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <Button
+                      variant="primary"
+                      onClick={() => openAuthModal('signin')}
+                      icon={<AnimatedIcon icon={LogIn} motion="bounce" hoverOnly className="w-4 h-4" />}
+                    >
+                      {t.profile.login}
+                    </Button>
+                    <Button variant="ghost" onClick={onClose}>
+                      {t.reader.close}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
-          {(loadingStage === 'ticket' || loadingStage === 'document') && (
-            <div className="flex flex-col items-center text-center gap-3.5 max-w-sm">
-              <BookOpeningLoader size="lg" />
-              <div className="flex flex-col gap-1">
-                <p className="inline-flex items-center justify-center gap-1.5 text-sm font-display font-semibold">
-                  <AnimatedIcon
-                    icon={loadingStage === 'ticket' ? KeyRound : BookOpen}
-                    motion={loadingStage === 'ticket' ? 'wiggle' : 'flutter'}
-                    className="w-4 h-4 text-[var(--brand)]"
-                  />
-                  <span>
-                    {loadingStage === 'ticket'
-                      ? lang === 'bn'
-                        ? 'যাচাই হচ্ছে…'
-                        : 'Checking…'
-                      : lang === 'bn'
-                      ? 'খুলছে…'
-                      : 'Opening…'}
-                  </span>
-                </p>
-                {(resolvedMeta.size_bytes || book.size_bytes) > 0 && (
-                  <p className={`inline-flex items-center justify-center gap-1 text-xs ${palette.muted}`}>
-                    <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{formatFileSize(resolvedMeta.size_bytes || book.size_bytes)}</span>
+              {loadingStage === 'error' && fatalError && (
+                <div className="flex flex-col items-center text-center gap-3.5 max-w-md">
+                  <div className="w-12 h-12 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center">
+                    <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-base sm:text-lg font-display font-bold">{t.states.errorTitle}</h2>
+                  <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
+                    {fatalError.message}
                   </p>
-                )}
-              </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    {fatalError.requiresAuth ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => openAuthModal('signin')}
+                        icon={<LogIn className="w-3.5 h-3.5" />}
+                      >
+                        {t.profile.login}
+                      </Button>
+                    ) : !fatalError.isQuota ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setReloadNonce((n) => n + 1)}
+                        icon={<RefreshCw className="w-3.5 h-3.5" />}
+                      >
+                        {t.states.retry}
+                      </Button>
+                    ) : null}
+                    {onRequestDownload && !fatalError.isQuota && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={onRequestDownload}
+                        icon={<Download className="w-3.5 h-3.5" />}
+                      >
+                        {t.book.downloadPdf}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={onClose}>
+                      {t.reader.close}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          )
+        )}
 
-          {loadingStage === 'error' && fatalError && (
-            <div className="flex flex-col items-center text-center gap-3.5 max-w-md">
-              <div className="w-12 h-12 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center">
-                <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
-              </div>
-              <h2 className="text-base sm:text-lg font-display font-bold">{t.states.errorTitle}</h2>
-              <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>
-                {fatalError.message}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                {fatalError.requiresAuth ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => openAuthModal('signin')}
-                    icon={<LogIn className="w-3.5 h-3.5" />}
-                  >
-                    {t.profile.login}
-                  </Button>
-                ) : !fatalError.isQuota ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setReloadNonce((n) => n + 1)}
-                    icon={<RefreshCw className="w-3.5 h-3.5" />}
-                  >
-                    {t.states.retry}
-                  </Button>
-                ) : null}
-                {onRequestDownload && !fatalError.isQuota && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={onRequestDownload}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                  >
-                    {t.book.downloadPdf}
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" onClick={onClose}>
-                  {t.reader.close}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+        {/* Synced Gradual Book-Opening Stage (no key icon, smooth flow until cross-dissolve completes) */}
+        {(loadingStage === 'ticket' ||
+          loadingStage === 'document' ||
+          (loadingStage === 'ready' && isOpeningOverlayVisible)) && (
+          <BookReadOpeningStage
+            key={reloadNonce}
+            title={resolvedMeta.title || book.title}
+            author={book.author}
+            coverUrl={book.cover_url}
+            sizeBytes={resolvedMeta.size_bytes || book.size_bytes}
+            pages={numPages || book.pages}
+            progress={openProgress}
+            isDocumentReady={loadingStage === 'ready' && Boolean(renderQueue)}
+            isFirstPagePainted={isFirstPagePainted}
+            palette={palette}
+            onRevealStart={() => setIsRevealingReader(true)}
+            onRevealComplete={() => setIsOpeningOverlayVisible(false)}
+          />
+        )}
+      </div>
 
       {/* Compact 1-tap Reset Zoom button whenever zoomed in with hidden toolbars */}
-      {loadingStage === 'ready' && isZoomed && !chromeVisible && (
+      {loadingStage === 'ready' && !isOpeningOverlayVisible && isZoomed && !chromeVisible && (
         <button
           type="button"
           onClick={() => viewportRef.current?.animateZoomTo(1)}
@@ -1474,8 +1532,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       {/* Auto-hiding Floating Bottom Scrubber Dock */}
       {loadingStage === 'ready' && numPages > 0 && (
         <footer
-          className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex justify-center pointer-events-none transition-all duration-200 ${
-            chromeVisible ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0'
+          className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex justify-center pointer-events-none transition-all duration-500 ${
+            chromeVisible && (isRevealingReader || !isOpeningOverlayVisible)
+              ? 'translate-y-0 opacity-100'
+              : 'translate-y-6 opacity-0'
           }`}
         >
           <div

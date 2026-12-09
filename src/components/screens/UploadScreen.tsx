@@ -4,8 +4,9 @@
  * Mobile-first, bilingual support (English & Bengali), paper & forest ink styling
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { computeSHA256, getFileHeadBase64 } from '../../utils/crypto';
+import { detectPdfPageCount, estimatePagesFromSize } from '../../utils/pdfPageCount';
 import {
   initUpload,
   uploadToHuggingFace,
@@ -36,8 +37,20 @@ import { Checkbox } from '../ui/Checkbox';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
-import type { ImageEditorResult } from '../../utils/image';
-import { Image as ImageIcon, Crop, Trash2, Edit3, RotateCcw, X } from 'lucide-react';
+import { BookUploadManuscript } from '../ui/BookUploadManuscript';
+import { quickCrop, type ImageEditorResult } from '../../utils/image';
+import {
+  Image as ImageIcon,
+  Crop,
+  Trash2,
+  Edit3,
+  RotateCcw,
+  X,
+  ClipboardPaste,
+  Copy,
+  Check,
+  Upload,
+} from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
@@ -45,7 +58,7 @@ interface UploadScreenProps {
   onViewBook: (book: Book) => void;
 }
 
-type UploadStep = 'form' | 'uploading' | 'completed' | 'duplicate' | 'error';
+type UploadStep = 'form' | 'uploading' | 'interrupted' | 'completed' | 'duplicate' | 'error';
 type UploadPhase = 'preparing' | 'transferring' | 'finalizing';
 
 export const UploadScreen: React.FC<UploadScreenProps> = ({
@@ -96,14 +109,224 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const activeFingerprintRef = useRef<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const userCancelledRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const coverZoneRef = useRef<HTMLDivElement | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+
+  // Page count state for accurate upload manuscript syncing
+  const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
+  const [pdfPagesExact, setPdfPagesExact] = useState<boolean>(false);
 
   // Cover Photo states
   const [coverResult, setCoverResult] = useState<ImageEditorResult | null>(null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
+  const [isPastingCover, setIsPastingCover] = useState<boolean>(false);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+  const [coverCopied, setCoverCopied] = useState<boolean>(false);
+  const [isDraggingCover, setIsDraggingCover] = useState<boolean>(false);
+
+  const activeCoverUrl = coverResult?.previewUrl || matchedSession?.meta?.coverPublicUrl || null;
+
+  const applyPastedOrDroppedBlob = useCallback(
+    async (blob: Blob) => {
+      if (blob.size > 15 * 1024 * 1024) {
+        setFormErrors((prev) => ({
+          ...prev,
+          cover: lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.',
+        }));
+        return;
+      }
+
+      setIsPastingCover(true);
+      setPasteHint(null);
+      try {
+        const ext = (blob.type.split('/')[1] || 'png').split('+')[0];
+        const rawFile =
+          blob instanceof File
+            ? blob
+            : new File([blob], `pasted_cover_${Date.now()}.${ext}`, {
+                type: blob.type || 'image/png',
+              });
+        const cropped = await quickCrop(rawFile, 600, 900, 0.88, 'cover');
+        setCoverFileForEditor(rawFile);
+        setCoverResult((prev) => {
+          if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+          return cropped;
+        });
+        setFormErrors((prev) => {
+          const next = { ...prev };
+          delete next.cover;
+          return next;
+        });
+      } catch {
+        setFormErrors((prev) => ({
+          ...prev,
+          cover:
+            lang === 'bn'
+              ? 'ক্লিপবোর্ডের ছবিটি প্রক্রিয়া করা যায়নি। অনুগ্রহ করে অন্য ছবি কপি করুন বা ফাইল নির্বাচন করুন।'
+              : 'Could not process the pasted image. Please copy another image or select a file.',
+        }));
+      } finally {
+        setIsPastingCover(false);
+      }
+    },
+    [lang]
+  );
+
+  const tryLoadImageFromText = useCallback(
+    async (rawText: string): Promise<boolean> => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return false;
+
+      let candidateUrl = trimmed;
+      if (trimmed.startsWith('<') && trimmed.includes('<img')) {
+        const match = trimmed.match(/src=["']([^"']+)["']/i);
+        if (match?.[1]) candidateUrl = match[1];
+      }
+
+      if (!/^data:image\/|^https?:\/\//i.test(candidateUrl)) {
+        return false;
+      }
+
+      try {
+        const res = await fetch(candidateUrl);
+        if (!res.ok) return false;
+        const blob = await res.blob();
+        if (!blob.type.startsWith('image/')) return false;
+        await applyPastedOrDroppedBlob(blob);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [applyPastedOrDroppedBlob]
+  );
+
+  const handlePasteFromClipboardData = useCallback(
+    async (data: DataTransfer | null): Promise<boolean> => {
+      if (!data) return false;
+      const items = Array.from(data.items || []);
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            await applyPastedOrDroppedBlob(file);
+            return true;
+          }
+        }
+      }
+      for (const file of Array.from(data.files || [])) {
+        if (file.type.startsWith('image/')) {
+          await applyPastedOrDroppedBlob(file);
+          return true;
+        }
+      }
+      const htmlText = data.getData('text/html');
+      if (htmlText && (await tryLoadImageFromText(htmlText))) {
+        return true;
+      }
+      const plainText = data.getData('text/plain');
+      if (plainText && (await tryLoadImageFromText(plainText))) {
+        return true;
+      }
+      return false;
+    },
+    [applyPastedOrDroppedBlob, tryLoadImageFromText]
+  );
+
+  const handlePasteButtonClick = async () => {
+    setPasteHint(null);
+    setFormErrors((prev) => {
+      const next = { ...prev };
+      delete next.cover;
+      return next;
+    });
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+      try {
+        const clipItems = await navigator.clipboard.read();
+        for (const item of clipItems) {
+          const imgType = item.types.find((tp) => tp.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await applyPastedOrDroppedBlob(blob);
+            return;
+          }
+        }
+        for (const item of clipItems) {
+          if (item.types.includes('text/plain')) {
+            const textBlob = await item.getType('text/plain');
+            const text = await textBlob.text();
+            if (await tryLoadImageFromText(text)) return;
+          }
+        }
+        setPasteHint(
+          lang === 'bn'
+            ? 'ক্লিপবোর্ডে কোনো ছবি পাওয়া যায়নি। আগে একটি ছবি কপি করুন।'
+            : 'No image found in clipboard. Copy an image first.'
+        );
+        return;
+      } catch {
+        // Browser denied clipboard.read(); fall back to focusing paste zone for Ctrl+V
+      }
+    }
+
+    coverZoneRef.current?.focus();
+    setPasteHint(
+      lang === 'bn'
+        ? 'পেস্ট করতে এখনই Ctrl+V (অথবা Cmd+V) চাপুন।'
+        : 'Press Ctrl+V (or Cmd+V) now to paste your copied image.'
+    );
+  };
+
+  const handleCopyCover = async () => {
+    if (!coverResult) return;
+    try {
+      const bmp = await createImageBitmap(coverResult.blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      ctx?.drawImage(bmp, 0, 0);
+      bmp.close();
+      const pngBlob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+      if (pngBlob && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        setCoverCopied(true);
+        setTimeout(() => setCoverCopied(false), 2000);
+      }
+    } catch (err) {
+      console.warn('Could not copy cover to clipboard:', err);
+    }
+  };
+
+  // Global Ctrl+V / Cmd+V listener while on upload form (skips when typing in text inputs)
+  useEffect(() => {
+    if (step !== 'form' || isCoverEditorOpen) return;
+    const onGlobalPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+        const inputType = (target as HTMLInputElement).type;
+        if (tag !== 'input' || !['file', 'checkbox', 'button', 'submit'].includes(inputType)) {
+          return;
+        }
+      }
+      if (!e.clipboardData) return;
+      const hasImage =
+        Array.from(e.clipboardData.items || []).some((i) => i.type.startsWith('image/')) ||
+        Array.from(e.clipboardData.files || []).some((f) => f.type.startsWith('image/'));
+      if (hasImage) {
+        e.preventDefault();
+        handlePasteFromClipboardData(e.clipboardData);
+      }
+    };
+    window.addEventListener('paste', onGlobalPaste);
+    return () => window.removeEventListener('paste', onGlobalPaste);
+  }, [step, isCoverEditorOpen, handlePasteFromClipboardData]);
 
   const handleCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
@@ -120,14 +343,19 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       delete next.cover;
       return next;
     });
+    setPasteHint(null);
     setCoverFileForEditor(selected);
     setIsCoverEditorOpen(true);
     e.target.value = '';
   };
 
   const handleRemoveCover = () => {
+    if (coverResult?.previewUrl) {
+      URL.revokeObjectURL(coverResult.previewUrl);
+    }
     setCoverResult(null);
     setCoverFileForEditor(null);
+    setPasteHint(null);
   };
 
   useEffect(() => {
@@ -190,6 +418,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
     setFile(selected);
 
+    // Immediately estimate page count from MB and refine via fast PDF structure scan
+    setPdfPageCount(estimatePagesFromSize(selected.size));
+    setPdfPagesExact(false);
+    detectPdfPageCount(selected)
+      .then((est) => {
+        setPdfPageCount(est.pages);
+        setPdfPagesExact(est.exact);
+      })
+      .catch(() => {});
+
     // Check if there is a valid saved resumable upload session for this exact file
     const existingSession = findUploadSession(selected);
     if (existingSession) {
@@ -227,16 +465,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const handleCancelUpload = () => {
+    userCancelledRef.current = true;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    setStep('form');
-    setUploadPercent(0);
-    setUploadedBytes(0);
+    setUploadError(null);
+    setStep('interrupted');
   };
 
-  const handleStartUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStartUpload = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
 
     if (!token) {
       openAuthModal('signin');
@@ -267,14 +505,24 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
     if (!category.trim()) errors.category = lang === 'bn' ? 'ক্যাটাগরি নির্বাচন করুন' : 'Category is required';
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
+    if (!coverResult && !matchedSession?.meta?.coverPublicUrl) {
+      errors.cover =
+        lang === 'bn'
+          ? 'বইয়ের কভার ছবি (থাম্বনেইল) আবশ্যক — ছবি পেস্ট বা আপলোড করুন'
+          : 'Book cover thumbnail is mandatory — please paste or upload an image';
+    }
     if (!rightsConfirmed) errors.rights = lang === 'bn' ? 'অধিকার নিশ্চিতকরণ আবশ্যক' : 'Confirmation is required';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
+      if (errors.cover && !errors.file) {
+        coverZoneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
       return;
     }
 
     setFormErrors({});
+    userCancelledRef.current = false;
     setStep('uploading');
     setPhase('preparing');
     setUploadPercent(0);
@@ -307,6 +555,25 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         activeToken = resumable.token;
         activePlan = resumable.plan;
         initialEtags = { ...(resumable.etags || {}) };
+        if (coverResult && user && !coverPublicUrl) {
+          try {
+            const ext = coverResult.file.name.split('.').pop() || 'webp';
+            const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
+            const { error: storageErr } = await supabase.storage
+              .from('avatars')
+              .upload(coverPath, coverResult.file, {
+                upsert: true,
+                cacheControl: '31536000',
+                contentType: coverResult.file.type,
+              });
+            if (!storageErr) {
+              const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(coverPath);
+              coverPublicUrl = urlData.publicUrl;
+            }
+          } catch (covErr) {
+            console.warn('Cover photo upload notice:', covErr);
+          }
+        }
       } else {
         let currentSha256 = sha256;
         let currentHead = headBase64;
@@ -376,6 +643,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             initErr?.message?.includes('আগে থেকেই আছে') ||
             initErr?.message?.includes('already exists')
           ) {
+            if (activeFingerprintRef.current) {
+              removeUploadSession(activeFingerprintRef.current);
+              setMatchedSession(null);
+              setSavedSessions(listActiveUploadSessions());
+            }
             try {
               const { data: existing } = await supabase
                 .from('books')
@@ -510,7 +782,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         if (file) {
           setMatchedSession(findUploadSession(file));
         }
-        setStep('form');
+        setUploadError(null);
+        setStep('interrupted');
         return;
       }
       if (
@@ -523,8 +796,21 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           setMatchedSession(null);
           setSavedSessions(listActiveUploadSessions());
         }
+        if (sha256) {
+          try {
+            const { data: existing } = await supabase
+              .from('books')
+              .select('*')
+              .eq('sha256', sha256)
+              .maybeSingle();
+            if (existing) setDuplicateBook(existing as Book);
+          } catch {}
+        }
         setStep('duplicate');
         return;
+      }
+      if (file) {
+        setMatchedSession(findUploadSession(file));
       }
       let friendlyError = lang === 'bn' ? 'বই আপলোড সম্পন্ন করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।' : 'Upload could not be completed. Please try again.';
       if (err?.detail && typeof err.detail === 'string' && !/hugging|supabase|database|sql|sha|token|lfs|checksum/i.test(err.detail)) {
@@ -533,7 +819,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         friendlyError = err.message;
       }
       setUploadError(friendlyError);
-      setStep('error');
+      setStep('interrupted');
     }
   };
 
@@ -568,12 +854,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         friendlyRetryError = err.detail;
       }
       setUploadError(friendlyRetryError);
-      setStep('error');
+      setStep('interrupted');
     }
   };
 
   const handleReset = () => {
     setFile(null);
+    setPdfPageCount(null);
+    setPdfPagesExact(false);
     setSha256('');
     setHeadBase64('');
     setTitle('');
@@ -589,6 +877,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setIsAutoApproved(false);
     setMatchedSession(null);
     setSavedSessions(listActiveUploadSessions());
+    if (coverResult?.previewUrl) {
+      URL.revokeObjectURL(coverResult.previewUrl);
+    }
+    setCoverResult(null);
+    setCoverFileForEditor(null);
+    setPasteHint(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -760,6 +1054,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </span>
                 <span className="text-xs text-[var(--muted)] mt-1 tabular-nums">
                   {formatFileSize(file.size)}
+                  {pdfPageCount ? (
+                    <>
+                      {' · '}
+                      {pdfPagesExact ? '' : '~'}
+                      {formatNumber(pdfPageCount)} {lang === 'bn' ? 'পৃষ্ঠা' : 'pages'}
+                    </>
+                  ) : null}
                 </span>
                 {isHashing ? (
                   <div className="flex flex-col items-center mt-4 w-full max-w-xs gap-2">
@@ -799,27 +1100,81 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <p className="text-xs text-red-600 dark:text-red-400 -mt-3">{formErrors.file}</p>
           )}
 
-          {/* Book Cover Photo Upload & Mini Editor Card */}
-          <div className="folio-blend border border-[var(--line)]/70 folio-leaf p-4 sm:p-5 shadow-xs">
-            <div className="flex items-center justify-between mb-3">
+          {/* Mandatory Book Cover Photo — Copy & Paste + Local Device Upload */}
+          <div
+            ref={coverZoneRef}
+            tabIndex={0}
+            onPaste={(e) => {
+              e.preventDefault();
+              handlePasteFromClipboardData(e.clipboardData);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingCover(true);
+            }}
+            onDragLeave={() => setIsDraggingCover(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingCover(false);
+              handlePasteFromClipboardData(e.dataTransfer);
+            }}
+            className={`folio-blend border folio-leaf p-4 sm:p-5 shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/50 transition-colors ${
+              isDraggingCover
+                ? 'border-[var(--brand)] bg-[var(--brand-50)]/60'
+                : formErrors.cover
+                ? 'border-[var(--danger)]/70'
+                : 'border-[var(--line)]/70'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
                   <ImageIcon className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
-                  {lang === 'bn' ? 'বইয়ের কভার ছবি' : 'Book Cover'}
-                </h3>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
+                    {lang === 'bn' ? 'বইয়ের কভার ছবি *' : 'Book Cover Thumbnail *'}
+                  </h3>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {lang === 'bn'
+                      ? 'ছবি কপি করে সরাসরি পেস্ট (Ctrl+V) করুন অথবা ডিভাইস থেকে নিন'
+                      : 'Copy & paste (Ctrl+V) directly here or upload from device'}
+                  </p>
+                </div>
               </div>
 
               {coverResult && (
-                <button
-                  type="button"
-                  onClick={() => setIsCoverEditorOpen(true)}
-                  className="px-3.5 py-1 bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  {lang === 'bn' ? 'এডিট ও রিসাইজ' : 'Edit & Resize'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyCover}
+                    className="px-3 py-1 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title={lang === 'bn' ? 'কভার কপি করুন' : 'Copy cover'}
+                  >
+                    {coverCopied ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--ok)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    )}
+                    <span>
+                      {coverCopied
+                        ? lang === 'bn'
+                          ? 'কপি হয়েছে'
+                          : 'Copied'
+                        : lang === 'bn'
+                        ? 'কপি'
+                        : 'Copy'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCoverEditorOpen(true)}
+                    className="px-3.5 py-1 bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'এডিট ও রিসাইজ' : 'Edit & Resize'}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -831,93 +1186,131 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               className="hidden"
             />
 
-            {coverResult ? (
-              /* Cropped Cover Preview Card */
+            {activeCoverUrl ? (
+              /* Cropped or Resumed Cover Preview Card */
               <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-[var(--bg)]/60 folio-leaf-sm border border-[var(--line)]/70">
                 <div className="w-24 sm:w-28 aspect-[2/3] rounded-r-lg rounded-l-[3px] overflow-hidden border border-[var(--line)]/80 shadow-md bg-neutral-900 shrink-0 relative group">
                   <img
-                    src={coverResult.previewUrl}
-                    alt="Cropped Cover"
+                    src={activeCoverUrl}
+                    alt="Book Cover Thumbnail"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <button
-                      type="button"
-                      onClick={() => setIsCoverEditorOpen(true)}
-                      className="p-2 bg-white/95 text-neutral-900 rounded-full shadow-xs text-xs font-semibold cursor-pointer"
-                      title={lang === 'bn' ? 'ক্রপ করুন' : 'Crop'}
-                    >
-                      <Crop className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {coverResult && (
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setIsCoverEditorOpen(true)}
+                        className="p-2 bg-white/95 text-neutral-900 rounded-full shadow-xs text-xs font-semibold cursor-pointer"
+                        title={lang === 'bn' ? 'ক্রপ করুন' : 'Crop'}
+                      >
+                        <Crop className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex-1 flex flex-col justify-between py-1 text-center sm:text-left">
                   <div className="text-xs font-semibold text-[var(--brand)] tabular-nums">
-                    {coverResult.width} × {coverResult.height} px · {coverResult.file.type.replace('image/', '').toUpperCase()} · {formatFileSize(coverResult.file.size)}
+                    {coverResult
+                      ? `${coverResult.width} × ${coverResult.height} px · ${coverResult.file.type.replace('image/', '').toUpperCase()} · ${formatFileSize(coverResult.file.size)}`
+                      : lang === 'bn'
+                      ? 'পূর্বের সেশন থেকে সংরক্ষিত কভার'
+                      : 'Saved cover from resumed session'}
                   </div>
 
-                  <div className="flex items-center gap-2 mt-3 justify-center sm:justify-start">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 justify-center sm:justify-start">
                     <button
                       type="button"
-                      onClick={() => setIsCoverEditorOpen(true)}
-                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                      onClick={handlePasteButtonClick}
+                      disabled={isPastingCover}
+                      className="px-3.5 py-1.5 bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold rounded-full flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer"
                     >
-                      <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
-                      {lang === 'bn' ? 'পুনরায় ক্রপ' : 'Recrop'}
+                      <ClipboardPaste className="w-3.5 h-3.5" />
+                      {lang === 'bn' ? 'নতুন পেস্ট' : 'Paste New'}
                     </button>
+                    {coverResult && (
+                      <button
+                        type="button"
+                        onClick={() => setIsCoverEditorOpen(true)}
+                        className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
+                        {lang === 'bn' ? 'পুনরায় ক্রপ' : 'Recrop'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => coverInputRef.current?.click()}
-                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      {lang === 'bn' ? 'অন্য ছবি' : 'Change'}
+                      <Upload className="w-3.5 h-3.5" />
+                      {lang === 'bn' ? 'ফাইল পরিবর্তন' : 'Choose File'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleRemoveCover}
-                      className="p-2 text-[var(--danger)] hover:bg-[var(--danger-bg)] rounded-full transition-colors cursor-pointer"
-                      title={lang === 'bn' ? 'কভার মুছে ফেলুন' : 'Remove Cover'}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {coverResult && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveCover}
+                        className="p-2 text-[var(--danger)] hover:bg-[var(--danger-bg)] rounded-full transition-colors cursor-pointer"
+                        title={lang === 'bn' ? 'কভার মুছে ফেলুন' : 'Remove Cover'}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
             ) : (
-              /* No Cover Chosen yet Dropzone */
-              <div
-                onClick={() => coverInputRef.current?.click()}
-                className="border border-dashed border-[var(--line)]/80 hover:border-[var(--brand)] folio-leaf-sm p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left bg-[var(--surface-subtle)]/40 hover:bg-[var(--surface-subtle)]/70 transition-colors cursor-pointer group"
-              >
+              /* Empty Cover Area: Paste First + Local File Upload Preserved */
+              <div className="border border-dashed border-[var(--line)]/80 hover:border-[var(--brand)] folio-leaf-sm p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left bg-[var(--surface-subtle)]/40 transition-colors">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
-                    <ImageIcon className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                    <ClipboardPaste className="w-5 h-5" />
                   </div>
                   <div>
                     <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                      {lang === 'bn' ? 'কভার ছবি আপলোড' : 'Upload Cover'}
+                      {isPastingCover
+                        ? lang === 'bn'
+                          ? 'ছবি পেস্ট হচ্ছে…'
+                          : 'Pasting thumbnail…'
+                        : lang === 'bn'
+                        ? 'এখানে কভার ছবি পেস্ট করুন (Ctrl+V)'
+                        : 'Paste thumbnail here (Ctrl+V)'}
                     </p>
                     <p className="text-[11px] text-[var(--muted)]">
-                      {lang === 'bn' ? '২:৩ অনুপাত (৬০০×৯০০)' : '2:3 ratio (600×900)'}
+                      {lang === 'bn'
+                        ? 'বাধ্যতামূলক · ২:৩ অনুপাত (৬০০×৯০০) · ড্র্যাগ বা আপলোডও করা যাবে'
+                        : 'Mandatory · 2:3 ratio (600×900) · Or upload from device'}
                     </p>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    coverInputRef.current?.click();
-                  }}
-                  className="px-4 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 group-hover:border-[var(--brand)] text-[var(--brand)] text-xs font-bold rounded-full transition-colors shrink-0 cursor-pointer"
-                >
-                  {lang === 'bn' ? 'ছবি নির্বাচন করুন' : 'Select Photo'}
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handlePasteButtonClick}
+                    disabled={isPastingCover}
+                    className="px-4 py-2 bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-bold rounded-full flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'ছবি পেস্ট করুন' : 'Paste Cover'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => coverInputRef.current?.click()}
+                    className="px-3.5 py-2 bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    {lang === 'bn' ? 'ডিভাইস থেকে নিন' : 'Upload File'}
+                  </button>
+                </div>
               </div>
             )}
+
+            {pasteHint && (
+              <p className="text-xs text-[var(--brand)] font-medium mt-2">{pasteHint}</p>
+            )}
             {formErrors.cover && (
-              <p className="text-xs text-[var(--danger)] mt-2">{formErrors.cover}</p>
+              <p className="text-xs text-[var(--danger)] mt-2 font-medium">{formErrors.cover}</p>
             )}
           </div>
 
@@ -1011,162 +1404,166 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         </form>
       )}
 
-      {/* Step 2: Upload Progress */}
-      {step === 'uploading' && (
-        <div className="p-8 sm:p-12 folio-slice-lg folio-blend flex flex-col gap-7 text-center">
-          <div className="flex flex-col items-center gap-3">
-            <div className="p-6 rounded-full folio-halo">
-              <BookOpeningLoader size="lg" />
-            </div>
-            {file && (
-              <p className="text-sm font-bold text-[var(--ink)] mt-1 max-w-sm truncate font-display">
-                {file.name}
-              </p>
-            )}
-          </div>
+      {/* Step 2, 3 & 4: Continuous Manuscript Book-Writing Stage (Uploading / Interrupted / Completed / Duplicate) */}
+      {(step === 'uploading' ||
+        step === 'interrupted' ||
+        step === 'duplicate' ||
+        (step === 'completed' && completedResult)) && (
+        <div className="flex flex-col gap-5">
+          <BookUploadManuscript
+            title={
+              step === 'duplicate'
+                ? duplicateBook?.title || title || file?.name || 'Book'
+                : completedResult?.meta?.title || title || file?.name || 'Book'
+            }
+            author={
+              step === 'duplicate'
+                ? duplicateBook?.author || author || ''
+                : completedResult?.meta?.author || author || ''
+            }
+            coverUrl={
+              step === 'duplicate'
+                ? duplicateBook?.cover_url || activeCoverUrl
+                : activeCoverUrl
+            }
+            uploadedBytes={
+              step === 'completed'
+                ? totalBytes || completedResult?.size || file?.size || 0
+                : uploadedBytes
+            }
+            totalBytes={
+              step === 'duplicate'
+                ? duplicateBook?.size_bytes || totalBytes || file?.size || 1
+                : totalBytes || completedResult?.size || file?.size || 1
+            }
+            totalPages={
+              (step === 'duplicate' ? duplicateBook?.pages : null) ||
+              pdfPageCount ||
+              estimatePagesFromSize(totalBytes || file?.size || 1024 * 1024)
+            }
+            pagesExact={step === 'duplicate' && duplicateBook?.pages ? true : pdfPagesExact}
+            phase={phase}
+            status={
+              step === 'completed'
+                ? 'completed'
+                : step === 'duplicate'
+                ? 'duplicate'
+                : step === 'interrupted'
+                ? 'interrupted'
+                : 'uploading'
+            }
+            errorMessage={step === 'interrupted' ? uploadError : null}
+            onPauseOrCancel={handleCancelUpload}
+            onResume={
+              phase === 'finalizing' && pendingSessionToken && uploadError
+                ? handleRetryComplete
+                : () => handleStartUpload()
+            }
+            onBackToForm={() => setStep('form')}
+          />
 
-          {/* Real Percentage Progress Bar */}
-          <div className="flex flex-col gap-2 max-w-md mx-auto w-full">
-            <div className="w-full bg-[var(--surface-subtle)] rounded-full h-2.5 overflow-hidden border border-[var(--line)]">
-              <div
-                className="h-full rounded-full bg-[var(--brand)] transition-all duration-200 ease-out"
-                style={{ width: `${Math.max(2, uploadPercent)}%` }}
-              />
-            </div>
-
-            <div className="flex justify-between items-center text-xs text-[var(--muted)] tabular-nums px-0.5">
-              <span className="font-bold text-[var(--ink)] text-sm">
-                {formatNumber(uploadPercent)}%
-              </span>
-              {totalBytes > 0 && uploadedBytes > 0 && (
-                <span className="font-medium text-[var(--muted)]">
-                  {formatFileSize(uploadedBytes)} / {formatFileSize(totalBytes)}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="pt-1">
-            <Button variant="ghost" size="sm" onClick={handleCancelUpload}>
-              {t.upload?.cancel || 'Cancel'}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Step 3: Success Screen */}
-      {step === 'completed' && completedResult && (
-        <div className="p-8 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5">
-          <div className="w-12 h-12 rounded-full bg-[var(--ok-bg)] text-[var(--ok)] flex items-center justify-center">
-            <svg className="w-6 h-6 animate-check-draw" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
-              {t.upload?.successTitle || 'Book Submitted Successfully'}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1.5">
-              {isAutoApproved
-                ? (lang === 'bn' ? 'বইটি অনুমোদিত হয়ে লাইব্রেরিতে যুক্ত হয়েছে।' : 'Book has been approved and added to the library.')
-                : (t.upload?.successPendingDesc || 'Your book has been received and queued for review.')}
-            </p>
-          </div>
-
-          <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
-            <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
-              <BookCoverVisual
-                book={{
-                  title: completedResult.meta?.title || completedResult.name,
-                  author: completedResult.meta?.author || 'Unknown',
-                  category: completedResult.meta?.category || 'General',
-                  cover_url: coverResult?.previewUrl || null,
-                  language: 'bn',
-                  pages: null,
-                }}
-                size="sm"
-              />
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs text-[var(--brand)] font-semibold">
-                {completedResult.meta?.category || 'General'}
-              </span>
-              <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
-                {completedResult.meta?.title || completedResult.name}
-              </h3>
-              <span className="text-xs text-[var(--muted)] tabular-nums">
-                {completedResult.meta?.author || 'Unknown'} · {formatFileSize(completedResult.size)}
-              </span>
-              <span className="text-xs mt-1 font-semibold text-[var(--ok)]">
-                {isAutoApproved || completedResult.status === 'approved'
-                  ? (lang === 'bn' ? 'ক্যাটালগে উন্মুক্ত' : 'Live in Catalog')
-                  : (lang === 'bn' ? 'পর্যালোচনার জন্য অপেক্ষমাণ' : 'Awaiting Editorial Review')}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => onUploadSuccess(completedResult.book_id)}
-            >
-              {t.upload?.viewInLibrary || 'Go to My Library'}
-            </Button>
-            <Button variant="ghost" size="md" onClick={handleReset}>
-              {t.upload?.uploadAnother || 'Upload Another Book'}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Step 4: Duplicate Book Found */}
-      {step === 'duplicate' && (
-        <div className="p-8 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5">
-          <div className="w-12 h-12 rounded-full bg-[var(--vote-bg)] text-[var(--vote)] flex items-center justify-center">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
-          </div>
-
-          <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
-            {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে আছে।' : 'Already in catalog.')}
-          </h2>
-
-          {duplicateBook && (
-            <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
-              <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
-                <BookCoverVisual book={duplicateBook} size="sm" />
+          {step === 'completed' && completedResult && (
+            <div className="p-6 sm:p-7 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5 animate-fade-in">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
+                  {t.upload?.successTitle || 'Book Submitted Successfully'}
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mt-1.5">
+                  {isAutoApproved
+                    ? (lang === 'bn' ? 'বইটি অনুমোদিত হয়ে লাইব্রেরিতে যুক্ত হয়েছে।' : 'Book has been approved and added to the library.')
+                    : (t.upload?.successPendingDesc || 'Your book has been received and queued for review.')}
+                </p>
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs text-[var(--brand)] font-semibold">
-                  {duplicateBook.category}
-                </span>
-                <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
-                  {duplicateBook.title}
-                </h3>
-                <span className="text-xs text-[var(--muted)] tabular-nums">
-                  {duplicateBook.author} · {formatFileSize(duplicateBook.size_bytes || 0)}
-                </span>
+
+              <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
+                <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
+                  <BookCoverVisual
+                    book={{
+                      title: completedResult.meta?.title || completedResult.name,
+                      author: completedResult.meta?.author || 'Unknown',
+                      category: completedResult.meta?.category || 'General',
+                      cover_url: activeCoverUrl,
+                      language: 'bn',
+                      pages: pdfPageCount,
+                    }}
+                    size="sm"
+                  />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-xs text-[var(--brand)] font-semibold">
+                    {completedResult.meta?.category || 'General'}
+                  </span>
+                  <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
+                    {completedResult.meta?.title || completedResult.name}
+                  </h3>
+                  <span className="text-xs text-[var(--muted)] tabular-nums">
+                    {completedResult.meta?.author || 'Unknown'} · {formatFileSize(completedResult.size)}
+                    {pdfPageCount ? ` · ${formatNumber(pdfPageCount)} ${lang === 'bn' ? 'পৃষ্ঠা' : 'p.'}` : ''}
+                  </span>
+                  <span className="text-xs mt-1 font-semibold text-[var(--ok)]">
+                    {isAutoApproved || completedResult.status === 'approved'
+                      ? (lang === 'bn' ? 'ক্যাটালগে উন্মুক্ত' : 'Live in Catalog')
+                      : (lang === 'bn' ? 'পর্যালোচনার জন্য অপেক্ষমাণ' : 'Awaiting Editorial Review')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => onUploadSuccess(completedResult.book_id)}
+                >
+                  {t.upload?.viewInLibrary || 'Go to My Library'}
+                </Button>
+                <Button variant="ghost" size="md" onClick={handleReset}>
+                  {t.upload?.uploadAnother || 'Upload Another Book'}
+                </Button>
               </div>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {duplicateBook && (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => onViewBook(duplicateBook)}
-              >
-                {t.upload?.viewExisting || 'View Existing Catalog Entry'}
-              </Button>
-            )}
-            <Button variant="ghost" size="md" onClick={handleReset}>
-              {lang === 'bn' ? 'অন্য বই নির্বাচন করুন' : 'Select Another File'}
-            </Button>
-          </div>
+          {step === 'duplicate' && (
+            <div className="p-6 sm:p-7 folio-slice-lg folio-blend flex flex-col items-center text-center gap-5 animate-fade-in">
+              <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)] font-display">
+                {t.upload?.duplicateError || (lang === 'bn' ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে আছে।' : 'Already in catalog.')}
+              </h2>
+
+              {duplicateBook && (
+                <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
+                  <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
+                    <BookCoverVisual book={duplicateBook} size="sm" />
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-xs text-[var(--brand)] font-semibold">
+                      {duplicateBook.category}
+                    </span>
+                    <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
+                      {duplicateBook.title}
+                    </h3>
+                    <span className="text-xs text-[var(--muted)] tabular-nums">
+                      {duplicateBook.author} · {formatFileSize(duplicateBook.size_bytes || 0)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                {duplicateBook && (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => onViewBook(duplicateBook)}
+                  >
+                    {t.upload?.viewExisting || 'View Existing Catalog Entry'}
+                  </Button>
+                )}
+                <Button variant="ghost" size="md" onClick={handleReset}>
+                  {lang === 'bn' ? 'অন্য বই নির্বাচন করুন' : 'Select Another File'}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1203,6 +1600,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         onApply={(r) => {
           if (coverResult?.previewUrl) URL.revokeObjectURL(coverResult.previewUrl);
           setCoverResult(r);
+          setFormErrors((prev) => {
+            const next = { ...prev };
+            delete next.cover;
+            return next;
+          });
           setIsCoverEditorOpen(false);
         }}
       />

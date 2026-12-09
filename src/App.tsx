@@ -12,6 +12,8 @@ import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
+import { BookReadOpeningStage } from './components/ui/BookReadOpeningStage';
+import { READER_THEMES, readSavedReaderTheme } from './components/reader/types';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -631,11 +633,23 @@ function MainApp() {
           onClose={handleCloseReader}
         >
           <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-[var(--bg)] flex items-center justify-center">
-                <BookOpeningLoader size="lg" />
-              </div>
-            }
+            fallback={(() => {
+              const th = READER_THEMES[readSavedReaderTheme()];
+              return (
+                <div className={`fixed inset-0 z-50 h-dvh w-full ${th.bg} ${th.ink}`}>
+                  <BookReadOpeningStage
+                    title={readingBook.title}
+                    author={readingBook.author}
+                    coverUrl={readingBook.cover_url}
+                    sizeBytes={readingBook.size_bytes}
+                    pages={readingBook.pages}
+                    progress={0.08}
+                    isDocumentReady={false}
+                    palette={th}
+                  />
+                </div>
+              );
+            })()}
           >
             <PdfReaderScreen
               key={readingBook.id}

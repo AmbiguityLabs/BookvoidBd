@@ -66,6 +66,7 @@ interface ReaderViewportProps {
   onZoomChange: (zoom: number) => void;
   onToggleChrome: () => void;
   onDismissPopovers: () => boolean;
+  onPagePainted?: (pageNum: number) => void;
 }
 
 interface PendingHandoff {
@@ -135,6 +136,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onZoomChange,
       onToggleChrome,
       onDismissPopovers,
+      onPagePainted,
     },
     ref
   ) => {
@@ -168,6 +170,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     currentPageRef.current = currentPage;
     const numPagesRef = useRef(numPages);
     numPagesRef.current = numPages;
+    const onPagePaintedRef = useRef(onPagePainted);
+    onPagePaintedRef.current = onPagePainted;
     const suppressScrollSyncRef = useRef(false);
     const suppressTimerRef = useRef<number | null>(null);
     const didInitialJumpRef = useRef(false);
@@ -598,6 +602,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     // Record measured per-page aspect ratio without jumping the visible page
     const handleMeasureAspect = useCallback(
       (pageNum: number, ratio: number) => {
+        onPagePaintedRef.current?.(pageNum);
         const pRot = (((rotation + (pageRotationsRef.current[pageNum] || 0)) % 360) as PageRotation);
         const key = `${pageNum}:${pRot}`;
         const prev = aspectMapRef.current[key] ?? getDefaultAspectForRot(pRot);

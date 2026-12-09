@@ -106,12 +106,15 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
       setErrorMsg(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setErrorMsg(lang === 'bn' ? 'শুধুমাত্র JPG, PNG বা WebP ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG or WebP images are allowed.');
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'].includes(file.type)) {
+      setErrorMsg(lang === 'bn' ? 'শুধুমাত্র JPG, PNG, WebP বা AVIF ছবি গ্রহণযোগ্য।' : 'Only JPG, PNG, WebP or AVIF images are allowed.');
       return;
     }
-    setErrorMsg(null);
+    loadEditorFile(file);
+  };
 
+  const loadEditorFile = useCallback((file: Blob) => {
+    setErrorMsg(null);
     if (activeObjectUrlRef.current) {
       URL.revokeObjectURL(activeObjectUrlRef.current);
     }
@@ -134,8 +137,29 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
       })
       .catch((err) => {
         console.warn('Image decode error from pick:', err);
+        setErrorMsg(lang === 'bn' ? 'ছবিটি পড়া যায়নি।' : 'Could not decode image.');
       });
-  };
+  }, [lang, mode]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onModalPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            loadEditorFile(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onModalPaste);
+    return () => window.removeEventListener('paste', onModalPaste);
+  }, [isOpen, loadEditorFile]);
 
   // Load and decode image from props
   useEffect(() => {

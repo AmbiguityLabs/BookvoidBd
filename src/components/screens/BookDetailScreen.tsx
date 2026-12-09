@@ -1165,14 +1165,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       )}
 
       {/* Add to Somogro Collection Modal */}
-      <AddToCollectionModal
-        isOpen={isAddToCollectionOpen}
-        onClose={() => setIsAddToCollectionOpen(false)}
-        book={book}
-        onUpdated={() => {
-          showToast(lang === 'bn' ? 'সমগ্র হালনাগাদ হয়েছে' : 'Collection updated');
-        }}
-      />
+      {isAddToCollectionOpen && (
+        <AddToCollectionModal
+          isOpen={isAddToCollectionOpen}
+          onClose={() => setIsAddToCollectionOpen(false)}
+          book={book}
+          onUpdated={() => {
+            showToast(lang === 'bn' ? 'সমগ্র হালনাগাদ হয়েছে' : 'Collection updated');
+          }}
+        />
+      )}
     </div>
   );
 };

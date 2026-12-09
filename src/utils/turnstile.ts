@@ -109,94 +109,134 @@ function getTurnstileContainer(): HTMLElement {
   return el;
 }
 
+let turnstileQueue: Promise<void> = Promise.resolve();
+
 /**
  * Acquire a fresh Turnstile verification token in invisible mode.
- * Resolves with a verified token or throws a friendly WorkerApiError.
+ * Serialized so concurrent/restarted mounts never wipe an active widget container.
  */
-export async function getTurnstileToken(
+export function getTurnstileToken(
   action: 'download' | 'read' | 'upload' = 'download',
-  sitekeyOverride?: string
+  sitekeyOverride?: string,
+  signal?: AbortSignal
 ): Promise<string> {
-  if (typeof window === 'undefined') return '';
-
-  await ensureTurnstileLoaded();
-
-  if (!window.turnstile) {
-    throw new WorkerApiError(403, 'টার্নস্টাইল স্ক্রিপ্ট লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
+  if (typeof window === 'undefined') return Promise.resolve('');
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
 
-  const activeSitekey = (sitekeyOverride && sitekeyOverride.trim()) || TURNSTILE_SITEKEY;
-  const container = getTurnstileContainer();
-
-  return new Promise<string>((resolve, reject) => {
-    const turnstile = window.turnstile;
-    if (!turnstile) {
-      reject(new WorkerApiError(403, 'টার্নস্টাইল ভেরিফিকেশন সিস্টেম প্রস্তুত নয়।'));
-      return;
+  const run = async (): Promise<string> => {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
 
-    let widgetId: string | null = null;
-    let isSettled = false;
+    await ensureTurnstileLoaded();
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
 
-    const cleanup = () => {
-      if (widgetId && window.turnstile) {
-        try {
-          window.turnstile.remove(widgetId);
-        } catch {}
+    if (!window.turnstile) {
+      throw new WorkerApiError(403, 'টার্নস্টাইল স্ক্রিপ্ট লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
+    }
+
+    const activeSitekey = (sitekeyOverride && sitekeyOverride.trim()) || TURNSTILE_SITEKEY;
+    const container = getTurnstileContainer();
+
+    return new Promise<string>((resolve, reject) => {
+      const turnstile = window.turnstile;
+      if (!turnstile) {
+        reject(new WorkerApiError(403, 'টার্নস্টাইল ভেরিফিকেশন সিস্টেম প্রস্তুত নয়।'));
+        return;
       }
-      container.innerHTML = '';
-    };
 
-    // 15s timeout in case interactive challenge is shown to the user
-    const timer = setTimeout(() => {
-      if (!isSettled) {
-        isSettled = true;
-        cleanup();
-        reject(new WorkerApiError(403, 'ভেরিফিকেশন সময় শেষ হয়ে গেছে, অনুগ্রহ করে আবার চেষ্টা করুন।'));
+      let widgetId: string | null = null;
+      let isSettled = false;
+
+      const onAbort = () => {
+        if (!isSettled) {
+          isSettled = true;
+          clearTimeout(timer);
+          cleanup();
+          reject(new DOMException('Aborted', 'AbortError'));
+        }
+      };
+
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort);
+        if (widgetId && window.turnstile) {
+          try {
+            window.turnstile.remove(widgetId);
+          } catch {}
+        }
+        container.innerHTML = '';
+      };
+
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
       }
-    }, 15000);
 
-    try {
-      widgetId = turnstile.render(container, {
-        sitekey: activeSitekey,
-        size: 'invisible',
-        action,
-        callback: (token: string) => {
-          if (!isSettled) {
-            isSettled = true;
-            clearTimeout(timer);
-            cleanup();
-            resolve(token);
-          }
-        },
-        'error-callback': (code: string) => {
-          if (!isSettled) {
-            isSettled = true;
-            clearTimeout(timer);
-            cleanup();
-            console.warn('Turnstile challenge returned code:', code);
-            let message = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
-            if (code === '110200') {
-              message = 'টার্নস্টাইলে এই ডোমেইনটি অনুমোদিত নয় (Error 110200)। Cloudflare ড্যাশবোর্ডে ডোমেইনটি যোগ করুন।';
+      // 15s timeout in case interactive challenge is shown to the user
+      const timer = setTimeout(() => {
+        if (!isSettled) {
+          isSettled = true;
+          cleanup();
+          reject(new WorkerApiError(403, 'ভেরিফিকেশন সময় শেষ হয়ে গেছে, অনুগ্রহ করে আবার চেষ্টা করুন।'));
+        }
+      }, 15000);
+
+      try {
+        widgetId = turnstile.render(container, {
+          sitekey: activeSitekey,
+          size: 'invisible',
+          action,
+          callback: (token: string) => {
+            if (!isSettled) {
+              isSettled = true;
+              clearTimeout(timer);
+              cleanup();
+              resolve(token);
             }
-            reject(new WorkerApiError(403, message));
-          }
-        },
-        'expired-callback': () => {
-          if (widgetId && window.turnstile) {
-            try {
-              window.turnstile.reset(widgetId);
-            } catch {}
-          }
-        },
-      });
-    } catch (err: any) {
-      if (!isSettled) {
-        isSettled = true;
-        clearTimeout(timer);
-        cleanup();
-        reject(new WorkerApiError(403, err?.message || 'টার্নস্টাইল ভেরিফিকেশনে ত্রুটি ঘটেছে।'));
+          },
+          'error-callback': (code: string) => {
+            if (!isSettled) {
+              isSettled = true;
+              clearTimeout(timer);
+              cleanup();
+              console.warn('Turnstile challenge returned code:', code);
+              let message = 'ভেরিফিকেশন ব্যর্থ হয়েছে (Turnstile), আবার চেষ্টা করুন।';
+              if (code === '110200') {
+                message = 'টার্নস্টাইলে এই ডোমেইনটি অনুমোদিত নয় (Error 110200)। Cloudflare ড্যাশবোর্ডে ডোমেইনটি যোগ করুন।';
+              }
+              reject(new WorkerApiError(403, message));
+            }
+          },
+          'expired-callback': () => {
+            if (widgetId && window.turnstile) {
+              try {
+                window.turnstile.reset(widgetId);
+              } catch {}
+            }
+          },
+        });
+      } catch (err: any) {
+        if (!isSettled) {
+          isSettled = true;
+          clearTimeout(timer);
+          cleanup();
+          reject(new WorkerApiError(403, err?.message || 'টার্নস্টাইল ভেরিফিকেশনে ত্রুটি ঘটেছে।'));
+        }
       }
-    }
-  });
+    });
+  };
+
+  const result = turnstileQueue.then(run, run);
+  turnstileQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
 }

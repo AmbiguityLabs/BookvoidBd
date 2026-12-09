@@ -187,6 +187,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   tokenRef.current = token || null;
   const langRef = useRef<'bn' | 'en'>(lang);
   langRef.current = lang;
+  const bookRef = useRef<Book>(book);
+  bookRef.current = book;
+  const configRef = useRef(config);
+  configRef.current = config;
+  const [resolvedMeta, setResolvedMeta] = useState<{ title?: string; size_bytes?: number }>({});
   const currentPageRef = useRef<number>(currentPage);
   currentPageRef.current = currentPage;
   const scrubPageRef = useRef<number | null>(null);
@@ -316,16 +321,20 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
 
     let cancelled = false;
+    const stageState: { current: LoadingStage } = { current: 'ticket' };
     let activeDoc: PDFDocumentProxy | null = null;
     let activeQueue: PdfRenderQueue | null = null;
     let activeTransport: CachedStrictRangeTransport | null = null;
     let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
 
+    const curBook = bookRef.current;
+    const curConfig = configRef.current;
+
     const ticketManager = new ReadTicketManager({
       userId: user.id,
-      bookId: book.id,
-      requireTurnstile: Boolean(config.turnstile_download),
-      turnstileSitekey: config.turnstile_sitekey || '',
+      bookId: curBook.id,
+      requireTurnstile: Boolean(curConfig.turnstile_download),
+      turnstileSitekey: curConfig.turnstile_sitekey || '',
       getFallbackToken: () => tokenRef.current,
       onRefreshStateChange: (refreshing) => {
         if (!cancelled) setConnectionState(refreshing ? 'refreshing' : 'idle');
@@ -335,23 +344,44 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
     (async () => {
       try {
+        stageState.current = 'ticket';
         setLoadingStage('ticket');
         setFatalError(null);
         setInlineBanner(null);
         setRenderQueue(null);
         setOutline([]);
+        setResolvedMeta({});
 
         // Reuse valid cached ticket across refreshes; force refresh only on explicit Retry
         const ticket = await ticketManager.acquire(reloadNonce > 0);
         if (cancelled) return;
 
-        const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
-        const resolvedSha = ticket.sha256 || book.sha256 || 'default';
-        const resolvedTtl = ticket.device_cache_sec ?? config.device_cache_sec ?? 604800;
+        let resolvedSize = ticket.size_bytes || bookRef.current.size_bytes || 0;
+        const resolvedSha = ticket.sha256 || bookRef.current.sha256 || 'default';
+        const resolvedTitle = ticket.title || bookRef.current.title;
+        const resolvedAuthor = ticket.author || bookRef.current.author || '';
+        const resolvedTtl = ticket.device_cache_sec ?? configRef.current.device_cache_sec ?? 604800;
         const maxChunkBytes =
-          ticket.max_chunk_bytes || (config.read.max_chunk_mb || 4) * 1024 * 1024;
-        const cacheKey = makePdfCacheKey(book.id, resolvedSha);
+          ticket.max_chunk_bytes || (configRef.current.read.max_chunk_mb || 4) * 1024 * 1024;
+        const cacheKey = makePdfCacheKey(curBook.id, resolvedSha);
 
+        if (resolvedSize <= 0 && ticket.url) {
+          try {
+            const headRes = await fetch(ticket.url, { method: 'HEAD' });
+            const cl = Number(headRes.headers.get('Content-Length') || 0);
+            if (headRes.ok && Number.isFinite(cl) && cl > 0) {
+              resolvedSize = cl;
+            }
+          } catch {}
+          if (cancelled) return;
+        }
+
+        setResolvedMeta({
+          title: resolvedTitle || undefined,
+          size_bytes: resolvedSize > 0 ? resolvedSize : undefined,
+        });
+
+        stageState.current = 'document';
         setLoadingStage('document');
 
         if (resolvedSize > 0) {
@@ -359,10 +389,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             totalLength: resolvedSize,
             cacheKey,
             bookMeta: {
-              bookId: book.id,
+              bookId: curBook.id,
               sha256: resolvedSha,
-              title: ticket.title || book.title,
-              author: ticket.author || book.author,
+              title: resolvedTitle,
+              author: resolvedAuthor,
               sizeBytes: resolvedSize,
               ttlSec: resolvedTtl,
             },
@@ -373,7 +403,17 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               if (!cancelled) setConnectionState(state);
             },
             onFatalError: (err) => {
-              if (!cancelled) setInlineBanner(classifyReaderError(err, langRef.current));
+              if (cancelled) return;
+              const classified = classifyReaderError(err, langRef.current);
+              if (stageState.current !== 'ready') {
+                stageState.current = 'error';
+                setFatalError(classified);
+                setLoadingStage('error');
+                activeTransport?.abort();
+                loadingTask?.destroy().catch(() => {});
+              } else {
+                setInlineBanner(classified);
+              }
             },
           });
 
@@ -401,7 +441,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         activeDoc = doc;
 
         // Resolve exact resume page FIRST: URL (?page=) -> sessionStorage -> server ticket.last_page -> 1
-        const preferred = readUrlPageHint() || readLocalPageHint(book.id) || ticket.last_page || 1;
+        const preferred = readUrlPageHint() || readLocalPageHint(curBook.id) || ticket.last_page || 1;
         const startPage = Math.max(1, Math.min(doc.numPages, preferred));
 
         // Probe ONLY the resumed target page for initial aspect ratio (never pull page 1 unnecessarily)
@@ -417,8 +457,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         if (cancelled) return;
 
         activeQueue = new PdfRenderQueue(doc);
-        writeLocalPageHint(book.id, startPage);
-        writeUrlPageHint(book.id, startPage);
+        writeLocalPageHint(curBook.id, startPage);
+        writeUrlPageHint(curBook.id, startPage);
         lastReportedPageRef.current = ticket.last_page || startPage;
 
         setDefaultAspectRatio(probedAspect);
@@ -427,6 +467,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         setCurrentPage(startPage);
         setPageInput(String(startPage));
         setRenderQueue(activeQueue);
+        stageState.current = 'ready';
         setLoadingStage('ready');
 
         // Load embedded PDF Table of Contents (non-blocking)
@@ -461,7 +502,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           })
           .catch(() => {});
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || stageState.current === 'error') return;
+        stageState.current = 'error';
         setFatalError(classifyReaderError(err, langRef.current));
         setLoadingStage('error');
       }
@@ -476,20 +518,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       activeDoc?.cleanup().catch(() => {});
       loadingTask?.destroy().catch(() => {});
     };
-  }, [
-    book.id,
-    book.size_bytes,
-    book.sha256,
-    book.title,
-    book.author,
-    user?.id,
-    Boolean(token),
-    reloadNonce,
-    config.turnstile_download,
-    config.turnstile_sitekey,
-    config.device_cache_sec,
-    config.read.max_chunk_mb,
-  ]);
+  }, [book.id, user?.id, Boolean(token), reloadNonce]);
 
   // Immediate sessionStorage + URL (?page=) persistence + 5s debounced POST /book/event sync
   useEffect(() => {
@@ -754,7 +783,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="text-sm font-display font-semibold truncate leading-tight">
-              {book.title}
+              {resolvedMeta.title || book.title}
             </h1>
             {loadingStage === 'ready' && numPages > 0 && (
               <p className={`text-[11px] font-mono tabular-nums truncate ${palette.muted}`}>
@@ -1371,10 +1400,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                       : 'Opening…'}
                   </span>
                 </p>
-                {book.size_bytes > 0 && (
+                {(resolvedMeta.size_bytes || book.size_bytes) > 0 && (
                   <p className={`inline-flex items-center justify-center gap-1 text-xs ${palette.muted}`}>
                     <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{formatFileSize(book.size_bytes)}</span>
+                    <span>{formatFileSize(resolvedMeta.size_bytes || book.size_bytes)}</span>
                   </p>
                 )}
               </div>

@@ -111,6 +111,9 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
 
   const warmDetail = () => {
     import('../screens/BookDetailScreen');
+    if (onQuickRead) {
+      import('../screens/PdfReaderScreen').catch(() => {});
+    }
     prefetchBookDetail(book);
   };
 

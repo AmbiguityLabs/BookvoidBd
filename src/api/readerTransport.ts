@@ -269,6 +269,7 @@ export class ReadTicketManager {
   private currentTicket: PdfTicketResponse | null = null;
   private inflight: Promise<PdfTicketResponse> | null = null;
   private refreshTimer: number | null = null;
+  private acquireAbort: AbortController | null = null;
   private disposed = false;
 
   constructor(params: {
@@ -365,15 +366,23 @@ export class ReadTicketManager {
 
     this.inflight = (async () => {
       if (forceRefresh) this.onRefreshStateChange?.(true);
+      const ac = new AbortController();
+      this.acquireAbort = ac;
       try {
         const authToken = await getFreshAccessToken(this.getFallbackToken());
+        if (this.disposed || ac.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
         if (!authToken) {
           throw new WorkerApiError(401, 'বই পড়ার জন্য প্রথমে লগইন করুন।');
         }
 
         let turnstileToken = '';
         if (this.requireTurnstile) {
-          turnstileToken = await getTurnstileToken('read', this.turnstileSitekey);
+          turnstileToken = await getTurnstileToken('read', this.turnstileSitekey, ac.signal);
+        }
+        if (this.disposed || ac.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
         }
 
         const ticket = await requestPdfTicket(this.bookId, 'read', authToken, turnstileToken);
@@ -385,6 +394,7 @@ export class ReadTicketManager {
         this.onTicketUpdated?.(ticket);
         return ticket;
       } finally {
+        if (this.acquireAbort === ac) this.acquireAbort = null;
         if (forceRefresh) this.onRefreshStateChange?.(false);
         this.inflight = null;
       }
@@ -429,6 +439,8 @@ export class ReadTicketManager {
 
   dispose(): void {
     this.disposed = true;
+    this.acquireAbort?.abort();
+    this.acquireAbort = null;
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -909,8 +921,14 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
 
         this.onDataRange(safeBegin, out);
       } catch (err) {
-        if (!this.aborted && import.meta.env.DEV) {
-          console.warn(`[ReaderTransport] Range ${safeBegin}-${safeEnd} failed:`, err);
+        if (!this.aborted) {
+          if (import.meta.env.DEV) {
+            console.warn(`[ReaderTransport] Range ${safeBegin}-${safeEnd} failed:`, err);
+          }
+          this.onConnectionState?.(
+            typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
+          );
+          this.onFatalError?.(err);
         }
       }
     })();

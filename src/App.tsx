@@ -19,7 +19,59 @@ import { emitBooksChanged } from './api/cache';
 import type { Book, Announcement } from './types';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
-  lazy(() => f().then((m) => ({ default: m[k] })));
+  lazy(async () => {
+    try {
+      const m = await f();
+      return { default: m[k] };
+    } catch {
+      await new Promise((r) => setTimeout(r, 350));
+      const m = await f();
+      return { default: m[k] };
+    }
+  });
+
+class ReaderErrorBoundary extends React.Component<
+  { onRetry: () => void; onClose: () => void; lang: 'bn' | 'en'; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-50 bg-[var(--bg)] text-[var(--ink)] flex flex-col items-center justify-center gap-4 px-6 text-center">
+          <p className="text-base font-display font-bold">
+            {this.props.lang === 'bn'
+              ? 'পিডিএফ রিডার লোড করতে সমস্যা হয়েছে।'
+              : 'Could not load PDF reader.'}
+          </p>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onRetry();
+              }}
+              className="px-4 py-2 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold cursor-pointer"
+            >
+              {this.props.lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+            </button>
+            <button
+              type="button"
+              onClick={this.props.onClose}
+              className="px-4 py-2 rounded-lg border border-[var(--line)] text-xs font-medium cursor-pointer"
+            >
+              {this.props.lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const BrowseScreen      = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
 const CollectionsScreen = lz(() => import('./components/screens/CollectionsScreen'), 'CollectionsScreen');
@@ -121,15 +173,16 @@ function MainApp() {
     }
   }, [readingBook, selectedBook, currentTab, t]);
 
-  // Idle warm-up of the two most visited dynamic routes
+  // Idle warm-up of the most visited dynamic routes (including PDF reader)
   useEffect(() => {
     const warm = () => {
-      import('./components/screens/BrowseScreen');
-      import('./components/screens/BookDetailScreen');
+      import('./components/screens/BrowseScreen').catch(() => {});
+      import('./components/screens/BookDetailScreen').catch(() => {});
+      import('./components/screens/PdfReaderScreen').catch(() => {});
     };
     const id = 'requestIdleCallback' in window
-      ? (window as any).requestIdleCallback(warm, { timeout: 4000 })
-      : setTimeout(warm, 2500);
+      ? (window as any).requestIdleCallback(warm, { timeout: 3500 })
+      : setTimeout(warm, 1800);
     return () => ('cancelIdleCallback' in window ? (window as any).cancelIdleCallback(id) : clearTimeout(id));
   }, []);
 
@@ -182,8 +235,6 @@ function MainApp() {
               : null);
 
           if (cachedBook) {
-            selectedBookRef.current = cachedBook;
-            setSelectedBook(cachedBook);
             readingBookRef.current = cachedBook;
             setReadingBook(cachedBook);
             setResolvingRoute(false);
@@ -194,14 +245,35 @@ function MainApp() {
           try {
             const fetched = await getBookById(bookId);
             if (seq !== syncSeqRef.current) return;
-            if (fetched) {
-              selectedBookRef.current = fetched;
-              setSelectedBook(fetched);
-              readingBookRef.current = fetched;
-              setReadingBook(fetched);
-              setResolvingRoute(false);
-              return;
-            }
+            const resolvedBook: Book = fetched || {
+              id: bookId,
+              title: 'e-bookBd',
+              author: '',
+              category: '',
+              description: null,
+              language: 'bn',
+              pages: null,
+              size_bytes: 0,
+              sha256: '',
+              file_url: '',
+              cover_url: null,
+              status: 'approved',
+              reject_reason: null,
+              uploader_id: '',
+              is_featured: false,
+              featured_order: null,
+              view_count: 0,
+              download_count: 0,
+              like_count: 0,
+              bookmark_count: 0,
+              rating_count: 0,
+              rating_avg: 0,
+              created_at: '',
+            };
+            readingBookRef.current = resolvedBook;
+            setReadingBook(resolvedBook);
+            setResolvingRoute(false);
+            return;
           } catch (e) {
             console.warn('Failed to load book for reader route:', e);
           } finally {
@@ -330,8 +402,6 @@ function MainApp() {
 
   const handleOpenReader = useCallback((book: Book) => {
     setResolvingRoute(false);
-    selectedBookRef.current = book;
-    setSelectedBook(book);
     readingBookRef.current = book;
     setReadingBook(book);
     const targetHash = `#/read/${book.id}`;
@@ -552,18 +622,28 @@ function MainApp() {
 
       {/* Fullscreen Strict-Range PDF Reader Overlay */}
       {readingBook && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-50 bg-[var(--bg)] flex items-center justify-center">
-              <BookOpeningLoader size="lg" />
-            </div>
-          }
+        <ReaderErrorBoundary
+          lang={lang}
+          onRetry={() => {
+            const cur = readingBookRef.current;
+            if (cur) setReadingBook({ ...cur });
+          }}
+          onClose={handleCloseReader}
         >
-          <PdfReaderScreen
-            book={readingBook}
-            onClose={handleCloseReader}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 bg-[var(--bg)] flex items-center justify-center">
+                <BookOpeningLoader size="lg" />
+              </div>
+            }
+          >
+            <PdfReaderScreen
+              key={readingBook.id}
+              book={readingBook}
+              onClose={handleCloseReader}
+            />
+          </Suspense>
+        </ReaderErrorBoundary>
       )}
 
       {/* Supabase Live Auth Modal */}

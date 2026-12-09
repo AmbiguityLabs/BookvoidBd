@@ -27,12 +27,14 @@ interface AddToCollectionModalProps {
   onUpdated?: () => void;
 }
 
+const EMPTY_BOOK_IDS: string[] = [];
+
 export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   isOpen,
   onClose,
   book,
   targetCollection,
-  existingBookIds = [],
+  existingBookIds = EMPTY_BOOK_IDS,
   onUpdated,
 }) => {
   const { user, openAuthModal } = useAuth();
@@ -54,11 +56,12 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [catalogBooks, setCatalogBooks] = useState<Book[]>([]);
   const [searchingBooks, setSearchingBooks] = useState(false);
-  const [addedBookSet, setAddedBookSet] = useState<Set<string>>(new Set(existingBookIds));
+  const [addedBookSet, setAddedBookSet] = useState<Set<string>>(() => new Set(existingBookIds));
 
+  const existingBookIdsKey = existingBookIds.join(',');
   useEffect(() => {
-    setAddedBookSet(new Set(existingBookIds));
-  }, [existingBookIds, isOpen]);
+    setAddedBookSet(new Set(existingBookIdsKey ? existingBookIdsKey.split(',') : []));
+  }, [existingBookIdsKey, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !user || isPickBookMode || !book) return;

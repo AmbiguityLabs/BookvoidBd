@@ -47,7 +47,7 @@ import {
   FolderPlus,
   ArrowLeft,
 } from 'lucide-react';
-import { BookDownloadSignature, type DownloadStage } from '../ui/BookDownloadSignature';
+import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
 
@@ -98,16 +98,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
 
-  // Feedback banner & live download progress state
+  // Feedback banner & live download signature state
   const [toastMessage, showToast] = useToast(3000);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadState, setDownloadState] = useState<{
     progress: number;
-    stage: DownloadStage;
     statusLabel: string;
     loadedBytes: number;
     totalBytes: number | null;
-    speedBps: number | null;
   } | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const downloadHideTimerRef = useRef<number | null>(null);
@@ -367,16 +365,12 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
     try {
       setIsDownloading(true);
-      if (config.turnstile_download) {
-        setDownloadState({
-          progress: 0.04,
-          stage: 'verifying',
-          statusLabel: lang === 'bn' ? 'নিরাপত্তা যাচাই চলছে…' : 'Verifying request…',
-          loadedBytes: 0,
-          totalBytes: book.size_bytes || null,
-          speedBps: null,
-        });
-      }
+      setDownloadState({
+        progress: 0.08,
+        statusLabel: lang === 'bn' ? 'ডাউনলোড প্রস্তুত হচ্ছে…' : 'Preparing download…',
+        loadedBytes: 0,
+        totalBytes: book.size_bytes || null,
+      });
 
       let turnstileToken = '';
       if (config.turnstile_download) {
@@ -385,12 +379,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
 
       setDownloadState({
-        progress: 0.16,
-        stage: 'securing',
-        statusLabel: lang === 'bn' ? 'ডাউনলোড লিংক তৈরি হচ্ছে…' : 'Preparing download link…',
+        progress: 0.22,
+        statusLabel: lang === 'bn' ? 'ফাইল প্রস্তুত হচ্ছে…' : 'Preparing file…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
-        speedBps: null,
       });
 
       const ticket = await requestPdfTicket(book.id, 'download', token, turnstileToken);
@@ -406,14 +398,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       if (canStreamInMemory) {
         try {
-          const streamStartAt = performance.now();
           setDownloadState({
-            progress: 0.30,
-            stage: 'downloading',
-            statusLabel: lang === 'bn' ? 'বই ডাউনলোড হচ্ছে…' : 'Downloading PDF…',
+            progress: 0.28,
+            statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
             loadedBytes: 0,
-            totalBytes: resolvedSize || null,
-            speedBps: null,
+            totalBytes: book.size_bytes || null,
           });
 
           const res = await fetch(ticketUrl, { signal: controller.signal });
@@ -433,20 +422,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 received += value.byteLength;
 
                 const now = performance.now();
-                if (now - lastUiUpdate > 65) {
+                if (now - lastUiUpdate > 55) {
                   lastUiUpdate = now;
-                  const elapsedSec = (now - streamStartAt) / 1000;
-                  const speedBps = elapsedSec > 0.35 ? received / elapsedSec : null;
                   const frac = expectedTotal > 0
                     ? Math.min(1, received / expectedTotal)
                     : 1 - Math.exp(-received / (1024 * 1024));
                   setDownloadState({
-                    progress: 0.30 + 0.68 * frac,
-                    stage: 'downloading',
-                    statusLabel: lang === 'bn' ? 'বই ডাউনলোড হচ্ছে…' : 'Downloading PDF…',
+                    progress: 0.28 + 0.68 * frac,
+                    statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
                     loadedBytes: received,
                     totalBytes: expectedTotal > 0 ? expectedTotal : null,
-                    speedBps,
                   });
                 }
               }
@@ -464,11 +449,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
             setDownloadState({
               progress: 1,
-              stage: 'complete',
-              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Saved to device',
+              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
               loadedBytes: received,
               totalBytes: expectedTotal > 0 ? expectedTotal : received,
-              speedBps: null,
             });
           } else if (res.ok) {
             const blob = await res.blob();
@@ -479,11 +462,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             savedDirectly = true;
             setDownloadState({
               progress: 1,
-              stage: 'complete',
-              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Saved to device',
+              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
               loadedBytes: blob.size,
               totalBytes: blob.size,
-              speedBps: null,
             });
           }
         } catch (streamErr: any) {
@@ -498,17 +479,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         triggerBrowserSave(ticketUrl, filename);
         setDownloadState({
           progress: 1,
-          stage: 'handoff',
-          statusLabel: lang === 'bn' ? 'ব্রাউজারে ডাউনলোড শুরু হয়েছে' : 'Browser download started',
-          loadedBytes: resolvedSize,
-          totalBytes: resolvedSize || null,
-          speedBps: null,
+          statusLabel: lang === 'bn' ? 'ডাউনলোড শুরু হয়েছে' : 'Download started',
+          loadedBytes: book.size_bytes || 0,
+          totalBytes: book.size_bytes || null,
         });
       }
 
       downloadHideTimerRef.current = window.setTimeout(() => {
         setDownloadState(null);
-      }, 2800);
+      }, 1500);
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
         return;
@@ -949,24 +928,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </div>
           </div>
 
-          {/* Live Inline Download Progress Sheet */}
+          {/* Live Inline Download Progress Desk */}
           {downloadState && (
             <BookDownloadSignature
               book={{ ...book, cover_url: currentCoverUrl }}
+              signerName={user?.display_name || user?.username || t.profile.userBadge}
               targetProgress={downloadState.progress}
-              stage={downloadState.stage}
               statusLabel={downloadState.statusLabel}
               loadedBytes={downloadState.loadedBytes}
               totalBytes={downloadState.totalBytes}
-              speedBps={downloadState.speedBps}
               onCancel={isDownloading ? handleCancelDownload : undefined}
-              onDismiss={() => {
-                if (downloadHideTimerRef.current) {
-                  window.clearTimeout(downloadHideTimerRef.current);
-                  downloadHideTimerRef.current = null;
-                }
-                setDownloadState(null);
-              }}
             />
           )}
 

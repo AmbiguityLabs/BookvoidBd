@@ -12,18 +12,34 @@ interface CacheEntry<T = unknown> {
   v: T;
 }
 
-export interface CacheOptions {
+export interface CacheOptions<T = unknown> {
   /** Persist non-sensitive public data across page reloads in localStorage */
   persistL2?: boolean;
   /** Serve stale data for up to this many ms past ttlMs while refreshing in background */
   staleWhileRevalidateMs?: number;
+  /** Optional predicate to skip caching empty/fallback payloads */
+  shouldCache?: (value: T) => boolean;
 }
 
 const store = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
+const subscribers = new Map<string, Set<(value: unknown) => void>>();
 const MAX_ENTRIES = 300;
 const L2_PREFIX = 'ebookbd_l2_v1:';
 const L2_MAX_ITEM_CHARS = 180_000;
+
+let activeAuthScope = 'anon';
+
+export function getAuthCacheScope(): string {
+  return activeAuthScope;
+}
+
+export function setAuthCacheScope(userId: string | null | undefined): boolean {
+  const next = userId || 'anon';
+  if (next === activeAuthScope) return false;
+  activeAuthScope = next;
+  return true;
+}
 
 const CATALOG_INVALIDATE_PREFIXES = [
   'search:',
@@ -33,9 +49,11 @@ const CATALOG_INVALIDATE_PREFIXES = [
   'trending:',
   'featured',
   'categories',
+  'tags',
   'admin:pending:',
   'admin:stats',
   'uploader:',
+  'collections:',
 ];
 
 let channel: BroadcastChannel | null = null;
@@ -54,6 +72,39 @@ if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
   } catch {
     channel = null;
   }
+}
+
+function notifyKeySubscribers<T>(key: string, value: T): void {
+  const listeners = subscribers.get(key);
+  if (!listeners || listeners.size === 0) return;
+  for (const cb of [...listeners]) {
+    try {
+      cb(value);
+    } catch {
+      // ignore subscriber callback failures
+    }
+  }
+}
+
+/**
+ * Subscribe to background revalidations or primeCache updates for a specific cache key.
+ */
+export function subscribeCacheKey<T>(key: string, listener: (value: T) => void): () => void {
+  let set = subscribers.get(key);
+  if (!set) {
+    set = new Set();
+    subscribers.set(key, set);
+  }
+  const wrapped = listener as (value: unknown) => void;
+  set.add(wrapped);
+  return () => {
+    const cur = subscribers.get(key);
+    if (!cur) return;
+    cur.delete(wrapped);
+    if (cur.size === 0) {
+      subscribers.delete(key);
+    }
+  };
 }
 
 function l1Get<T>(key: string): CacheEntry<T> | undefined {
@@ -115,8 +166,8 @@ function evictOldestL2(count = 5): void {
 
 function l2Set<T>(key: string, entry: CacheEntry<T>): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
-  // Security guardrail: never persist user-scoped or admin-scoped payloads in localStorage
-  if (key.startsWith('u:') || key.startsWith('admin:')) return;
+  // Security guardrail: never persist user-scoped, quota, or admin-scoped payloads in localStorage
+  if (key.startsWith('u:') || key.startsWith('admin:') || key.startsWith('quota:')) return;
   try {
     const serialized = JSON.stringify(entry);
     if (serialized.length > L2_MAX_ITEM_CHARS) return;
@@ -138,16 +189,23 @@ function l2Set<T>(key: string, entry: CacheEntry<T>): void {
 function fetchAndStore<T>(
   key: string,
   fn: () => Promise<T>,
-  persistL2 = false
+  persistL2 = false,
+  shouldCache?: (value: T) => boolean,
+  notifyOnResolve = false
 ): Promise<T> {
   const existing = inflight.get(key) as Promise<T> | undefined;
   if (existing) return existing;
 
   const p = fn()
     .then((v) => {
-      const entry: CacheEntry<T> = { t: Date.now(), v };
-      l1Set(key, entry);
-      if (persistL2) l2Set(key, entry);
+      if (!shouldCache || shouldCache(v)) {
+        const entry: CacheEntry<T> = { t: Date.now(), v };
+        l1Set(key, entry);
+        if (persistL2) l2Set(key, entry);
+        if (notifyOnResolve) {
+          notifyKeySubscribers(key, v);
+        }
+      }
       return v;
     })
     .finally(() => inflight.delete(key));
@@ -160,9 +218,9 @@ export function cached<T>(
   key: string,
   ttlMs: number,
   fn: () => Promise<T>,
-  options: CacheOptions = {}
+  options: CacheOptions<T> = {}
 ): Promise<T> {
-  const { persistL2 = false, staleWhileRevalidateMs = 0 } = options;
+  const { persistL2 = false, staleWhileRevalidateMs = 0, shouldCache } = options;
   const now = Date.now();
 
   const hit = l1Get<T>(key);
@@ -170,7 +228,7 @@ export function cached<T>(
     const age = now - hit.t;
     if (age < ttlMs) return Promise.resolve(hit.v);
     if (staleWhileRevalidateMs > 0 && age < ttlMs + staleWhileRevalidateMs) {
-      fetchAndStore(key, fn, persistL2).catch(() => {});
+      fetchAndStore(key, fn, persistL2, shouldCache, true).catch(() => {});
       return Promise.resolve(hit.v);
     }
   }
@@ -185,13 +243,13 @@ export function cached<T>(
       }
       if (staleWhileRevalidateMs > 0 && age < ttlMs + staleWhileRevalidateMs) {
         l1Set(key, l2Hit);
-        fetchAndStore(key, fn, persistL2).catch(() => {});
+        fetchAndStore(key, fn, persistL2, shouldCache, true).catch(() => {});
         return Promise.resolve(l2Hit.v);
       }
     }
   }
 
-  return fetchAndStore(key, fn, persistL2);
+  return fetchAndStore(key, fn, persistL2, shouldCache, false);
 }
 
 export function cachedSWR<T>(
@@ -199,7 +257,7 @@ export function cachedSWR<T>(
   freshTtlMs: number,
   staleTtlMs: number,
   fn: () => Promise<T>,
-  options: Omit<CacheOptions, 'staleWhileRevalidateMs'> = {}
+  options: Omit<CacheOptions<T>, 'staleWhileRevalidateMs'> = {}
 ): Promise<T> {
   return cached(key, freshTtlMs, fn, {
     ...options,
@@ -214,6 +272,7 @@ export function primeCache<T>(key: string, value: T, persistL2 = false): void {
   const entry: CacheEntry<T> = { t: Date.now(), v: value };
   l1Set(key, entry);
   if (persistL2) l2Set(key, entry);
+  notifyKeySubscribers(key, value);
 }
 
 /**
@@ -223,9 +282,9 @@ export function prefetch<T>(
   key: string,
   ttlMs: number,
   fn: () => Promise<T>,
-  options: Pick<CacheOptions, 'persistL2'> = {}
+  options: Pick<CacheOptions<T>, 'persistL2' | 'shouldCache'> = {}
 ): void {
-  const { persistL2 = false } = options;
+  const { persistL2 = false, shouldCache } = options;
   const now = Date.now();
 
   const hit = l1Get<T>(key);
@@ -240,7 +299,7 @@ export function prefetch<T>(
   }
 
   if (inflight.has(key)) return;
-  fetchAndStore(key, fn, persistL2).catch(() => {});
+  fetchAndStore(key, fn, persistL2, shouldCache, false).catch(() => {});
 }
 
 /**
@@ -306,18 +365,22 @@ export const invalidateMatching = (predicate: (key: string) => boolean) => {
 export const invalidateUserCaches = (userId?: string) => {
   if (userId) {
     invalidate(`u:${userId}:`, false);
+    invalidate(`quota:${userId}`, false);
   } else {
     invalidate('u:', false);
+    invalidate('quota:', false);
   }
   invalidate('admin:', false);
   invalidate('requests:', false);
+  invalidate('home:requests', false);
+  invalidate('collections:', false);
 };
 
 export const invalidateCatalogCaches = (broadcast = true) => {
   for (const prefix of CATALOG_INVALIDATE_PREFIXES) {
     invalidate(prefix, false);
   }
-  invalidateMatching((k) => /^u:[^:]+:(uploads:|stats)/.test(k));
+  invalidateMatching((k) => /^u:[^:]+:(uploads:|stats|libcounts)/.test(k));
   if (broadcast && channel) {
     try {
       channel.postMessage({ type: 'invalidate_catalog' });
@@ -330,14 +393,34 @@ export const invalidateCatalogCaches = (broadcast = true) => {
 export const emitBooksChanged = () => {
   invalidateCatalogCaches(true);
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    window.dispatchEvent(
+      new CustomEvent('ebookbd:books_changed', { detail: { invalidated: true } })
+    );
   }
 };
 
-// Invalidate catalog caches when books are added, approved, or modified, and prune stale L2 entries on idle
+export const emitRequestsChanged = () => {
+  invalidate('requests:', true);
+  invalidate('home:requests', true);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ebookbd:requests_changed'));
+  }
+};
+
+export const emitCollectionsChanged = () => {
+  invalidate('collections:', true);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ebookbd:collections_changed'));
+  }
+};
+
+// Invalidate catalog caches when external callers manually dispatch books_changed, and prune stale L2 entries on idle
 if (typeof window !== 'undefined') {
-  window.addEventListener('ebookbd:books_changed', () => {
-    invalidateCatalogCaches(true);
+  window.addEventListener('ebookbd:books_changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ invalidated?: boolean }>)?.detail;
+    if (!detail?.invalidated) {
+      invalidateCatalogCaches(true);
+    }
   });
 
   const runPrune = () => pruneExpiredL2();

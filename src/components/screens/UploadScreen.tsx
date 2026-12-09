@@ -13,6 +13,7 @@ import {
   adminApproveBook,
 } from '../../api/worker';
 import { getCategories, supabase } from '../../api/supabase';
+import { subscribeCacheKey } from '../../api/cache';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -51,7 +52,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   onUploadSuccess,
   onViewBook,
 }) => {
-  const { user, token, isAdminOrMod, openAuthModal } = useAuth();
+  const { user, token, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatFileSize, formatNumber } = useI18n();
   const { config } = useAppConfig();
   const maxUploadMb = config.max_upload_mb || 500;
@@ -130,15 +131,28 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   useEffect(() => {
+    let active = true;
     setSavedSessions(listActiveUploadSessions());
     getCategories()
       .then((cats) => {
+        if (!active) return;
         setCategories(cats);
-        if (cats.length > 0 && !category) {
-          setCategory(cats[0].name);
+        if (cats.length > 0) {
+          setCategory((prev) => prev || cats[0].name);
         }
       })
       .catch(console.warn);
+    const unsub = subscribeCacheKey<Category[]>('categories', (cats) => {
+      if (!active) return;
+      setCategories(cats);
+      if (cats.length > 0) {
+        setCategory((prev) => prev || cats[0].name);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -590,7 +604,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       </div>
 
       {/* Guest Auth Gate: User must have an account to upload books */}
-      {!user ? (
+      {authLoading && !user ? (
+        <div className="py-16 flex justify-center">
+          <BookOpeningLoader size="md" />
+        </div>
+      ) : !user ? (
         <div className="p-8 sm:p-10 folio-slice folio-blend flex flex-col items-center text-center gap-4">
           <div className="w-12 h-12 rounded-full bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

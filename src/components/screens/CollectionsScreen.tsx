@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
   ArrowUp,
@@ -36,7 +36,7 @@ import { useToast } from '../../utils/useToast';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { BookCoverVisual } from '../ui/BookCard';
-import { EmptyState } from '../ui/States';
+import { EmptyState, ErrorState } from '../ui/States';
 import {
   CollectionCard,
   CollectionSpineStack,
@@ -58,21 +58,27 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   onQuickRead,
   onOpenCollectionRoute,
 }) => {
-  const { user, isAdminOrMod, openAuthModal } = useAuth();
+  const { user, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, lang } = useI18n();
   const [toastMsg, showToast] = useToast(3000);
+  const uid = user?.id || 'anon';
+  const dirSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
 
   // Directory State
   const [collections, setCollections] = useState<BookCollection[]>([]);
   const [loadingDir, setLoadingDir] = useState(true);
+  const [dirError, setDirError] = useState<string | null>(null);
   const [isSampleMode, setIsSampleMode] = useState(false);
   const [kindFilter, setKindFilter] = useState<CollectionKind | 'all'>('all');
   const [sortBy, setSortBy] = useState<'popular' | 'newest' | 'books'>('popular');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   // Detail State
   const [activeCollection, setActiveCollection] = useState<BookCollection | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [manageOrderMode, setManageOrderMode] = useState(false);
 
   // Modals
@@ -81,77 +87,132 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   const [isAddBookOpen, setIsAddBookOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
-  const loadDirectory = useCallback(async () => {
-    setLoadingDir(true);
+  useEffect(() => {
+    if (searchQuery === debouncedSearch) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, debouncedSearch]);
+
+  const loadDirectory = useCallback(async (silent = false) => {
+    const seq = ++dirSeqRef.current;
+    if (!silent) {
+      setLoadingDir(true);
+      setDirError(null);
+    }
     try {
       const liveRows = await getPublicCollections({
         kind: kindFilter,
-        q: searchQuery,
+        q: debouncedSearch,
         sort: sortBy,
         limit: 24,
       });
+      if (seq !== dirSeqRef.current) return;
 
       if (liveRows.length > 0) {
         setCollections(liveRows);
         setIsSampleMode(false);
-      } else if (!searchQuery.trim() && kindFilter === 'all') {
+      } else if (!debouncedSearch.trim() && kindFilter === 'all') {
         const previewRows = await buildCatalogPreviewCollections();
+        if (seq !== dirSeqRef.current) return;
         setCollections(previewRows);
         setIsSampleMode(previewRows.length > 0);
       } else {
         setCollections([]);
         setIsSampleMode(false);
       }
-    } catch (err) {
+      setDirError(null);
+    } catch (err: any) {
+      if (seq !== dirSeqRef.current) return;
       console.warn('Load collections directory error:', err);
-      setCollections([]);
+      if (!silent) {
+        setDirError(err?.message || t.states.errorDefault);
+        setCollections([]);
+      }
     } finally {
-      setLoadingDir(false);
+      if (!silent && seq === dirSeqRef.current) {
+        setLoadingDir(false);
+      }
     }
-  }, [kindFilter, searchQuery, sortBy]);
+  }, [kindFilter, debouncedSearch, sortBy, uid, t.states.errorDefault]);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!initialCollectionIdOrSlug) {
       setActiveCollection(null);
+      setDetailError(null);
       setManageOrderMode(false);
-      loadDirectory();
+      loadDirectory(false);
     }
-  }, [initialCollectionIdOrSlug, loadDirectory]);
+  }, [authLoading, initialCollectionIdOrSlug, loadDirectory]);
 
   const loadDetail = useCallback(
-    async (idOrSlug: string) => {
-      setLoadingDetail(true);
+    async (idOrSlug: string, silent = false) => {
+      const seq = ++detailSeqRef.current;
+      if (!silent) {
+        setLoadingDetail(true);
+        setDetailError(null);
+      }
       try {
         if (idOrSlug.startsWith('preview-')) {
           const samples = await buildCatalogPreviewCollections();
+          if (seq !== detailSeqRef.current) return;
           const match = samples.find((c) => c.id === idOrSlug || c.slug === idOrSlug) || null;
           setActiveCollection(match);
           return;
         }
         const detail = await getCollectionDetail(idOrSlug);
+        if (seq !== detailSeqRef.current) return;
         setActiveCollection(detail);
-        if (detail && !detail.isSamplePreview) {
+        setDetailError(null);
+        if (!silent && detail && !detail.isSamplePreview) {
           supabase.rpc('inc_collection_view', { p_collection_id: detail.id }).then(() => {}, () => {});
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (seq !== detailSeqRef.current) return;
         console.warn('Load collection detail error:', err);
-        setActiveCollection(null);
+        if (!silent) {
+          setDetailError(err?.message || t.states.errorDefault);
+          setActiveCollection(null);
+        }
       } finally {
-        setLoadingDetail(false);
+        if (!silent && seq === detailSeqRef.current) {
+          setLoadingDetail(false);
+        }
       }
     },
-    []
+    [uid, t.states.errorDefault]
   );
 
   useEffect(() => {
+    if (authLoading) return;
     if (initialCollectionIdOrSlug) {
-      loadDetail(initialCollectionIdOrSlug);
+      loadDetail(initialCollectionIdOrSlug, false);
     }
-  }, [initialCollectionIdOrSlug, loadDetail]);
+  }, [authLoading, initialCollectionIdOrSlug, loadDetail]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    const onChanged = () => {
+      if (initialCollectionIdOrSlug) {
+        loadDetail(initialCollectionIdOrSlug, true);
+      } else {
+        loadDirectory(true);
+      }
+    };
+    window.addEventListener('ebookbd:collections_changed', onChanged);
+    window.addEventListener('ebookbd:books_changed', onChanged);
+    return () => {
+      window.removeEventListener('ebookbd:collections_changed', onChanged);
+      window.removeEventListener('ebookbd:books_changed', onChanged);
+    };
+  }, [authLoading, initialCollectionIdOrSlug, loadDetail, loadDirectory]);
 
   const openCollection = (c: BookCollection) => {
     const key = c.slug || c.id;
     setActiveCollection(c);
+    setDetailError(null);
     if (onOpenCollectionRoute) {
       onOpenCollectionRoute(key);
     } else {
@@ -162,6 +223,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
 
   const backToDirectory = () => {
     setActiveCollection(null);
+    setDetailError(null);
     setManageOrderMode(false);
     if (onOpenCollectionRoute) {
       onOpenCollectionRoute(null);
@@ -189,7 +251,6 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         prev && prev.id === updated.id ? { ...prev, ...updated } : prev
       );
       showToast(lang === 'bn' ? 'সমগ্র আপডেট করা হয়েছে!' : 'Collection updated!');
-      loadDirectory();
     } else {
       const created = await createCollection(user.id, values);
       showToast(lang === 'bn' ? 'নতুন সমগ্র তৈরি হয়েছে!' : 'New collection created!');
@@ -204,7 +265,6 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       setIsDeleteModalOpen(false);
       showToast(lang === 'bn' ? 'সমগ্র মুছে ফেলা হয়েছে।' : 'Collection deleted.');
       backToDirectory();
-      loadDirectory();
     } catch (err: any) {
       showToast(err?.message || t.states.errorDefault);
     }
@@ -369,6 +429,11 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           <div className="py-16 flex justify-center">
             <div className="h-52 w-full rounded-lg bg-[var(--surface-subtle)] shimmer-paper" />
           </div>
+        ) : detailError && !activeCollection ? (
+          <ErrorState
+            message={detailError}
+            onRetry={() => initialCollectionIdOrSlug && loadDetail(initialCollectionIdOrSlug, false)}
+          />
         ) : !activeCollection ? (
           <EmptyState
             title={t.states.emptyTitle}
@@ -863,6 +928,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             <div key={n} className="h-72 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] shimmer-paper" />
           ))}
         </div>
+      ) : dirError ? (
+        <ErrorState message={dirError} onRetry={() => loadDirectory(false)} />
       ) : collections.length === 0 ? (
         <EmptyState
           title={t.collections.emptyDirectory}

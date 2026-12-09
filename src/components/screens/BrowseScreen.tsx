@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Book, Category, Tag } from '../../types';
 import { searchBooks, getCategories, getTags } from '../../api/supabase';
+import { subscribeCacheKey } from '../../api/cache';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { BookCardSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
@@ -160,36 +161,26 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   const hashInit = useMemo(() => parseHashParams(), []);
   const hasHashParams = Object.keys(hashInit).length > 0;
 
-  const [query, setQuery] = useState(
-    hasHashParams ? (hashInit.q ?? '') : (initialCategory ? '' : saved.q)
-  );
-  const [debouncedQuery, setDebouncedQuery] = useState(
-    hasHashParams ? (hashInit.q ?? '') : (initialCategory ? '' : saved.q)
-  );
+  const [query, setQuery] = useState(hashInit.q ?? '');
+  const [debouncedQuery, setDebouncedQuery] = useState(hashInit.q ?? '');
   const [selectedCategory, setSelectedCategory] = useState(
-    hasHashParams ? (hashInit.cat ?? '') : (initialCategory || saved.cat)
+    hasHashParams ? (hashInit.cat ?? '') : initialCategory
   );
-  const [selectedTag, setSelectedTag] = useState<string>(
-    hasHashParams ? (hashInit.tag ?? '') : (initialCategory ? '' : saved.tag)
-  );
-  const [selectedLanguage, setSelectedLanguage] = useState<string>(
-    hasHashParams ? (hashInit.lang ?? '') : (initialCategory ? '' : saved.lang)
-  );
+  const [selectedTag, setSelectedTag] = useState<string>(hashInit.tag ?? '');
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(hashInit.lang ?? '');
   const [sortBy, setSortBy] = useState<SortOption>(
-    hasHashParams
-      ? (hashInit.sort ?? (hashInit.q ? 'relevance' : 'newest'))
-      : (initialCategory ? 'newest' : saved.sort)
+    hasHashParams ? (hashInit.sort ?? (hashInit.q ? 'relevance' : 'newest')) : 'newest'
   );
   const [viewMode, setViewMode] = useState<ViewMode>(hashInit.view ?? getStoredView());
-  const [currentPage, setCurrentPage] = useState<number>(
-    hasHashParams ? (hashInit.page ?? 1) : (initialCategory ? 1 : saved.page || 1)
-  );
+  const [currentPage, setCurrentPage] = useState<number>(hashInit.page ?? 1);
 
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [tags, setTags] = useState<Tag[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
@@ -292,20 +283,66 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   }, [query]);
 
   useEffect(() => {
-    getCategories().then(setCategories).catch(console.warn);
-    getTags().then(setTags).catch(console.warn);
+    let active = true;
+    getCategories()
+      .then((cats) => {
+        if (active) setCategories(cats);
+      })
+      .catch(console.warn)
+      .finally(() => {
+        if (active) setCategoriesLoaded(true);
+      });
+
+    getTags()
+      .then((tg) => {
+        if (active) setTags(tg);
+      })
+      .catch(console.warn);
+
+    const unsubCats = subscribeCacheKey<Category[]>('categories', (fresh) => {
+      if (active) setCategories(fresh);
+    });
+    const unsubTags = subscribeCacheKey<Tag[]>('tags', (fresh) => {
+      if (active) setTags(fresh);
+    });
+
+    return () => {
+      active = false;
+      unsubCats();
+      unsubTags();
+    };
+  }, []);
+
+  // Sync URL hash params if navigated via hash links while BrowseScreen is mounted
+  useEffect(() => {
+    const syncFromHash = () => {
+      const cleanBase = window.location.hash.split('?')[0].toLowerCase();
+      if (!cleanBase.startsWith('#/browse')) return;
+      const next = parseHashParams();
+      const nextQ = next.q ?? '';
+      const nextCat = next.cat ?? '';
+      const nextTag = next.tag ?? '';
+      const nextLang = next.lang ?? '';
+      const nextSort = next.sort ?? (nextQ ? 'relevance' : 'newest');
+      const nextPage = next.page ?? 1;
+
+      lastQ.current = nextQ;
+      setQuery(nextQ);
+      setDebouncedQuery(nextQ);
+      setSelectedCategory(nextCat);
+      setSelectedTag(nextTag);
+      setSelectedLanguage(nextLang);
+      setSortBy(nextSort);
+      setCurrentPage(nextPage);
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
   }, []);
 
   const prevInitialCatRef = useRef(initialCategory);
   useEffect(() => {
-    if (initialCategory && initialCategory !== prevInitialCatRef.current) {
+    if (initialCategory !== prevInitialCatRef.current) {
       prevInitialCatRef.current = initialCategory;
-      saved.q = '';
-      saved.cat = initialCategory;
-      saved.tag = '';
-      saved.lang = '';
-      saved.sort = 'newest';
-      saved.page = 1;
       saved.scrollY = 0;
       lastQ.current = '';
       setQuery('');
@@ -315,12 +352,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       setSelectedLanguage('');
       setSortBy('newest');
       setCurrentPage(1);
-    } else {
-      prevInitialCatRef.current = initialCategory;
     }
   }, [initialCategory]);
 
-  const categoriesReady = !selectedCategory || categories.length > 0;
+  const categoriesReady = !selectedCategory || categoriesLoaded;
   const subtreeKey = activeCategoryNode?.subtreeIds.join(',') || '';
 
   useEffect(() => {
@@ -376,11 +411,15 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     selectedTag,
     sortBy,
     currentPage,
+    refreshNonce,
   ]);
 
   useEffect(() => {
     const handleBooksChanged = () => {
+      getCategories().then(setCategories).catch(console.warn);
+      getTags().then(setTags).catch(console.warn);
       setCurrentPage(1);
+      setRefreshNonce((n) => n + 1);
     };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
     return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
@@ -888,7 +927,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               </div>
             )
           ) : error ? (
-            <ErrorState message={error} onRetry={() => setCurrentPage(1)} />
+            <ErrorState message={error} onRetry={() => setRefreshNonce((n) => n + 1)} />
           ) : books.length === 0 ? (
             <EmptyState
               title={t.browse.noResults}

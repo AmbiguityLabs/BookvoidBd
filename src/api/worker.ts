@@ -7,7 +7,7 @@
  */
 
 import { WORKER_BASE_URL } from './config';
-import { invalidate, invalidateCatalogCaches } from './cache';
+import { cached, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
 import type {
   AppConfig,
   UserQuota,
@@ -131,27 +131,34 @@ async function request<T>(
  */
 export async function getAppConfig(): Promise<AppConfig> {
   try {
-    const data = await request<Partial<AppConfig>>('/app/config', { method: 'GET' });
-    return {
-      ...DEFAULT_APP_CONFIG,
-      ...data,
-      resumable: {
-        ...DEFAULT_APP_CONFIG.resumable,
-        ...(data.resumable || {}),
+    return await cached(
+      'app_config',
+      5 * 60_000,
+      async () => {
+        const data = await request<Partial<AppConfig>>('/app/config', { method: 'GET' });
+        return {
+          ...DEFAULT_APP_CONFIG,
+          ...data,
+          resumable: {
+            ...DEFAULT_APP_CONFIG.resumable,
+            ...(data.resumable || {}),
+          },
+          read: {
+            ...DEFAULT_APP_CONFIG.read,
+            ...(data.read || {}),
+          },
+          quotas: {
+            ...DEFAULT_APP_CONFIG.quotas,
+            ...(data.quotas || {}),
+          },
+          embed: {
+            ...DEFAULT_APP_CONFIG.embed,
+            ...(data.embed || {}),
+          },
+        };
       },
-      read: {
-        ...DEFAULT_APP_CONFIG.read,
-        ...(data.read || {}),
-      },
-      quotas: {
-        ...DEFAULT_APP_CONFIG.quotas,
-        ...(data.quotas || {}),
-      },
-      embed: {
-        ...DEFAULT_APP_CONFIG.embed,
-        ...(data.embed || {}),
-      },
-    };
+      { persistL2: true }
+    );
   } catch (err) {
     console.warn('[PDFGate] Failed to fetch /app/config, using defaults:', err);
     return DEFAULT_APP_CONFIG;
@@ -163,7 +170,10 @@ export async function getAppConfig(): Promise<AppConfig> {
  * Fetch authenticated user's daily download, view, upload, and pending quotas.
  */
 export async function getMyQuota(token: string): Promise<UserQuota> {
-  return request<UserQuota>('/me/quota', { method: 'GET' }, token);
+  const scope = getAuthCacheScope();
+  return cached(`quota:${scope}`, 30_000, () =>
+    request<UserQuota>('/me/quota', { method: 'GET' }, token)
+  );
 }
 
 /**
@@ -573,6 +583,7 @@ export async function completeUpload(
     console.log(`[Upload Timing] /upload/complete: ${elapsed}ms`);
   }
   invalidateCatalogCaches(true);
+  invalidate('quota:', false);
   return resp;
 }
 
@@ -702,6 +713,7 @@ export async function requestPdfTicket(
       throw new WorkerApiError(500, 'সার্ভার থেকে ফাইলের লিংক পাওয়া যায়নি।');
     }
 
+    invalidate('quota:', false);
     return res;
   } catch (err: any) {
     if (err instanceof WorkerApiError) {

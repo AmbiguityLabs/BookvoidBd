@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { BookRequest, Category, Book } from '../../types';
 import {
   getTopRequests,
+  getTopRequestsCacheKey,
   voteRequest,
   unvoteRequest,
   createBookRequest,
   getCategories,
   getBookById,
 } from '../../api/supabase';
+import { subscribeCacheKey } from '../../api/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { VoteButton } from '../ui/VoteButton';
@@ -25,8 +27,10 @@ interface DemandScreenProps {
 }
 
 export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
-  const { user, openAuthModal } = useAuth();
+  const { user, isLoading: authLoading, openAuthModal } = useAuth();
   const { t, formatNumber, lang } = useI18n();
+  const uid = user?.id || 'anon';
+  const reqSeqRef = useRef(0);
 
   const [statusFilter, setStatusFilter] = useState<'open' | 'fulfilled'>('open');
   const [sortOrder, setSortOrder] = useState<'votes' | 'new'>('votes');
@@ -51,8 +55,11 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const [formError, setFormError] = useState<string | null>(null);
   const [toastMsg, showToast] = useToast(4000);
 
-  const loadRequests = async () => {
-    setLoading(true);
+  const loadRequests = useCallback(async (silent = false) => {
+    const seq = ++reqSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const offset = (currentPage - 1) * PAGE_SIZE;
@@ -63,6 +70,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         limit: PAGE_SIZE + 1,
         offset,
       });
+      if (seq !== reqSeqRef.current) return;
 
       if (data.length > PAGE_SIZE) {
         setRequests(data.slice(0, PAGE_SIZE));
@@ -72,19 +80,68 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         setHasNextPage(false);
       }
     } catch (err: any) {
-      setError(err?.message || (lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'));
+      if (seq !== reqSeqRef.current) return;
+      if (!silent) {
+        setError(err?.message || (lang === 'bn' ? 'বইয়ের চাহিদা তালিকা লোড করা যায়নি।' : 'Could not load book requests.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent && seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [statusFilter, sortOrder, selectedCategory, currentPage, uid, lang]);
 
   useEffect(() => {
-    getCategories().then(setCategories).catch(console.warn);
+    let active = true;
+    getCategories()
+      .then((cats) => {
+        if (active) setCategories(cats);
+      })
+      .catch(console.warn);
+    const unsub = subscribeCacheKey<Category[]>('categories', (cats) => {
+      if (active) setCategories(cats);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
-    loadRequests();
-  }, [statusFilter, sortOrder, selectedCategory, currentPage]);
+    if (authLoading) return;
+    loadRequests(false);
+  }, [authLoading, loadRequests]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    const offset = (currentPage - 1) * PAGE_SIZE;
+    const cacheKey = getTopRequestsCacheKey({
+      status: statusFilter,
+      sort: sortOrder,
+      categoryId: selectedCategory,
+      limit: PAGE_SIZE + 1,
+      offset,
+    });
+    const unsub = subscribeCacheKey<BookRequest[]>(cacheKey, (data) => {
+      if (data.length > PAGE_SIZE) {
+        setRequests(data.slice(0, PAGE_SIZE));
+        setHasNextPage(true);
+      } else {
+        setRequests(data);
+        setHasNextPage(false);
+      }
+      setLoading(false);
+      setError(null);
+    });
+    const onRequestsChanged = () => {
+      loadRequests(true);
+    };
+    window.addEventListener('ebookbd:requests_changed', onRequestsChanged);
+    return () => {
+      unsub();
+      window.removeEventListener('ebookbd:requests_changed', onRequestsChanged);
+    };
+  }, [authLoading, statusFilter, sortOrder, selectedCategory, currentPage, uid, loadRequests]);
 
   const handlePageChange = (newPage: number) => {
     setCurrentPage(newPage);
@@ -189,7 +246,6 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       setNewCatId('');
       setNewNote('');
       showToast(t.demand.requestSuccess);
-      loadRequests();
     } catch (err: any) {
       const msg = err?.message || '';
       if (msg.includes('23505') || msg.includes('আগে থেকেই আছে')) {
@@ -332,7 +388,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
           ))}
         </div>
       ) : error ? (
-        <ErrorState message={error} onRetry={loadRequests} />
+        <ErrorState message={error} onRetry={() => loadRequests(false)} />
       ) : requests.length === 0 ? (
         <EmptyState
           title={statusFilter === 'open' ? t.demand.emptyTitle : (lang === 'bn' ? 'কোনো বই এখনো যোগ হয়নি' : 'No fulfilled requests yet')}

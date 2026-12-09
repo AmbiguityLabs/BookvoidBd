@@ -5,7 +5,13 @@
  */
 
 import { supabase, searchBooks } from './supabase';
-import { cached, invalidate, userCacheKey } from './cache';
+import {
+  cached,
+  emitCollectionsChanged,
+  getAuthCacheScope,
+  invalidate,
+  userCacheKey,
+} from './cache';
 import type {
   Book,
   BookCollection,
@@ -62,14 +68,21 @@ function mergeLocalMeta(c: BookCollection): BookCollection {
   };
 }
 
+let getPublicCollectionsRpcAvailable: boolean | null = null;
+let getCollectionDetailRpcAvailable: boolean | null = null;
+
 function isMissingSchemaError(err: any): boolean {
   if (!err) return false;
   const code = String(err.code || '');
+  const status = Number(err.status || 0);
   const msg = String(err.message || '').toLowerCase();
   return (
+    status === 404 ||
     code === 'PGRST202' ||
     code === 'PGRST204' ||
+    code === 'PGRST205' ||
     code === '42703' ||
+    code === '42883' ||
     code === '42P01' ||
     msg.includes('could not find') ||
     msg.includes('does not exist') ||
@@ -158,21 +171,27 @@ export async function getPublicCollections(
     offset = 0,
   } = options;
 
-  const cacheKey = `collections:pub:${kind}:${q.trim()}:${featuredOnly ? 1 : 0}:${sort}:${limit}:${offset}`;
+  const cacheKey = `collections:pub:${getAuthCacheScope()}:${kind}:${q.trim()}:${featuredOnly ? 1 : 0}:${sort}:${limit}:${offset}`;
 
   return cached(cacheKey, 30_000, async () => {
     // 1. Try optimized RPC from collections_schema.sql
-    const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_collections', {
-      p_kind: kind === 'all' ? null : kind,
-      p_q: q.trim() || null,
-      p_featured: featuredOnly ? true : null,
-      p_sort: sort,
-      p_limit: limit,
-      p_offset: offset,
-    });
+    if (getPublicCollectionsRpcAvailable !== false) {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_collections', {
+        p_kind: kind === 'all' ? null : kind,
+        p_q: q.trim() || null,
+        p_featured: featuredOnly ? true : null,
+        p_sort: sort,
+        p_limit: limit,
+        p_offset: offset,
+      });
 
-    if (!rpcErr && Array.isArray(rpcData)) {
-      return rpcData.map(normalizeCollectionRow);
+      if (!rpcErr && Array.isArray(rpcData)) {
+        getPublicCollectionsRpcAvailable = true;
+        return rpcData.map(normalizeCollectionRow);
+      }
+      if (isMissingSchemaError(rpcErr)) {
+        getPublicCollectionsRpcAvailable = false;
+      }
     }
 
     // 2. Fallback to direct table select (compatible with base e-bookBd-MASTER schema)
@@ -255,13 +274,19 @@ export async function getMyCollections(userId: string): Promise<{
 }
 
 export async function getCollectionDetail(idOrSlug: string): Promise<BookCollection | null> {
-  return cached(`collections:detail:${idOrSlug}`, 20_000, async () => {
-    const { data: rpcData, error: rpcErr } = await supabase.rpc('get_collection_detail', {
-      p_id_or_slug: idOrSlug,
-    });
+  return cached(`collections:detail:${getAuthCacheScope()}:${idOrSlug}`, 20_000, async () => {
+    if (getCollectionDetailRpcAvailable !== false) {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('get_collection_detail', {
+        p_id_or_slug: idOrSlug,
+      });
 
-    if (!rpcErr && rpcData) {
-      return normalizeCollectionRow(rpcData);
+      if (!rpcErr && rpcData) {
+        getCollectionDetailRpcAvailable = true;
+        return normalizeCollectionRow(rpcData);
+      }
+      if (isMissingSchemaError(rpcErr)) {
+        getCollectionDetailRpcAvailable = false;
+      }
     }
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
@@ -274,7 +299,8 @@ export async function getCollectionDetail(idOrSlug: string): Promise<BookCollect
     query = isUuid ? query.eq('id', idOrSlug) : query.eq('slug', idOrSlug);
     const { data, error } = await query.maybeSingle();
 
-    if (error || !data) return null;
+    if (error) throw error;
+    if (!data) return null;
     return normalizeCollectionRow(data);
   });
 }
@@ -323,8 +349,8 @@ export async function createCollection(
   };
   writeLocalMeta(meta);
 
-  invalidate('collections:');
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
   return normalizeCollectionRow(res.data);
 }
 
@@ -371,16 +397,16 @@ export async function updateCollection(
   };
   writeLocalMeta(meta);
 
-  invalidate('collections:');
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
   return normalizeCollectionRow(res.data);
 }
 
 export async function deleteCollection(collectionId: string, ownerId: string): Promise<void> {
   const { error } = await supabase.from('collections').delete().eq('id', collectionId);
   if (error) throw error;
-  invalidate('collections:');
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
 }
 
 export async function addBookToCollection(
@@ -425,8 +451,8 @@ export async function addBookToCollection(
     writeLocalMeta(meta);
   }
 
-  invalidate('collections:');
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
 }
 
 export async function updateCollectionBookItem(
@@ -456,8 +482,8 @@ export async function updateCollectionBookItem(
   meta[collectionId] = cur;
   writeLocalMeta(meta);
 
-  invalidate(`collections:detail:${collectionId}`);
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
 }
 
 export async function removeBookFromCollection(
@@ -472,8 +498,8 @@ export async function removeBookFromCollection(
     .eq('book_id', bookId);
 
   if (error) throw error;
-  invalidate('collections:');
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
 }
 
 export async function reorderCollectionBooks(
@@ -499,8 +525,8 @@ export async function reorderCollectionBooks(
     );
   }
 
-  invalidate(`collections:detail:${collectionId}`);
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  emitCollectionsChanged();
 }
 
 export async function toggleCollectionSave(
@@ -512,8 +538,8 @@ export async function toggleCollectionSave(
   });
 
   if (!rpcErr && rpcData) {
-    invalidate('collections:');
     invalidate(userCacheKey(userId, 'collections:'), false);
+    emitCollectionsChanged();
     return rpcData as { saved: boolean; save_count: number };
   }
 
@@ -531,16 +557,16 @@ export async function toggleCollectionSave(
       .delete()
       .eq('user_id', userId)
       .eq('collection_id', collectionId);
-    invalidate('collections:');
     invalidate(userCacheKey(userId, 'collections:'), false);
+    emitCollectionsChanged();
     return { saved: false, save_count: 0 };
   } else {
     const { error } = await supabase
       .from('collection_saves')
       .insert({ user_id: userId, collection_id: collectionId });
     if (error) throw error;
-    invalidate('collections:');
     invalidate(userCacheKey(userId, 'collections:'), false);
+    emitCollectionsChanged();
     return { saved: true, save_count: 1 };
   }
 }
@@ -564,9 +590,12 @@ export async function getBookCollectionIds(userId: string, bookId: string): Prom
  * non-persisted preview Somogro shelves when public collections haven't been created yet.
  */
 export async function buildCatalogPreviewCollections(): Promise<BookCollection[]> {
-  return cached('collections:catalog_preview', 120_000, async () => {
-    const books = await searchBooks({ sort: 'popular', limit: 24 });
-    if (!books || books.length === 0) return [];
+  return cached(
+    'collections:catalog_preview',
+    120_000,
+    async () => {
+      const books = await searchBooks({ sort: 'popular', limit: 24 });
+      if (!books || books.length === 0) return [];
 
     const groups = new Map<string, Book[]>();
     for (const b of books) {
@@ -615,5 +644,7 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
         })),
         isSamplePreview: true,
       }));
-  });
+    },
+    { shouldCache: (rows) => rows.length > 0 }
+  );
 }

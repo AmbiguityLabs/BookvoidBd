@@ -1,16 +1,18 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Search, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import type { Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
   getCategories,
   getRecentlyAddedBooks,
   getTopRequests,
+  getTopRequestsCacheKey,
   getContinueReading,
 } from '../../api/supabase';
 import {
   getPublicCollections,
   buildCatalogPreviewCollections,
 } from '../../api/collections';
+import { subscribeCacheKey } from '../../api/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard } from '../ui/BookCard';
@@ -30,7 +32,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigateToCategory,
   onNavigateToBrowse,
 }) => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const uid = user?.id;
   const { t, lang, formatNumber } = useI18n();
 
@@ -51,17 +53,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [continueExpanded, setContinueExpanded] = useState<boolean>(false);
   const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>([]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadCategories = useCallback(async () => {
     setChipsLoading(true);
     setChipsError(false);
     try {
       const data = await getCategories();
-      setAllCategories(data);
+      if (mountedRef.current) setAllCategories(data);
     } catch (err) {
       console.warn('Categories load error:', err);
-      setChipsError(true);
+      if (mountedRef.current) setChipsError(true);
     } finally {
-      setChipsLoading(false);
+      if (mountedRef.current) setChipsLoading(false);
     }
   }, []);
 
@@ -70,12 +80,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setRequestsError(false);
     try {
       const data = await getTopRequests({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
-      setRequests(data);
+      if (mountedRef.current) setRequests(data);
     } catch (err) {
       console.warn('Top requests fetch error:', err);
-      setRequestsError(true);
+      if (mountedRef.current) setRequestsError(true);
     } finally {
-      setRequestsLoading(false);
+      if (mountedRef.current) setRequestsLoading(false);
     }
   }, []);
 
@@ -84,44 +94,79 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setLatestError(false);
     try {
       const newest = await getRecentlyAddedBooks(8);
-      setLatestBooks(newest);
+      if (mountedRef.current) setLatestBooks(newest);
     } catch (err) {
       console.warn('Latest books fetch error:', err);
-      setLatestError(true);
+      if (mountedRef.current) setLatestError(true);
     } finally {
-      setLatestLoading(false);
+      if (mountedRef.current) setLatestLoading(false);
     }
   }, []);
 
   const loadCollections = useCallback(async () => {
     try {
       const live = await getPublicCollections({ sort: 'popular', limit: 3 });
+      if (!mountedRef.current) return;
       if (live.length > 0) {
         setFeaturedCollections(live.slice(0, 3));
       } else {
         const preview = await buildCatalogPreviewCollections();
-        setFeaturedCollections(preview.slice(0, 3));
+        if (mountedRef.current) setFeaturedCollections(preview.slice(0, 3));
       }
     } catch {
-      setFeaturedCollections([]);
+      if (mountedRef.current) setFeaturedCollections([]);
     }
   }, []);
 
-  const fetchAllData = useCallback(() => {
+  // Public catalog data + SWR subscriptions
+  useEffect(() => {
     loadCategories();
-    loadTopRequests();
     loadLatestBooks();
+
+    const unsubCats = subscribeCacheKey<Category[]>('categories', (fresh) => {
+      if (mountedRef.current) setAllCategories(fresh);
+    });
+    const unsubNewest = subscribeCacheKey<Book[]>('home:newest:8', (fresh) => {
+      if (mountedRef.current) setLatestBooks(fresh);
+    });
+
+    const handleBooksChanged = () => {
+      loadCategories();
+      loadLatestBooks();
+      loadCollections();
+    };
+    window.addEventListener('ebookbd:books_changed', handleBooksChanged);
+    return () => {
+      unsubCats();
+      unsubNewest();
+      window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
+    };
+  }, [loadCategories, loadLatestBooks, loadCollections]);
+
+  // Auth-aware sections: top requests + collections
+  useEffect(() => {
+    if (authLoading) return;
+    loadTopRequests();
     loadCollections();
-  }, [loadCategories, loadTopRequests, loadLatestBooks, loadCollections]);
+
+    const reqKey = getTopRequestsCacheKey({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
+    const unsubReq = subscribeCacheKey<BookRequest[]>(reqKey, (fresh) => {
+      if (mountedRef.current) setRequests(fresh);
+    });
+
+    const onReqChanged = () => loadTopRequests();
+    const onCollChanged = () => loadCollections();
+    window.addEventListener('ebookbd:requests_changed', onReqChanged);
+    window.addEventListener('ebookbd:collections_changed', onCollChanged);
+    return () => {
+      unsubReq();
+      window.removeEventListener('ebookbd:requests_changed', onReqChanged);
+      window.removeEventListener('ebookbd:collections_changed', onCollChanged);
+    };
+  }, [authLoading, uid, loadTopRequests, loadCollections]);
 
   useEffect(() => {
-    fetchAllData();
-    const handleRefetch = () => fetchAllData();
-    window.addEventListener('ebookbd:books_changed', handleRefetch);
-    return () => window.removeEventListener('ebookbd:books_changed', handleRefetch);
-  }, [fetchAllData]);
-
-  useEffect(() => {
+    if (authLoading) return;
     if (!uid) {
       setContinueItems([]);
       setContinueExpanded(false);
@@ -136,7 +181,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [uid]);
+  }, [authLoading, uid]);
 
   const topLevelCategories = useMemo(
     () =>

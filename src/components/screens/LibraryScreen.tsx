@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   Bookmark,
   Book,
@@ -43,7 +43,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onQuickRead,
   onNavigateToBrowse,
 }) => {
-  const { user, openAuthModal } = useAuth();
+  const { user, isLoading: authLoading, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
@@ -71,22 +71,34 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
 
   const uid = user?.id;
+  const countsSeqRef = useRef(0);
+  const tabSeqRef = useRef(0);
 
   const loadCounts = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++countsSeqRef.current;
     if (!uid) {
       setCounts({ bookmarks: 0, uploads: 0, history: 0 });
       return;
     }
-    const c = await getUserLibraryCounts(uid);
-    setCounts(c);
-  }, [uid]);
+    try {
+      const c = await getUserLibraryCounts(uid);
+      if (seq === countsSeqRef.current) setCounts(c);
+    } catch (err) {
+      console.warn('Error loading library counts:', err);
+    }
+  }, [authLoading, uid]);
 
   const loadActiveTabData = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++tabSeqRef.current;
     if (!uid) {
       setReadingItems([]);
       setBookmarks([]);
       setMyUploads([]);
       setHistoryItems([]);
+      setOwnedCollections([]);
+      setSavedCollections([]);
       setLoading(false);
       return;
     }
@@ -95,50 +107,70 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     try {
       if (activeTab === 'reading') {
         const rows = await getContinueReading(uid, { limit: PAGE_SIZE });
-        setReadingItems(rows);
+        if (seq === tabSeqRef.current) setReadingItems(rows);
       } else if (activeTab === 'bookmarks') {
         const offset = (bookmarksPage - 1) * PAGE_SIZE;
         const rows = await getBookmarks(uid, { limit: PAGE_SIZE + 1, offset });
-        setBookmarks(rows.slice(0, PAGE_SIZE));
-        setBookmarksHasMore(rows.length > PAGE_SIZE);
+        if (seq === tabSeqRef.current) {
+          setBookmarks(rows.slice(0, PAGE_SIZE));
+          setBookmarksHasMore(rows.length > PAGE_SIZE);
+        }
       } else if (activeTab === 'uploads') {
         const offset = (uploadsPage - 1) * PAGE_SIZE;
         const rows = await getMyUploads(uid, { limit: PAGE_SIZE + 1, offset });
-        setMyUploads(rows.slice(0, PAGE_SIZE));
-        setUploadsHasMore(rows.length > PAGE_SIZE);
+        if (seq === tabSeqRef.current) {
+          setMyUploads(rows.slice(0, PAGE_SIZE));
+          setUploadsHasMore(rows.length > PAGE_SIZE);
+        }
       } else if (activeTab === 'collections') {
         const res = await getMyCollections(uid);
-        setOwnedCollections(res.owned);
-        setSavedCollections(res.saved);
+        if (seq === tabSeqRef.current) {
+          setOwnedCollections(res.owned);
+          setSavedCollections(res.saved);
+        }
       } else if (activeTab === 'history') {
         const offset = (historyPage - 1) * PAGE_SIZE;
         const rows = await getUserHistory(uid, { limit: PAGE_SIZE + 1, offset });
-        setHistoryItems(rows.slice(0, PAGE_SIZE));
-        setHistoryHasMore(rows.length > PAGE_SIZE);
+        if (seq === tabSeqRef.current) {
+          setHistoryItems(rows.slice(0, PAGE_SIZE));
+          setHistoryHasMore(rows.length > PAGE_SIZE);
+        }
       }
     } catch (err) {
       console.warn('Error loading library tab data:', err);
     } finally {
-      setLoading(false);
+      if (seq === tabSeqRef.current) setLoading(false);
     }
-  }, [uid, activeTab, bookmarksPage, uploadsPage, historyPage]);
+  }, [authLoading, uid, activeTab, bookmarksPage, uploadsPage, historyPage]);
 
   useEffect(() => {
-    loadCounts();
-  }, [loadCounts]);
+    if (!authLoading) loadCounts();
+  }, [authLoading, loadCounts]);
 
   useEffect(() => {
-    loadActiveTabData();
-  }, [loadActiveTabData]);
+    if (!authLoading) loadActiveTabData();
+  }, [authLoading, loadActiveTabData]);
+
+  const loadCountsRef = useRef(loadCounts);
+  loadCountsRef.current = loadCounts;
+  const loadTabRef = useRef(loadActiveTabData);
+  loadTabRef.current = loadActiveTabData;
 
   useEffect(() => {
     const handleRefetch = () => {
-      loadCounts();
-      loadActiveTabData();
+      loadCountsRef.current();
+      loadTabRef.current();
+    };
+    const handleCollectionsChanged = () => {
+      if (activeTab === 'collections') loadTabRef.current();
     };
     window.addEventListener('ebookbd:books_changed', handleRefetch);
-    return () => window.removeEventListener('ebookbd:books_changed', handleRefetch);
-  }, [loadCounts, loadActiveTabData]);
+    window.addEventListener('ebookbd:collections_changed', handleCollectionsChanged);
+    return () => {
+      window.removeEventListener('ebookbd:books_changed', handleRefetch);
+      window.removeEventListener('ebookbd:collections_changed', handleCollectionsChanged);
+    };
+  }, [activeTab]);
 
   const handleClearHistory = async () => {
     if (!user) return;
@@ -182,7 +214,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </h1>
       </div>
 
-      {!user ? (
+      {authLoading && !user ? (
+        <BookListSkeleton count={4} />
+      ) : !user ? (
         <div className="p-8 sm:p-10 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
           <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

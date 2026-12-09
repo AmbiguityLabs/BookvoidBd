@@ -198,10 +198,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setBook(initialBook);
     setCurrentCoverUrl(initialBook.cover_url || null);
     setLikeCount(initialBook.like_count || 0);
-    setBookmarked(false);
-    setLiked(false);
     setReviews([]);
     setReviewsHasMore(false);
+    setRelated([]);
+    setUploaderProfile(null);
 
     // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
     if (initialBook.description === undefined) {
@@ -214,11 +214,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           }
         })
         .catch(console.warn);
-    }
-
-    if (user) {
-      isBookmarked(user.id, initialBook.id).then((v) => active && setBookmarked(v)).catch(console.warn);
-      isLiked(user.id, initialBook.id).then((v) => active && setLiked(v)).catch(console.warn);
     }
 
     getReviews(initialBook.id, { limit: REVIEWS_PAGE_SIZE + 1, offset: 0 })
@@ -235,8 +230,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       getPublicProfile(initialBook.uploader_id)
         .then((p) => active && setUploaderProfile(p))
         .catch(console.warn);
-    } else {
-      setUploaderProfile(null);
     }
 
     return () => {
@@ -246,7 +239,27 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         window.clearTimeout(downloadHideTimerRef.current);
       }
     };
-  }, [initialBook.id, initialBook.uploader_id, initialBook.cover_url, initialBook.like_count, initialBook.description, user?.id]);
+  }, [initialBook.id, initialBook.uploader_id]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setBookmarked(false);
+      setLiked(false);
+      return;
+    }
+
+    isBookmarked(user.id, initialBook.id)
+      .then((v) => active && setBookmarked(v))
+      .catch(console.warn);
+    isLiked(user.id, initialBook.id)
+      .then((v) => active && setLiked(v))
+      .catch(console.warn);
+
+    return () => {
+      active = false;
+    };
+  }, [initialBook.id, user?.id]);
 
   const handleLoadMoreReviews = async () => {
     if (reviewsLoadingMore || !reviewsHasMore) return;

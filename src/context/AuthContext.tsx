@@ -7,7 +7,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
-import { invalidate, invalidateUserCaches } from '../api/cache';
+import { invalidate, invalidateUserCaches, setAuthCacheScope } from '../api/cache';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
 interface AuthContextType {
@@ -33,6 +33,12 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function dispatchAuthChanged(uid: string | null) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ebookbd:auth_changed', { detail: { uid } }));
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [supabaseUser, setSupabaseUser] = useState<any | null>(null);
   const [user, setUser] = useState<Profile | null>(null);
@@ -43,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
   const currentUidRef = useRef<string | null>(null);
+  const bootstrappedRef = useRef(false);
 
   const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
     setAuthModalMode(mode);
@@ -60,11 +67,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const p = (async () => {
       try {
-        const p = await getProfile(userId);
-        if (p) {
+        const fetchedProfile = await getProfile(userId);
+        if (currentUidRef.current !== userId) return;
+        if (fetchedProfile) {
           setUser({
-            ...p,
-            email: email || p.email,
+            ...fetchedProfile,
+            email: email || fetchedProfile.email,
           });
         } else {
           const fallbackProfile: Profile = {
@@ -95,9 +103,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return p;
   }, []);
 
-  // Initialize session and listen for auth state changes
+  // Initialize session and listen for auth state changes cleanly without init/listener races
   useEffect(() => {
     let mounted = true;
+
+    const applySession = async (session: any | null, fromInitialBoot = false) => {
+      if (!mounted) return;
+      const nextUid = session?.user?.id ?? null;
+      const prevUid = currentUidRef.current;
+      const uidChanged = nextUid !== prevUid;
+
+      if (!session?.user) {
+        if (prevUid !== null || fromInitialBoot) {
+          setAuthCacheScope(null);
+          if (prevUid !== null) {
+            invalidateUserCaches();
+          }
+          currentUidRef.current = null;
+          setSupabaseUser(null);
+          setUser(null);
+          setToken(null);
+          if (!fromInitialBoot && prevUid !== null) {
+            dispatchAuthChanged(null);
+          }
+        }
+        if (mounted) setIsLoading(false);
+        return;
+      }
+
+      setToken(session.access_token);
+
+      if (!uidChanged && bootstrappedRef.current) {
+        // Token refresh for same user: update token without re-fetching profile
+        if (mounted) setIsLoading(false);
+        return;
+      }
+
+      if (uidChanged) {
+        setAuthCacheScope(nextUid);
+        invalidateUserCaches();
+      }
+      currentUidRef.current = nextUid;
+      setSupabaseUser(session.user);
+
+      await loadProfile(session.user.id, session.user.email, session.user.user_metadata);
+      if (mounted) {
+        setIsLoading(false);
+        if (!fromInitialBoot && uidChanged) {
+          dispatchAuthChanged(nextUid);
+        }
+      }
+    };
 
     async function initSession() {
       try {
@@ -105,63 +161,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (error) {
           console.warn('Supabase getSession error:', error.message);
         }
-
-        if (session && session.user && mounted) {
-          currentUidRef.current = session.user.id;
-          setSupabaseUser(session.user);
-          setToken(session.access_token);
-          await loadProfile(
-            session.user.id,
-            session.user.email,
-            session.user.user_metadata
-          );
-        } else if (mounted) {
-          currentUidRef.current = null;
-          setSupabaseUser(null);
-          setUser(null);
-          setToken(null);
-        }
+        await applySession(session, true);
       } catch (err) {
         console.warn('Auth init error:', err);
-      } finally {
         if (mounted) setIsLoading(false);
+      } finally {
+        bootstrappedRef.current = true;
       }
     }
 
     initSession();
 
-    // Listen to real auth state changes without duplicate profile loading on token refresh
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
         if (!mounted) return;
-
-        if (!session?.user) {
-          invalidateUserCaches();
-          currentUidRef.current = null;
-          setSupabaseUser(null);
-          setUser(null);
-          setToken(null);
-          setIsLoading(false);
+        // Skip duplicate INITIAL_SESSION if initSession already handled or is handling it
+        if (event === 'INITIAL_SESSION') return;
+        if (event === 'TOKEN_REFRESHED' && session?.user?.id === currentUidRef.current) {
+          setToken(session.access_token);
           return;
         }
-
-        setToken(session.access_token);
-        if (currentUidRef.current === session.user.id) {
-          setIsLoading(false);
-          return;
-        }
-
-        if (currentUidRef.current && currentUidRef.current !== session.user.id) {
-          invalidateUserCaches();
-        }
-        currentUidRef.current = session.user.id;
-        setSupabaseUser(session.user);
-
-        setTimeout(async () => {
-          if (!mounted) return;
-          await loadProfile(session.user.id, session.user.email, session.user.user_metadata);
-          if (mounted) setIsLoading(false);
-        }, 0);
+        void applySession(session, false);
       }
     );
 
@@ -196,14 +216,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.session) {
-        if (data.user) {
-          currentUidRef.current = data.user.id;
+        const nextUid = data.user?.id ?? null;
+        if (nextUid && currentUidRef.current !== nextUid) {
+          setAuthCacheScope(nextUid);
+          invalidateUserCaches();
+          currentUidRef.current = nextUid;
         }
         setSupabaseUser(data.user);
         setToken(data.session.access_token);
         if (data.user) {
           await loadProfile(data.user.id, data.user.email, data.user.user_metadata);
         }
+        dispatchAuthChanged(nextUid);
         closeAuthModal();
         return { success: true };
       }
@@ -263,14 +287,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.session) {
-        if (data.user) {
-          currentUidRef.current = data.user.id;
+        const nextUid = data.user?.id ?? null;
+        if (nextUid && currentUidRef.current !== nextUid) {
+          setAuthCacheScope(nextUid);
+          invalidateUserCaches();
+          currentUidRef.current = nextUid;
         }
         setSupabaseUser(data.user);
         setToken(data.session.access_token);
         if (data.user) {
           await loadProfile(data.user.id, data.user.email, data.user.user_metadata);
         }
+        dispatchAuthChanged(nextUid);
         closeAuthModal();
         return { success: true };
       } else if (data.user) {
@@ -293,11 +321,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Sign out error:', err);
     } finally {
+      setAuthCacheScope(null);
       invalidateUserCaches();
       currentUidRef.current = null;
       setSupabaseUser(null);
       setUser(null);
       setToken(null);
+      dispatchAuthChanged(null);
     }
   }, []);
 

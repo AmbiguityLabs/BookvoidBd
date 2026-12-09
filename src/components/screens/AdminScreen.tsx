@@ -4,7 +4,7 @@
  * Mobile-first, bilingual support (English & Bengali), paper & forest ink aesthetics
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { Book, Report, AdminStats, BookRequest, Category, Profile, SiteSettings } from '../../types';
 import {
   getPendingBooks,
@@ -45,10 +45,11 @@ type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' |
 const ADMIN_PAGE_SIZE = 20;
 
 export const AdminScreen: React.FC = () => {
-  const { user, token, isAdminOrMod, openAuthModal } = useAuth();
+  const { user, token, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatNumber, formatFileSize } = useI18n();
   const { config } = useAppConfig();
   const isAdmin = user?.role === 'admin';
+  const loadSeqRef = useRef(0);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('approvals');
   const [loading, setLoading] = useState(false);
@@ -146,19 +147,22 @@ export const AdminScreen: React.FC = () => {
   };
 
   useEffect(() => {
+    if (userSearchQuery === debouncedUserQuery) return;
     const timer = setTimeout(() => {
       setDebouncedUserQuery(userSearchQuery);
       setUsersPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [userSearchQuery]);
+  }, [userSearchQuery, debouncedUserQuery]);
 
-  const loadData = async (tab: AdminTab) => {
+  const loadData = useCallback(async (tab: AdminTab) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       if (tab === 'approvals') {
         const offset = (approvalsPage - 1) * ADMIN_PAGE_SIZE;
         const books = await getPendingBooks({ limit: ADMIN_PAGE_SIZE + 1, offset });
+        if (seq !== loadSeqRef.current) return;
         setPendingBooks(books.slice(0, ADMIN_PAGE_SIZE));
         setApprovalsHasMore(books.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'requests') {
@@ -169,10 +173,12 @@ export const AdminScreen: React.FC = () => {
           limit: ADMIN_PAGE_SIZE + 1,
           offset,
         });
+        if (seq !== loadSeqRef.current) return;
         setBookRequests(reqs.slice(0, ADMIN_PAGE_SIZE));
         setRequestsHasMore(reqs.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'categories') {
         const cats = await adminGetAllCategories();
+        if (seq !== loadSeqRef.current) return;
         setCategories(cats);
       } else if (tab === 'users') {
         const offset = (usersPage - 1) * ADMIN_PAGE_SIZE;
@@ -181,6 +187,7 @@ export const AdminScreen: React.FC = () => {
           offset,
           q: debouncedUserQuery,
         });
+        if (seq !== loadSeqRef.current) return;
         setUsersList(users.slice(0, ADMIN_PAGE_SIZE));
         setUsersHasMore(users.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'settings') {
@@ -188,27 +195,30 @@ export const AdminScreen: React.FC = () => {
           getSiteSettings(),
           getAdminStats(),
         ]);
+        if (seq !== loadSeqRef.current) return;
         setSettings(settingsData);
         setStats(statsData);
       } else if (tab === 'reports') {
         const offset = (reportsPage - 1) * ADMIN_PAGE_SIZE;
         const reps = await getReports({ limit: ADMIN_PAGE_SIZE + 1, offset });
+        if (seq !== loadSeqRef.current) return;
         setReports(reps.slice(0, ADMIN_PAGE_SIZE));
         setReportsHasMore(reps.length > ADMIN_PAGE_SIZE);
       }
     } catch (err: any) {
+      if (seq !== loadSeqRef.current) return;
       console.error('Admin data fetch error:', err);
       showError(err.message || (lang === 'bn' ? 'ডাটা লোড করতে সমস্যা হয়েছে।' : 'Failed to load moderation data.'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  };
+  }, [approvalsPage, requestsPage, usersPage, reportsPage, debouncedUserQuery, lang]);
 
   useEffect(() => {
-    if (isAdminOrMod) {
+    if (!authLoading && isAdminOrMod) {
       loadData(activeTab);
     }
-  }, [activeTab, isAdminOrMod, approvalsPage, requestsPage, usersPage, reportsPage, debouncedUserQuery]);
+  }, [authLoading, activeTab, isAdminOrMod, loadData]);
 
   // Actions: Approvals
   const handleApprove = async (book: Book) => {
@@ -392,6 +402,14 @@ export const AdminScreen: React.FC = () => {
       setExportingBackup(false);
     }
   };
+
+  if (authLoading && !user) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-20 flex justify-center">
+        <BookOpeningLoader size="md" />
+      </div>
+    );
+  }
 
   if (!user) {
     return (

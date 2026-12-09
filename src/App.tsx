@@ -15,6 +15,7 @@ import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
+import { emitBooksChanged } from './api/cache';
 import type { Book, Announcement } from './types';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
@@ -30,15 +31,72 @@ const DemandScreen      = lz(() => import('./components/screens/DemandScreen'), 
 const ProfileScreen     = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
 const AdminScreen       = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
+type AppTab = 'home' | 'browse' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin';
+
+const VALID_TABS: ReadonlySet<string> = new Set([
+  'home',
+  'browse',
+  'collections',
+  'demand',
+  'upload',
+  'library',
+  'profile',
+  'admin',
+]);
+
+function parseInitialRoute(): {
+  tab: AppTab;
+  browseCategory: string;
+  collectionKey: string | null;
+  resolvingBookRoute: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { tab: 'home', browseCategory: '', collectionKey: null, resolvingBookRoute: false };
+  }
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  const [path, queryStr] = rawHash.split('?');
+  const cleanPath = (path || '').toLowerCase();
+
+  if (cleanPath.startsWith('read/') || cleanPath.startsWith('book/')) {
+    const id = rawHash.split('/')[1]?.split('?')[0];
+    if (id) {
+      return { tab: 'home', browseCategory: '', collectionKey: null, resolvingBookRoute: true };
+    }
+  }
+
+  if (cleanPath.startsWith('collection/')) {
+    const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    if (key) {
+      return { tab: 'collections', browseCategory: '', collectionKey: key, resolvingBookRoute: false };
+    }
+  }
+
+  if (cleanPath === 'browse') {
+    let cat = '';
+    if (queryStr) {
+      try {
+        cat = new URLSearchParams(queryStr).get('cat') || '';
+      } catch {}
+    }
+    return { tab: 'browse', browseCategory: cat, collectionKey: null, resolvingBookRoute: false };
+  }
+
+  const tab = (cleanPath === '' ? 'home' : VALID_TABS.has(cleanPath) ? cleanPath : 'home') as AppTab;
+  return { tab, browseCategory: '', collectionKey: null, resolvingBookRoute: false };
+}
+
 function MainApp() {
   const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
   const { t, lang, toggleLang } = useI18n();
 
-  const [currentTab, setCurrentTab] = useState<'home' | 'browse' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin'>('home');
+  const initialRoute = useRef(parseInitialRoute()).current;
+
+  const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
-  const [browseCategory, setBrowseCategory] = useState<string>('');
-  const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(null);
+  const [resolvingRoute, setResolvingRoute] = useState<boolean>(initialRoute.resolvingBookRoute);
+  const [browseCategory, setBrowseCategory] = useState<string>(initialRoute.browseCategory);
+  const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(initialRoute.collectionKey);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
@@ -50,6 +108,7 @@ function MainApp() {
   authRef.current = { user, isAdminOrMod, authLoading };
   const titlesRef = useRef(t.titles);
   titlesRef.current = t.titles;
+  const syncSeqRef = useRef(0);
 
   // Keep browser tab title strictly synced with active language & route
   useEffect(() => {
@@ -76,7 +135,15 @@ function MainApp() {
 
   // Fetch active announcement once
   useEffect(() => {
-    getActiveAnnouncement().then(setAnnouncement).catch(console.warn);
+    let active = true;
+    getActiveAnnouncement()
+      .then((a) => {
+        if (active) setAnnouncement(a);
+      })
+      .catch(console.warn);
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Admin route guard effect
@@ -89,7 +156,7 @@ function MainApp() {
     }
   }, [currentTab, authLoading, user?.id, isAdminOrMod, openAuthModal]);
 
-  // Monitor hash, browser history and network status
+  // Monitor hash and network status cleanly (single listener, serialized async resolution)
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
@@ -97,15 +164,16 @@ function MainApp() {
     window.addEventListener('offline', handleOffline);
 
     const syncHash = async () => {
+      const seq = ++syncSeqRef.current;
       const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
-      const [path] = rawHash.split('?');
-      const cleanPath = path.toLowerCase();
+      const [path, queryStr] = rawHash.split('?');
+      const cleanPath = (path || '').toLowerCase();
 
       // Check if it's an in-app PDF reader route: read/:id
       if (cleanPath.startsWith('read/')) {
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
-          const cached =
+          const cachedBook =
             (readingBookRef.current && String(readingBookRef.current.id) === String(bookId)
               ? readingBookRef.current
               : null) ||
@@ -113,25 +181,31 @@ function MainApp() {
               ? selectedBookRef.current
               : null);
 
-          if (cached) {
-            selectedBookRef.current = cached;
-            setSelectedBook(cached);
-            readingBookRef.current = cached;
-            setReadingBook(cached);
+          if (cachedBook) {
+            selectedBookRef.current = cachedBook;
+            setSelectedBook(cachedBook);
+            readingBookRef.current = cachedBook;
+            setReadingBook(cachedBook);
+            setResolvingRoute(false);
             return;
           }
 
+          setResolvingRoute(true);
           try {
             const fetched = await getBookById(bookId);
+            if (seq !== syncSeqRef.current) return;
             if (fetched) {
               selectedBookRef.current = fetched;
               setSelectedBook(fetched);
               readingBookRef.current = fetched;
               setReadingBook(fetched);
+              setResolvingRoute(false);
               return;
             }
           } catch (e) {
             console.warn('Failed to load book for reader route:', e);
+          } finally {
+            if (seq === syncSeqRef.current) setResolvingRoute(false);
           }
         }
       }
@@ -143,26 +217,33 @@ function MainApp() {
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
           if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
-            if (!selectedBook || String(selectedBook.id) !== String(bookId)) {
-              setSelectedBook(selectedBookRef.current);
-            }
+            setSelectedBook(selectedBookRef.current);
+            setResolvingRoute(false);
             document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | e-bookBd`;
             return;
           }
 
+          setResolvingRoute(true);
           try {
             const fetched = await getBookById(bookId);
+            if (seq !== syncSeqRef.current) return;
             if (fetched) {
               selectedBookRef.current = fetched;
               setSelectedBook(fetched);
+              setResolvingRoute(false);
               document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | e-bookBd`;
               return;
             }
           } catch (e) {
             console.warn('Failed to load book from route:', e);
+          } finally {
+            if (seq === syncSeqRef.current) setResolvingRoute(false);
           }
         }
       }
+
+      if (seq !== syncSeqRef.current) return;
+      setResolvingRoute(false);
 
       // Check if it's a collection detail route: collection/:idOrSlug
       if (cleanPath.startsWith('collection/')) {
@@ -180,8 +261,8 @@ function MainApp() {
       }
 
       // Check for standard tabs
-      if (['home', 'browse', 'collections', 'demand', 'upload', 'library', 'profile', 'admin'].includes(cleanPath) || cleanPath === '') {
-        const targetTab = (cleanPath === '' ? 'home' : cleanPath) as any;
+      if (VALID_TABS.has(cleanPath) || cleanPath === '') {
+        const targetTab = (cleanPath === '' ? 'home' : cleanPath) as AppTab;
 
         // Security check for admin route
         if (targetTab === 'admin') {
@@ -201,38 +282,42 @@ function MainApp() {
 
         if (targetTab !== 'browse') {
           setBrowseCategory('');
-        }
-        if (targetTab !== 'collections') {
-          setActiveCollectionKey(null);
+        } else if (queryStr) {
+          try {
+            const cat = new URLSearchParams(queryStr).get('cat') || '';
+            setBrowseCategory(cat);
+          } catch {}
         } else {
-          setActiveCollectionKey(null);
+          setBrowseCategory('');
         }
+        setActiveCollectionKey(null);
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
         setSelectedBook(null);
         readingBookRef.current = null;
         setReadingBook(null);
-        document.title = titlesRef.current[targetTab as keyof typeof titlesRef.current] || titlesRef.current.home;
+        document.title = titlesRef.current[targetTab] || titlesRef.current.home;
       }
     };
 
     window.addEventListener('hashchange', syncHash);
-    window.addEventListener('popstate', syncHash);
-    syncHash();
+    if (initialRoute.resolvingBookRoute) {
+      void syncHash();
+    }
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('hashchange', syncHash);
-      window.removeEventListener('popstate', syncHash);
     };
-  }, [openAuthModal]);
+  }, [openAuthModal, initialRoute.resolvingBookRoute]);
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
     setBrowseCategory('');
     readingBookRef.current = null;
     setReadingBook(null);
+    setResolvingRoute(false);
     selectedBookRef.current = book;
     setSelectedBook(book);
     document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
@@ -244,6 +329,7 @@ function MainApp() {
   }, []);
 
   const handleOpenReader = useCallback((book: Book) => {
+    setResolvingRoute(false);
     selectedBookRef.current = book;
     setSelectedBook(book);
     readingBookRef.current = book;
@@ -296,6 +382,7 @@ function MainApp() {
 
     selectedBookRef.current = null;
     setSelectedBook(null);
+    setResolvingRoute(false);
     if (tab === 'browse') {
       setBrowseCategory('');
     }
@@ -303,9 +390,9 @@ function MainApp() {
       setActiveCollectionKey(null);
     }
     if (tab === 'home' && currentTab === 'home') {
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     }
-    setCurrentTab(tab as any);
+    setCurrentTab(tab as AppTab);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -337,7 +424,11 @@ function MainApp() {
             </div>
           }
         >
-          {selectedBook ? (
+          {resolvingRoute && !selectedBook ? (
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center">
+              <BookOpeningLoader size="md" />
+            </div>
+          ) : selectedBook ? (
             <div className="animate-fade-in" key={selectedBook.id}>
               <BookDetailScreen
                 key={selectedBook.id}

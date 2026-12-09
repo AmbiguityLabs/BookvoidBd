@@ -78,6 +78,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     user,
     token,
     role,
+    isLoading: authLoading,
     isAdminOrMod,
     signOut,
     openAuthModal,
@@ -152,9 +153,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const userRole = user?.role;
   const langRef = useRef(lang);
   langRef.current = lang;
+  const statsSeqRef = useRef(0);
+  const collsSeqRef = useRef(0);
+  const uploadsSeqRef = useRef(0);
 
   // Fetch cached user statistics summary
   const fetchStatsSummary = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++statsSeqRef.current;
     if (!uid) {
       setStatsLoading(false);
       return;
@@ -166,6 +172,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     try {
       const isStaff = userRole === 'admin' || userRole === 'moderator';
       const summary = await getUserStatsSummary(uid, isStaff);
+      if (seq !== statsSeqRef.current) return;
       setUploadCount(summary.uploadCount);
       setBookmarkCount(summary.bookmarkCount);
       setRequestCount(summary.requestCount);
@@ -175,15 +182,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         setPendingBooksCount(summary.pendingBooksCount);
       }
     } catch (err: any) {
+      if (seq !== statsSeqRef.current) return;
       console.error('Error fetching profile data:', err);
       setStatsError(langRef.current === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load stats.');
     } finally {
-      setStatsLoading(false);
+      if (seq === statsSeqRef.current) setStatsLoading(false);
     }
-  }, [uid, userRole]);
+  }, [authLoading, uid, userRole]);
 
   // Fetch user's collections summary (non-blocking)
   const fetchCollectionsSummary = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++collsSeqRef.current;
     if (!uid) {
       setOwnedCollections([]);
       setSavedCollectionsCount(0);
@@ -191,18 +201,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
     try {
       const res = await getMyCollections(uid);
+      if (seq !== collsSeqRef.current) return;
       setOwnedCollections(res.owned);
       setSavedCollectionsCount(res.saved.length);
     } catch {
-      setOwnedCollections([]);
-      setSavedCollectionsCount(0);
+      if (seq === collsSeqRef.current) {
+        setOwnedCollections([]);
+        setSavedCollectionsCount(0);
+      }
     }
-  }, [uid]);
+  }, [authLoading, uid]);
 
   // Fetch live daily quota from Worker (non-blocking)
   useEffect(() => {
-    if (!uid || !token) {
-      setQuota(null);
+    if (authLoading || !uid || !token) {
+      if (!uid) setQuota(null);
       return;
     }
     let active = true;
@@ -216,10 +229,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     return () => {
       active = false;
     };
-  }, [uid, token]);
+  }, [authLoading, uid, token]);
 
   // Fetch paginated uploaded books
   const fetchUploadedBooks = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++uploadsSeqRef.current;
     if (!uid) {
       setUploadedBooks([]);
       setUploadsHasMore(false);
@@ -235,33 +250,55 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         offset,
         status: activeUploadFilter === 'all' ? undefined : activeUploadFilter,
       });
+      if (seq !== uploadsSeqRef.current) return;
       setUploadedBooks(rows.slice(0, UPLOADS_PAGE_SIZE));
       setUploadsHasMore(rows.length > UPLOADS_PAGE_SIZE);
     } catch (e: any) {
       console.warn('Could not load user uploads:', e);
     } finally {
-      setUploadsLoading(false);
+      if (seq === uploadsSeqRef.current) setUploadsLoading(false);
     }
-  }, [uid, activeUploadFilter, uploadsPage]);
+  }, [authLoading, uid, activeUploadFilter, uploadsPage]);
 
   useEffect(() => {
-    fetchStatsSummary();
-    fetchCollectionsSummary();
-  }, [fetchStatsSummary, fetchCollectionsSummary]);
+    if (!authLoading) {
+      fetchStatsSummary();
+      fetchCollectionsSummary();
+    }
+  }, [authLoading, fetchStatsSummary, fetchCollectionsSummary]);
 
   useEffect(() => {
-    fetchUploadedBooks();
-  }, [fetchUploadedBooks]);
+    if (!authLoading) fetchUploadedBooks();
+  }, [authLoading, fetchUploadedBooks]);
+
+  const fetchStatsRef = useRef(fetchStatsSummary);
+  fetchStatsRef.current = fetchStatsSummary;
+  const fetchUploadsRef = useRef(fetchUploadedBooks);
+  fetchUploadsRef.current = fetchUploadedBooks;
+  const fetchCollsRef = useRef(fetchCollectionsSummary);
+  fetchCollsRef.current = fetchCollectionsSummary;
 
   useEffect(() => {
     const handleBooksChanged = () => {
-      fetchStatsSummary();
-      fetchUploadedBooks();
-      fetchCollectionsSummary();
+      fetchStatsRef.current();
+      fetchUploadsRef.current();
+      fetchCollsRef.current();
+    };
+    const handleCollsChanged = () => {
+      fetchCollsRef.current();
+    };
+    const handleReqsChanged = () => {
+      fetchStatsRef.current();
     };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
-    return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
-  }, [fetchStatsSummary, fetchUploadedBooks, fetchCollectionsSummary]);
+    window.addEventListener('ebookbd:collections_changed', handleCollsChanged);
+    window.addEventListener('ebookbd:requests_changed', handleReqsChanged);
+    return () => {
+      window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
+      window.removeEventListener('ebookbd:collections_changed', handleCollsChanged);
+      window.removeEventListener('ebookbd:requests_changed', handleReqsChanged);
+    };
+  }, []);
 
   // Sync edit form with user details
   useEffect(() => {
@@ -726,7 +763,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       {/* ===================================================================== */}
       {/* GUEST / SIGNED-OUT STATE                                              */}
       {/* ===================================================================== */}
-      {!user ? (
+      {authLoading && !user ? (
+        <div className="py-20 flex justify-center">
+          <BookOpeningLoader size="md" />
+        </div>
+      ) : !user ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl mx-auto w-full my-2">
           <section className="lg:col-span-7 p-7 sm:p-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] flex flex-col items-start text-left gap-5">
             <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] border border-[var(--brand)]/20 text-[var(--brand)] flex items-center justify-center">

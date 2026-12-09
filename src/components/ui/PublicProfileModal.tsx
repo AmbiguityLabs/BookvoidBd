@@ -50,16 +50,21 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
+  const headerSeqRef = useRef(0);
+  const booksSeqRef = useRef(0);
+
   useEffect(() => {
+    if (searchQuery === debouncedSearch) return;
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
       setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearch]);
 
   const fetchHeaderData = useCallback(async () => {
     if (!uploaderId) return;
+    const seq = ++headerSeqRef.current;
 
     setLoading(true);
     setError(null);
@@ -70,6 +75,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
         getPublicProfile(uploaderId),
         getPublicUploaderStats(uploaderId),
       ]);
+      if (seq !== headerSeqRef.current) return;
 
       const resolvedProfile = profileData || {
         id: uploaderId,
@@ -81,6 +87,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
       setProfile(resolvedProfile);
       setStats(uploaderStats);
     } catch (err: any) {
+      if (seq !== headerSeqRef.current) return;
       console.warn('Error fetching public uploader profile:', err);
       setError(
         lang === 'bn'
@@ -88,12 +95,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
           : 'Could not load contributor profile.'
       );
     } finally {
-      setLoading(false);
+      if (seq === headerSeqRef.current) setLoading(false);
     }
   }, [uploaderId, uploaderNameFallback, lang]);
 
   const fetchBooksPage = useCallback(async () => {
     if (!uploaderId) return;
+    const seq = ++booksSeqRef.current;
 
     setBooksLoading(true);
     try {
@@ -103,22 +111,29 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
         offset,
         q: debouncedSearch,
       });
+      if (seq !== booksSeqRef.current) return;
       setBooks(rows.slice(0, BOOKS_PAGE_SIZE));
       setHasMore(rows.length > BOOKS_PAGE_SIZE);
     } catch (err) {
+      if (seq !== booksSeqRef.current) return;
       console.warn('Error fetching public uploader books page:', err);
       setBooks([]);
       setHasMore(false);
     } finally {
-      setBooksLoading(false);
+      if (seq === booksSeqRef.current) setBooksLoading(false);
     }
   }, [uploaderId, currentPage, debouncedSearch]);
 
   useEffect(() => {
-    if (isOpen && uploaderId) {
+    if (!isOpen) {
       setSearchQuery('');
       setDebouncedSearch('');
       setCurrentPage(1);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && uploaderId) {
       fetchHeaderData();
     }
   }, [isOpen, uploaderId, fetchHeaderData]);

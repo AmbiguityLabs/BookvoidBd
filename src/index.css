@@ -189,6 +189,9 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    overflow-x: clip;
+    max-width: 100%;
+    scroll-behavior: smooth;
   }
 
   html[lang="bn"] {
@@ -200,6 +203,8 @@
     color: var(--text-primary);
     line-height: 1.65;
     min-height: 100vh;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   h1, h2, h3 {
@@ -248,18 +253,12 @@
 
 @media (hover: hover) {
   .book-cover-depth {
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .group:hover .book-cover-depth,
   .book-cover-depth:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 24px -6px rgba(24, 24, 27, 0.2), 0 4px 8px -2px rgba(24, 24, 27, 0.08);
-  }
-
-  .dark .group:hover .book-cover-depth,
-  .dark .book-cover-depth:hover {
-    box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.78), 0 4px 10px 0 rgba(0, 0, 0, 0.52);
+    transform: translate3d(0, -2px, 0);
   }
 }
 
@@ -312,6 +311,58 @@
 
 .animate-scale-in {
   animation: scale-in 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes hero-slide-next {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hero-slide-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-hero-next {
+  animation: hero-slide-next 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-hero-prev {
+  animation: hero-slide-prev 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Smooth Scroll-Triggered Reveal (compositor-only opacity + transform) */
+.scroll-reveal {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition:
+    opacity 260ms ease-out,
+    transform 260ms ease-out;
+}
+
+.scroll-reveal-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 /* Subtle Tactile Press */

@@ -13,7 +13,7 @@ import {
   completeUpload,
   adminApproveBook,
 } from '../../api/worker';
-import { getCategories, supabase } from '../../api/supabase';
+import { getCategories, ensureUserCategory, supabase } from '../../api/supabase';
 import { subscribeCacheKey } from '../../api/cache';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
@@ -33,7 +33,6 @@ import {
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
-import { Select } from '../ui/Select';
 import { Checkbox } from '../ui/Checkbox';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
@@ -51,6 +50,7 @@ import {
   Copy,
   Check,
   Upload,
+  Plus,
 } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
@@ -115,6 +115,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const coverZoneRef = useRef<HTMLDivElement | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [showAllCats, setShowAllCats] = useState(false);
 
   // Page count state for accurate upload manuscript syncing
   const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
@@ -504,7 +505,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       errors.description = lang === 'bn' ? 'বিবরণ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে' : 'Description cannot exceed 1000 characters';
     }
 
-    if (!category.trim()) errors.category = lang === 'bn' ? 'ক্যাটাগরি নির্বাচন করুন' : 'Category is required';
+    if (!category.trim()) {
+      errors.category = t.upload?.categoryRequired || (lang === 'bn' ? 'ক্যাটাগরি নির্বাচন বা লিখুন' : 'Category is required');
+    } else if (category.trim().length > 50) {
+      errors.category = lang === 'bn' ? 'ক্যাটাগরি সর্বোচ্চ ৫০ অক্ষরের হতে পারবে' : 'Category cannot exceed 50 characters';
+    }
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
     if (!coverResult && !matchedSession?.meta?.coverPublicUrl) {
       errors.cover =
@@ -534,8 +539,22 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
     abortControllerRef.current = new AbortController();
 
-    const selectedCatObj = categories.find((c) => c.name === category);
-    const catId = selectedCatObj?.id;
+    const cleanCatInput = category.trim();
+    const matchedLocal = categories.find(
+      (c) => c.name.trim().toLowerCase() === cleanCatInput.toLowerCase()
+    );
+    let resolvedCatName = matchedLocal?.name || cleanCatInput;
+    let catId: number | undefined = matchedLocal?.id ?? undefined;
+
+    if (!catId) {
+      try {
+        const resolved = await ensureUserCategory(cleanCatInput);
+        resolvedCatName = resolved.name;
+        catId = resolved.id;
+      } catch {
+        // Fallback smoothly to string category
+      }
+    }
 
     const fingerprint = getFileFingerprint(file!);
     activeFingerprintRef.current = fingerprint;
@@ -630,7 +649,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               head: currentHead,
               title: title.trim(),
               author: author.trim(),
-              category: category.trim(),
+              category: resolvedCatName,
               category_id: catId,
               description: description.trim() || undefined,
               cover_url: coverPublicUrl,
@@ -687,7 +706,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           meta: {
             title: title.trim(),
             author: author.trim(),
-            category: category.trim(),
+            category: resolvedCatName,
             description: description.trim() || undefined,
             coverPublicUrl,
           },
@@ -1337,26 +1356,125 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Select
-              label={`${t.upload?.category || 'Category'} *`}
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              options={
-                categories.length > 0
-                  ? categories.map((c) => ({ value: c.name, label: c.name }))
-                  : [
-                      { value: 'literature', label: 'Literature' },
-                      { value: 'novel', label: 'Novel' },
-                      { value: 'poetry', label: 'Poetry' },
-                      { value: 'science', label: 'Science' },
-                      { value: 'history', label: 'History' },
-                    ]
-              }
-              error={formErrors.category}
-              required
-            />
-          </div>
+          {/* Flexible Existing or Custom Category Picker */}
+          {(() => {
+            const cleanCat = category.trim();
+            const fallbackCatNames = ['Literature', 'Novel', 'Poetry', 'Science', 'History'];
+            const availableCats: Array<{ name: string; id?: number }> =
+              categories.length > 0
+                ? categories
+                : fallbackCatNames.map((n) => ({ name: n }));
+            const lowerTyped = cleanCat.toLowerCase();
+            const exactExisting = availableCats.find(
+              (c) => c.name.trim().toLowerCase() === lowerTyped
+            );
+            const filteredCats =
+              cleanCat && !exactExisting
+                ? availableCats.filter((c) => c.name.toLowerCase().includes(lowerTyped))
+                : availableCats;
+            const displayedCats = showAllCats ? filteredCats : filteredCats.slice(0, 12);
+
+            return (
+              <div className="flex flex-col gap-2.5 min-w-0">
+                <div className="flex items-end gap-2">
+                  <div className="flex-1 min-w-0">
+                    <Input
+                      label={`${t.upload?.category || 'Topic / Category'} *`}
+                      placeholder={
+                        t.upload?.customCategoryPlaceholder ||
+                        (lang === 'bn'
+                          ? 'বিভাগ লিখুন বা নিচ থেকে বাছাই করুন...'
+                          : 'Pick below or type a new custom category...')
+                      }
+                      value={category}
+                      maxLength={50}
+                      onChange={(e) => {
+                        setCategory(e.target.value);
+                        if (formErrors.category) {
+                          setFormErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.category;
+                            return next;
+                          });
+                        }
+                      }}
+                      error={formErrors.category}
+                      required
+                    />
+                  </div>
+                  {category && (
+                    <button
+                      type="button"
+                      onClick={() => setCategory('')}
+                      aria-label={lang === 'bn' ? 'ক্যাটাগরি মুছুন' : 'Clear category'}
+                      title={lang === 'bn' ? 'মুছে নতুন লিখুন' : 'Clear to type custom'}
+                      className="min-h-[42px] px-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--brand)] text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">{lang === 'bn' ? 'নতুন' : 'Clear'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {cleanCat && !exactExisting && (
+                  <p className="text-xs text-[var(--brand)] font-medium inline-flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {t.upload?.customCategoryNotice
+                        ? t.upload.customCategoryNotice(cleanCat)
+                        : lang === 'bn'
+                        ? `"${cleanCat}" নতুন কাস্টম ক্যাটাগরি হিসেবে যুক্ত হবে।`
+                        : `"${cleanCat}" will be added as a custom category.`}
+                    </span>
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {displayedCats.map((c) => {
+                    const selected = cleanCat.toLowerCase() === c.name.trim().toLowerCase();
+                    return (
+                      <button
+                        key={c.id ?? c.name}
+                        type="button"
+                        onClick={() => {
+                          setCategory(c.name);
+                          if (formErrors.category) {
+                            setFormErrors((prev) => {
+                              const next = { ...prev };
+                              delete next.category;
+                              return next;
+                            });
+                          }
+                        }}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)] font-semibold'
+                            : 'bg-[var(--surface-subtle)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]'
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                  {filteredCats.length > 12 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCats((v) => !v)}
+                      className="min-h-[32px] px-2.5 py-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                    >
+                      {showAllCats
+                        ? lang === 'bn'
+                          ? 'কম দেখুন'
+                          : 'Show less'
+                        : lang === 'bn'
+                        ? `সব দেখুন (${formatNumber(filteredCats.length)})`
+                        : `Show all (${filteredCats.length})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <Textarea
             label={t.upload?.description || 'Overview & Notes (Optional)'}

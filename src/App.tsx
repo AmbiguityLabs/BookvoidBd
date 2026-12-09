@@ -510,7 +510,7 @@ function MainApp() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
+    <div className="min-h-screen w-full min-w-0 overflow-x-clip flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
       {/* Offline Alert if user loses connection */}
       {isOffline && <OfflineBanner />}
 
@@ -528,7 +528,7 @@ function MainApp() {
       />
 
       {/* Main Content Area with responsive skeleton fallback */}
-      <main className="flex-1 w-full" id="main-content">
+      <main className="flex-1 w-full min-w-0" id="main-content">
         <Suspense
           fallback={
             <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center">
@@ -541,7 +541,7 @@ function MainApp() {
               <BookOpeningLoader size="md" />
             </div>
           ) : selectedBook ? (
-            <div className="animate-fade-in" key={selectedBook.id}>
+            <div className="animate-fade-in min-w-0" key={selectedBook.id}>
               <BookDetailScreen
                 key={selectedBook.id}
                 book={selectedBook}
@@ -551,7 +551,7 @@ function MainApp() {
               />
             </div>
           ) : (
-            <div className="animate-fade-in" key={currentTab}>
+            <div className="animate-fade-in min-w-0" key={currentTab}>
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}

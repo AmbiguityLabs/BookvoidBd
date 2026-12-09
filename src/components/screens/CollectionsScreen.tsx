@@ -4,14 +4,21 @@ import {
   ArrowUp,
   ArrowDown,
   Bookmark,
+  BookMarked,
+  BookOpen,
   Check,
+  Clock,
   Edit3,
+  Globe,
+  Layers,
+  LayoutGrid,
   ListVideo,
   Play,
   Plus,
   Search,
   Share2,
   Trash2,
+  User,
 } from 'lucide-react';
 import type {
   Book,
@@ -546,7 +553,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     const isResuming = Boolean(resumeTarget && resumeTarget.page > 1);
 
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
+      <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-16 flex flex-col gap-6">
         {toastMsg && (
           <div
             role="status"
@@ -616,9 +623,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             )}
 
             {/* Video-Playlist Inspired 2-Column Split: Left Sticky Playlist Card + Right Episode Queue */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start min-w-0">
               {/* Left Sticky Playlist Summary Hub */}
-              <aside className="lg:col-span-4 lg:sticky lg:top-20 rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden flex flex-col">
+              <aside className="lg:col-span-4 min-w-0 w-full lg:sticky lg:top-20 rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden flex flex-col">
                 <div className="bg-[var(--surface-subtle)] border-b border-[var(--line)]">
                   <CollectionSpineStack
                     collection={activeCollection}
@@ -770,7 +777,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               </aside>
 
               {/* Right Column: Numbered Playlist Queue */}
-              <section className="lg:col-span-8 flex flex-col gap-4">
+              <section className="lg:col-span-8 min-w-0 w-full flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
                   <div className="flex items-baseline gap-2.5">
                     <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)]">
@@ -1077,7 +1084,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   // RENDER: BOOKLIST DIRECTORY VIEW (#/collections)
   // ═════════════════════════════════════════════════════════════
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-10 pb-24 sm:pb-16 flex flex-col gap-7">
+    <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-10 pb-24 sm:pb-16 flex flex-col gap-7">
       {toastMsg && (
         <div
           role="status"
@@ -1088,17 +1095,17 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       )}
 
       {/* Editorial Playlist Directory Header */}
-      <section className="flex flex-col gap-5 pb-6 border-b border-[var(--line)]">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="flex flex-col gap-1 max-w-2xl">
+      <section className="flex flex-col gap-5 pb-6 border-b border-[var(--line)] min-w-0">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 min-w-0">
+          <div className="flex flex-col gap-1 max-w-2xl min-w-0">
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)] [text-wrap:balance]">
               {t.collections.title}
             </h1>
             <p className="text-sm text-[var(--muted)]">{t.collections.subtitle}</p>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full md:w-auto">
-            <div className="relative flex-1 md:w-[260px]">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto min-w-0">
+            <div className="relative flex-1 min-w-[160px] md:w-[260px]">
               <Search
                 className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
@@ -1133,82 +1140,129 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           </div>
         </div>
 
-        {/* Scope + Playlist Type Filter + Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Icon-First Scope + Playlist Type Filter + Sort */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 w-full min-w-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
             {/* Scope Toggle: Explore All vs My Booklists */}
-            <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
               {(
                 [
-                  { id: 'public', label: t.collections.scopePublic },
-                  { id: 'mine', label: t.collections.scopeMine },
+                  { id: 'public', label: t.collections.scopePublic, icon: Globe },
+                  { id: 'mine', label: t.collections.scopeMine, icon: User },
                 ] as const
-              ).map((sc) => (
-                <button
-                  key={sc.id}
-                  type="button"
-                  onClick={() => setDirScope(sc.id)}
-                  className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    dirScope === sc.id
-                      ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {sc.label}
-                </button>
-              ))}
+              ).map((sc) => {
+                const active = dirScope === sc.id;
+                const ScopeIcon = sc.icon;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    aria-label={sc.label}
+                    title={sc.label}
+                    aria-pressed={active}
+                    onClick={() => setDirScope(sc.id)}
+                    className={`min-h-[34px] py-1 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                      active
+                        ? 'px-3 bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
+                        : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <ScopeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {active && (
+                      <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                        {sc.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg overflow-x-auto no-scrollbar">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
               {(
                 [
-                  { id: 'all', label: t.collections.allKinds },
-                  { id: 'series', label: t.collections.kindSeries },
-                  { id: 'curated', label: t.collections.kindCurated },
-                  { id: 'somogro', label: t.collections.kindSomogro },
-                  { id: 'reading_list', label: t.collections.kindReadingList },
-                ] as Array<{ id: CollectionKind | 'all'; label: string }>
+                  { id: 'all', label: t.collections.allKinds, icon: LayoutGrid },
+                  { id: 'series', label: t.collections.kindSeries, icon: Layers },
+                  { id: 'curated', label: t.collections.kindCurated, icon: ListVideo },
+                  { id: 'somogro', label: t.collections.kindSomogro, icon: BookMarked },
+                  { id: 'reading_list', label: t.collections.kindReadingList, icon: Clock },
+                ] as Array<{
+                  id: CollectionKind | 'all';
+                  label: string;
+                  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                }>
               ).map((tab) => {
                 const active = kindFilter === tab.id;
+                const KindIcon = tab.icon;
                 return (
                   <button
                     key={tab.id}
                     type="button"
+                    aria-label={tab.label}
+                    title={tab.label}
+                    aria-pressed={active}
                     onClick={() => setKindFilter(tab.id)}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[34px] py-1 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                       active
-                        ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'px-3 bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                        : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    {tab.label}
+                    <KindIcon
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`}
+                      aria-hidden={true}
+                    />
+                    {active && (
+                      <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                        {tab.label}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
             {(
               [
-                { id: 'popular', label: t.collections.sortPopular },
-                { id: 'newest', label: t.collections.sortNewest },
-                { id: 'books', label: t.collections.sortBooks },
-              ] as Array<{ id: 'popular' | 'newest' | 'books'; label: string }>
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSortBy(s.id)}
-                className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  sortBy === s.id
-                    ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+                { id: 'popular', label: t.collections.sortPopular, icon: Bookmark },
+                { id: 'newest', label: t.collections.sortNewest, icon: Clock },
+                { id: 'books', label: t.collections.sortBooks, icon: BookOpen },
+              ] as Array<{
+                id: 'popular' | 'newest' | 'books';
+                label: string;
+                icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+              }>
+            ).map((s) => {
+              const active = sortBy === s.id;
+              const SortIcon = s.icon;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-label={s.label}
+                  title={s.label}
+                  aria-pressed={active}
+                  onClick={() => setSortBy(s.id)}
+                  className={`min-h-[32px] py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                    active
+                      ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                      : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <SortIcon
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`}
+                    aria-hidden={true}
+                  />
+                  {active && (
+                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                      {s.label}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -1274,9 +1328,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   openCollection(featuredLead);
                 }
               }}
-              className="group grid grid-cols-1 md:grid-cols-12 items-stretch rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors overflow-hidden cursor-pointer"
+              className="group grid grid-cols-1 md:grid-cols-12 items-stretch rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors overflow-hidden cursor-pointer min-w-0"
             >
-              <div className="md:col-span-5 bg-[var(--surface-subtle)] border-b md:border-b-0 md:border-r border-[var(--line)] flex items-center justify-center">
+              <div className="md:col-span-5 min-w-0 bg-[var(--surface-subtle)] border-b md:border-b-0 md:border-r border-[var(--line)] flex items-center justify-center">
                 <CollectionSpineStack
                   collection={featuredLead}
                   size="lg"
@@ -1284,7 +1338,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 />
               </div>
 
-              <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-4">
+              <div className="md:col-span-7 min-w-0 p-6 sm:p-8 flex flex-col justify-between gap-4">
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums flex-wrap">
                     <span className="font-semibold text-[var(--brand)]">

@@ -729,8 +729,8 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       </div>
 
       {/* Mobile Filter Trigger & Compact Category Tabs (< lg) */}
-      <div className="flex flex-col gap-2 lg:hidden">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar">
+      <div className="flex flex-col gap-2 lg:hidden w-full min-w-0">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}

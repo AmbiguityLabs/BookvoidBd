@@ -231,6 +231,35 @@ export async function getPublicCollections(
   });
 }
 
+export async function getPublicCollectionsByOwner(
+  ownerId: string,
+  limit = 12
+): Promise<BookCollection[]> {
+  if (!ownerId) return [];
+  const cacheKey = `collections:owner:${getAuthCacheScope()}:${ownerId}:${limit}`;
+  return cached(cacheKey, 45_000, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('collections')
+        .select(
+          `*, profiles(display_name, avatar_url), collection_books(book_id, position, added_at, books(${BOOK_JOIN_FIELDS}))`
+        )
+        .eq('owner_id', ownerId)
+        .eq('is_public', true)
+        .order('updated_at', { ascending: false })
+        .limit(limit);
+
+      if (error) {
+        if (isMissingSchemaError(error)) return [];
+        throw error;
+      }
+      return (data || []).map(normalizeCollectionRow);
+    } catch {
+      return [];
+    }
+  });
+}
+
 export async function getMyCollections(userId: string): Promise<{
   owned: BookCollection[];
   saved: BookCollection[];

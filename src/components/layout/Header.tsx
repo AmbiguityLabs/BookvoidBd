@@ -1,5 +1,21 @@
-import React from 'react';
-import { Sun, Moon, Upload, User } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Sun,
+  Moon,
+  Upload,
+  User,
+  Home,
+  Compass,
+  Layers,
+  Flame,
+  Library,
+  ShieldCheck,
+  Search,
+  X,
+  Globe,
+  LogIn,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../context/I18nContext';
@@ -19,130 +35,255 @@ export const Header: React.FC<HeaderProps> = ({
   const { isDark, toggleTheme } = useTheme();
   const { t, lang, toggleLang } = useI18n();
 
-  const navItems: Array<{ id: string; label: string }> = [
-    { id: 'home', label: t.nav.home },
-    { id: 'browse', label: t.nav.browse },
-    { id: 'collections', label: t.nav.collections },
-    { id: 'demand', label: t.nav.demand },
-    { id: 'library', label: t.nav.library },
-    ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin }] : []),
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [spotlightQuery, setSpotlightQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      const id = window.setTimeout(() => searchInputRef.current?.focus(), 40);
+      return () => window.clearTimeout(id);
+    }
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSearchOpen]);
+
+  const handleSpotlightSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = spotlightQuery.trim();
+    setIsSearchOpen(false);
+    if (trimmed) {
+      window.location.hash = `#/browse?q=${encodeURIComponent(trimmed)}&sort=relevance`;
+    } else {
+      onNavigate('browse');
+    }
+  };
+
+  const navItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
+    { id: 'home', label: t.nav.home, icon: Home },
+    { id: 'browse', label: t.nav.browse, icon: Compass },
+    { id: 'collections', label: t.nav.collections, icon: Layers },
+    { id: 'demand', label: t.nav.demand, icon: Flame },
+    { id: 'library', label: t.nav.library, icon: Library },
+    ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck }] : []),
   ];
 
+  const isUploadActive = currentTab === 'upload';
+
   return (
-    <header className="sticky top-0 z-30 w-full bg-[var(--surface)]/95 backdrop-blur-xs border-b border-[var(--line)] transition-colors">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8 min-w-0">
+    <header className="sticky top-0 z-30 w-full bg-[var(--surface)] border-b border-[var(--line)]">
+      <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-3 sm:gap-6 min-w-0 relative">
+        {isSearchOpen ? (
+          /* Expanding Spotlight Search Overlay inside Header */
+          <form
+            onSubmit={handleSpotlightSubmit}
+            className="flex items-center gap-2 w-full min-w-0 animate-fade-in"
+            role="search"
+          >
+            <div className="relative flex-1 min-w-0 flex items-center">
+              <Search
+                className="w-4 h-4 text-[var(--brand)] absolute left-3.5 pointer-events-none shrink-0"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={spotlightQuery}
+                onChange={(e) => setSpotlightQuery(e.target.value)}
+                placeholder={t.home.heroSearchPlaceholder}
+                aria-label={t.home.heroSearchPlaceholder}
+                className="w-full h-10 pl-10 pr-9 rounded-full border border-[var(--brand)] bg-[var(--bg)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden shadow-2xs"
+              />
+              {spotlightQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpotlightQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label={t.browse.clearFilters}
+                  className="absolute right-2.5 w-6 h-6 rounded-full text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
 
-        {/* Zone 1: Editorial Wordmark */}
-        <button
-          type="button"
-          onClick={() => onNavigate('home')}
-          className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display leading-none whitespace-nowrap shrink-0 cursor-pointer hover:text-[var(--brand)] transition-colors"
-        >
-          {t.app.name}
-        </button>
+            <button
+              type="submit"
+              aria-label={t.nav.browse}
+              className="min-h-[40px] px-4 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="hidden sm:inline">{t.nav.browse}</span>
+              <Search className="w-4 h-4 sm:hidden" aria-hidden="true" />
+            </button>
 
-        {/* Zone 2: Clean Single-Line Typographic Nav */}
-        <nav
-          aria-label={t.nav.primaryAria}
-          className="hidden md:flex items-center gap-7 text-sm text-[var(--muted)]"
-        >
-          {navItems.map((item) => {
-            const isActive = currentTab === item.id;
-            return (
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(false)}
+              aria-label={t.states.close}
+              title={t.states.close}
+              className="w-10 h-10 rounded-full border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </form>
+        ) : (
+          <>
+            {/* Zone 1: Editorial Wordmark */}
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display leading-none whitespace-nowrap shrink-0 cursor-pointer hover:text-[var(--brand)] transition-colors"
+            >
+              {t.app.name}
+            </button>
+
+            {/* Zone 2: Minimalistic Icon-First Nav (only active item reveals label) */}
+            <nav
+              aria-label={t.nav.primaryAria}
+              className="hidden md:flex items-center gap-1.5 min-w-0"
+            >
+              {navItems.map((item) => {
+                const isActive = currentTab === item.id;
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onNavigate(item.id)}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    title={item.label}
+                    className={`min-h-[38px] rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'px-3.5 bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold border border-[var(--line)]'
+                        : 'w-[38px] px-0 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]/70'
+                    }`}
+                  >
+                    <Icon
+                      strokeWidth={isActive ? 2.15 : 1.75}
+                      className={`w-[17px] h-[17px] shrink-0 ${
+                        isActive ? 'text-[var(--brand)]' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {isActive && (
+                      <span className="text-xs whitespace-nowrap ml-1.5 animate-fade-in">
+                        {item.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Zone 3: Icon-Only Utilities + Search Trigger */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`whitespace-nowrap shrink-0 py-1.5 relative transition-colors cursor-pointer ${
-                  isActive
-                    ? 'text-[var(--ink)] font-semibold'
-                    : 'font-medium hover:text-[var(--ink)]'
-                }`}
+                onClick={() => setIsSearchOpen(true)}
+                aria-label={t.home.heroSearchPlaceholder}
+                title={t.home.heroSearchPlaceholder}
+                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
-                <span>{item.label}</span>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[var(--brand)]"
-                  />
+                <Search className="w-[17px] h-[17px]" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                title={lang === 'en' ? t.profile.languageBn : t.profile.languageEn}
+                aria-label={t.profile.language}
+              >
+                <Globe className="w-[17px] h-[17px]" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? t.profile.lightTheme : t.profile.darkTheme}
+                title={isDark ? t.profile.lightTheme : t.profile.darkTheme}
+                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                {isDark ? (
+                  <Sun className="w-[17px] h-[17px] text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-[17px] h-[17px]" aria-hidden="true" />
                 )}
               </button>
-            );
-          })}
-        </nav>
 
-        {/* Zone 3: Quiet Utilities & Primary Action */}
-        <div className="flex items-center gap-2 shrink-0 flex-nowrap">
-          <button
-            type="button"
-            onClick={toggleLang}
-            className="min-h-[34px] px-2.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            title={lang === 'en' ? t.profile.languageBn : t.profile.languageEn}
-            aria-label={t.profile.language}
-          >
-            {lang === 'en' ? 'বাংলা' : 'EN'}
-          </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('upload')}
+                aria-label={t.nav.upload}
+                title={t.nav.upload}
+                className={`min-h-[36px] rounded-full inline-flex items-center justify-center bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 cursor-pointer ${
+                  isUploadActive ? 'px-3.5' : 'w-9 px-0'
+                }`}
+              >
+                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {isUploadActive && (
+                  <span className="text-xs font-semibold whitespace-nowrap ml-1.5 animate-fade-in">
+                    {t.nav.upload}
+                  </span>
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? t.profile.lightTheme : t.profile.darkTheme}
-            title={isDark ? t.profile.lightTheme : t.profile.darkTheme}
-            className="w-[34px] h-[34px] rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          >
-            {isDark ? (
-              <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            ) : (
-              <Moon className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('upload')}
-            aria-label={t.nav.upload}
-            title={t.nav.upload}
-            className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{t.nav.upload}</span>
-          </button>
-
-          {user ? (
-            <button
-              type="button"
-              onClick={() => onNavigate('profile')}
-              title={user.display_name}
-              aria-label={user.display_name}
-              className="flex items-center gap-1.5 pl-2 ml-0.5 border-l border-[var(--line)] py-0.5 shrink-0 cursor-pointer group"
-            >
-              {user.avatar_url ? (
-                <img
-                  src={user.avatar_url}
-                  alt={user.display_name}
-                  referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-full object-cover border border-[var(--line)] shrink-0"
-                />
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('profile')}
+                  title={user.display_name}
+                  aria-label={user.display_name}
+                  className={`ml-0.5 rounded-full inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                    currentTab === 'profile'
+                      ? 'pl-1 pr-2.5 py-0.5 bg-[var(--surface-subtle)] border border-[var(--brand)]'
+                      : 'p-0.5 hover:opacity-90'
+                  }`}
+                >
+                  {user.avatar_url ? (
+                    <img
+                      src={user.avatar_url}
+                      alt={user.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-full object-cover border border-[var(--line)] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-xs flex items-center justify-center shrink-0">
+                      {user.display_name?.charAt(0) || user.username?.charAt(0) || <User className="w-3.5 h-3.5" />}
+                    </div>
+                  )}
+                  {currentTab === 'profile' && (
+                    <span className="text-xs font-semibold text-[var(--ink)] whitespace-nowrap ml-1.5 animate-fade-in">
+                      {t.nav.profile}
+                    </span>
+                  )}
+                </button>
               ) : (
-                <div className="w-7 h-7 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-xs flex items-center justify-center shrink-0">
-                  {user.display_name?.charAt(0) || user.username?.charAt(0) || <User className="w-3.5 h-3.5" />}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  aria-label={t.profile.login}
+                  title={t.profile.login}
+                  className="w-9 h-9 rounded-full text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                </button>
               )}
-              <span className="hidden lg:inline text-xs font-medium text-[var(--muted)] group-hover:text-[var(--ink)] max-w-[90px] truncate whitespace-nowrap transition-colors">
-                {user.display_name}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openAuthModal('signin')}
-              className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-medium text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {t.profile.login}
-            </button>
-          )}
-        </div>
-
+            </div>
+          </>
+        )}
       </div>
     </header>
   );

@@ -86,12 +86,12 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none"
         aria-hidden="true"
       />
-      <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/80 text-white backdrop-blur-xs text-[11px] font-semibold tabular-nums shadow-xs">
+      <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/88 text-white text-[11px] font-semibold tabular-nums shadow-xs">
         <ListVideo className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>{t.collections.booksCount(formatNumber(collection.book_count))}</span>
       </div>
-      <div className="absolute inset-0 z-10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1110]/80 text-white text-xs font-semibold backdrop-blur-xs shadow-sm">
+      <div className="hidden sm:flex absolute inset-0 z-10 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1110]/88 text-white text-xs font-semibold shadow-sm">
           <Play className="w-3 h-3 fill-current" aria-hidden="true" />
           <span>{t.collections.startPlaylist}</span>
         </span>
@@ -233,11 +233,11 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
     <button
       type="button"
       onClick={() => onSelect(collection)}
-      className="group text-left rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors duration-150 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
+      className="group w-full min-w-0 text-left rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors duration-150 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)]"
     >
       <CollectionSpineStack collection={collection} size="md" />
 
-      <div className="p-4 flex flex-col gap-2 flex-1 justify-between">
+      <div className="p-4 flex flex-col gap-2 flex-1 justify-between min-w-0 w-full">
         <div className="flex flex-col gap-1.5">
           {/* Quiet unboxed metadata line */}
           <div className="flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums min-w-0">

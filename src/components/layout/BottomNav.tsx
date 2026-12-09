@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Home,
-  Search,
+  Compass,
   Layers,
   Flame,
   Library,
@@ -23,7 +23,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
 
   const navItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
     { id: 'home', label: t.nav.home, icon: Home },
-    { id: 'browse', label: t.nav.browse, icon: Search },
+    { id: 'browse', label: t.nav.browse, icon: Compass },
     { id: 'collections', label: t.nav.collections, icon: Layers },
     { id: 'demand', label: t.nav.demand, icon: Flame },
     { id: 'library', label: t.nav.library, icon: Library },
@@ -34,9 +34,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
   return (
     <nav
       aria-label={t.nav.mobileAria}
-      className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--surface)]/95 backdrop-blur-xs border-t border-[var(--line)] px-1.5 pb-[max(env(safe-area-inset-bottom),0.25rem)] pt-1 transition-colors"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--surface)] border-t border-[var(--line)] px-2 pb-[max(env(safe-area-inset-bottom),0.3rem)] pt-1.5"
     >
-      <div className="flex items-center justify-around max-w-lg mx-auto">
+      <div className="flex items-center justify-between gap-1 max-w-lg mx-auto min-w-0">
         {navItems.map((item) => {
           const isActive = currentTab === item.id;
           const Icon = item.icon;
@@ -45,26 +45,25 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center flex-1 min-h-[44px] py-0.5 px-1 relative transition-colors cursor-pointer ${
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
+              title={item.label}
+              className={`min-h-[44px] h-11 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer min-w-0 ${
                 isActive
-                  ? 'text-[var(--brand)] font-semibold'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  ? 'flex-[2] px-3 bg-[var(--brand-50)] text-[var(--brand)] font-semibold border border-[var(--brand)]/25'
+                  : 'flex-1 px-0 text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-[var(--brand)]"
-                />
-              )}
               <Icon
-                strokeWidth={isActive ? 2.15 : 1.75}
-                className="w-5 h-5"
+                strokeWidth={isActive ? 2.2 : 1.75}
+                className="w-[19px] h-[19px] shrink-0"
                 aria-hidden="true"
               />
-              <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[60px] whitespace-nowrap">
-                {item.label}
-              </span>
+              {isActive && (
+                <span className="text-[11px] tracking-tight whitespace-nowrap ml-1.5 animate-fade-in">
+                  {item.label}
+                </span>
+              )}
             </button>
           );
         })}

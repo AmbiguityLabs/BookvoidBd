@@ -1,4 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  Bookmark as BookmarkIcon,
+  BookOpen,
+  History,
+  ListVideo,
+  Upload,
+} from 'lucide-react';
 import type {
   Bookmark,
   Book,
@@ -240,63 +247,81 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-6">
-          {/* Segmented Shelves / Tabs */}
-          <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setActiveTab('bookmarks')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
-                activeTab === 'bookmarks'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.library.bookmarks} ({formatNumber(counts.bookmarks)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('reading')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'reading'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.library.continueReading}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('collections')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'collections'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.library.collections}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('uploads')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
-                activeTab === 'uploads'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {lang === 'bn' ? 'আমার অবদান' : 'My Contributions'} ({formatNumber(counts.uploads)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
-                activeTab === 'history'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.library.history} ({formatNumber(counts.history)})
-            </button>
+          {/* Icon-First Adaptive Segmented Shelves / Tabs */}
+          <div
+            role="tablist"
+            aria-label={t.library.title}
+            className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full overflow-x-auto no-scrollbar"
+          >
+            {(
+              [
+                {
+                  id: 'bookmarks',
+                  label: t.library.bookmarks,
+                  count: counts.bookmarks,
+                  icon: BookmarkIcon,
+                },
+                {
+                  id: 'reading',
+                  label: t.library.continueReading,
+                  icon: BookOpen,
+                },
+                {
+                  id: 'collections',
+                  label: t.library.collections,
+                  icon: ListVideo,
+                },
+                {
+                  id: 'uploads',
+                  label: lang === 'bn' ? 'আমার অবদান' : 'My Contributions',
+                  count: counts.uploads,
+                  icon: Upload,
+                },
+                {
+                  id: 'history',
+                  label: t.library.history,
+                  count: counts.history,
+                  icon: History,
+                },
+              ] as Array<{
+                id: LibraryTab;
+                label: string;
+                count?: number;
+                icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+              }>
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              const TabIcon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={tab.label}
+                  title={tab.label}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[36px] py-1.5 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
+                    active
+                      ? 'px-3.5 bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <TabIcon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-[var(--brand)]' : ''
+                    }`}
+                    aria-hidden={true}
+                  />
+                  {active && (
+                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                      {tab.label}
+                      {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {/* Continue Reading Shelf */}

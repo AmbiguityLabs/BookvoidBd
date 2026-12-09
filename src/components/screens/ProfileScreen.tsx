@@ -1,35 +1,41 @@
 /**
- * e-bookBd - Upgraded Editorial Profile Screen
- * Cohesive "Archival Paper & Forest Ink" design matching Home, Library, and Collections.
- * Features:
- *  - Panoramic customizable cover banner & avatar with interactive cropping
- *  - Clean typographic identity masthead & unboxed inline metadata
- *  - 4-metric reader & contribution bar with tabular numbers
- *  - Two-column desktop workspace: Uploaded Books ledger + Collections summary + Utility rail
- *  - Synchronized Theme (Auto/Light/Dark), Brand Palette, Language, and Bengali Digits controls
- *  - Daily PDFGate quota meter & Staff moderation shortcut
+ * e-bookBd - YouTube-Style Channel Profile Screen
+ * Clean channel banner, avatar + handle identity header, sticky desktop tab bar
+ * (Home / Books / Playlists / About / Settings), and full account/preferences studio.
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Bell,
   Bookmark,
   BookOpen,
+  Calendar,
   Camera,
   Check,
+  CheckCircle2,
   ChevronRight,
+  Clock,
+  Download,
+  Home,
   Image as ImageIcon,
+  Info,
   Layers,
+  ListVideo,
   LogOut,
   Monitor,
   Moon,
   Pencil,
   Plus,
+  Search,
+  Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Trash2,
+  TrendingUp,
   Upload,
   User as UserIcon,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -38,6 +44,7 @@ import {
   supabase,
   getUserUploadedBooks,
   getUserStatsSummary,
+  getPublicUploaderStats,
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
@@ -51,14 +58,19 @@ import { Switch } from '../ui/Switch';
 import { Pagination } from '../ui/Pagination';
 import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
+import { CollectionCard } from '../ui/CollectionCard';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import type { ImageEditorResult } from '../../utils/image';
 import type { Book, BookCollection, UserQuota } from '../../types';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 
-const UPLOADS_PAGE_SIZE = 10;
+const UPLOADS_PAGE_SIZE = 12;
 const NOTIFS_PAGE_SIZE = 15;
+
+type ChannelTab = 'home' | 'books' | 'playlists' | 'about' | 'settings';
+type UploadFilter = 'all' | 'approved' | 'pending' | 'rejected';
+type UploadSort = 'newest' | 'downloads';
 
 interface NotificationItem {
   id: number;
@@ -87,7 +99,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     refreshProfile,
   } = useAuth();
 
-  const { t, lang, setLang, formatNumber, formatDate } = useI18n();
+  const { t, lang, setLang, formatNumber, formatDate, formatFileSize } = useI18n();
   const {
     themeMode,
     setThemeMode,
@@ -97,23 +109,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     setPalette,
   } = useTheme();
 
+  // YouTube-style Channel Tab
+  const [channelTab, setChannelTab] = useState<ChannelTab>('home');
+
   // Statistics State
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [uploadCount, setUploadCount] = useState<number | null>(null);
+  const [totalChannelDownloads, setTotalChannelDownloads] = useState<number>(0);
   const [bookmarkCount, setBookmarkCount] = useState<number | null>(null);
   const [requestCount, setRequestCount] = useState<number | null>(null);
   const [pendingBooksCount, setPendingBooksCount] = useState<number>(0);
   const [readingCount, setReadingCount] = useState<number>(0);
 
-  // Worker Daily Quota & Collections Summary
+  // Worker Daily Quota & Collections
   const [quota, setQuota] = useState<UserQuota | null>(null);
   const [ownedCollections, setOwnedCollections] = useState<BookCollection[]>([]);
-  const [savedCollectionsCount, setSavedCollectionsCount] = useState<number>(0);
+  const [savedCollections, setSavedCollections] = useState<BookCollection[]>([]);
 
-  // Uploaded Books
+  // Uploaded Books (Books Tab + Home Shelves)
   const [uploadedBooks, setUploadedBooks] = useState<Book[]>([]);
-  const [activeUploadFilter, setActiveUploadFilter] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
+  const [spotlightBook, setSpotlightBook] = useState<Book | null>(null);
+  const [activeUploadFilter, setActiveUploadFilter] = useState<UploadFilter>('all');
+  const [uploadSort, setUploadSort] = useState<UploadSort>('newest');
+  const [bookSearch, setBookSearch] = useState('');
   const [uploadsPage, setUploadsPage] = useState(1);
   const [uploadsHasMore, setUploadsHasMore] = useState(false);
   const [uploadsLoading, setUploadsLoading] = useState(false);
@@ -146,8 +165,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
   // Image fallback
   const [imgLoadFailed, setImgLoadFailed] = useState(false);
-
-  // Active banner
   const activeBanner = bannerPreviewUrl || user?.banner_url || user?.preferences?.banner_url || null;
 
   const uid = user?.id;
@@ -158,7 +175,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const collsSeqRef = useRef(0);
   const uploadsSeqRef = useRef(0);
 
-  // Fetch cached user statistics summary
+  // Fetch cached user statistics summary + channel total downloads
   const fetchStatsSummary = useCallback(async () => {
     if (authLoading) return;
     const seq = ++statsSeqRef.current;
@@ -172,9 +189,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
     try {
       const isStaff = userRole === 'admin' || userRole === 'moderator';
-      const summary = await getUserStatsSummary(uid, isStaff);
+      const [summary, pubStats] = await Promise.all([
+        getUserStatsSummary(uid, isStaff),
+        getPublicUploaderStats(uid),
+      ]);
       if (seq !== statsSeqRef.current) return;
       setUploadCount(summary.uploadCount);
+      setTotalChannelDownloads(pubStats.totalDownloads || 0);
       setBookmarkCount(summary.bookmarkCount);
       setRequestCount(summary.requestCount);
       setUnreadCount(summary.unreadNotifCount);
@@ -185,35 +206,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     } catch (err: any) {
       if (seq !== statsSeqRef.current) return;
       console.error('Error fetching profile data:', err);
-      setStatsError(langRef.current === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load stats.');
+      setStatsError(langRef.current === 'bn' ? 'পরিসংখ্যান লোড করতে সমস্যা হয়েছে।' : 'Could not load channel stats.');
     } finally {
       if (seq === statsSeqRef.current) setStatsLoading(false);
     }
   }, [authLoading, uid, userRole]);
 
-  // Fetch user's collections summary (non-blocking)
+  // Fetch user's owned and saved collections
   const fetchCollectionsSummary = useCallback(async () => {
     if (authLoading) return;
     const seq = ++collsSeqRef.current;
     if (!uid) {
       setOwnedCollections([]);
-      setSavedCollectionsCount(0);
+      setSavedCollections([]);
       return;
     }
     try {
       const res = await getMyCollections(uid);
       if (seq !== collsSeqRef.current) return;
       setOwnedCollections(res.owned);
-      setSavedCollectionsCount(res.saved.length);
+      setSavedCollections(res.saved);
     } catch {
       if (seq === collsSeqRef.current) {
         setOwnedCollections([]);
-        setSavedCollectionsCount(0);
+        setSavedCollections([]);
       }
     }
   }, [authLoading, uid]);
 
-  // Fetch live daily quota from Worker (non-blocking)
+  // Fetch live daily quota from Worker
   useEffect(() => {
     if (authLoading || !uid || !token) {
       if (!uid) setQuota(null);
@@ -238,6 +259,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     const seq = ++uploadsSeqRef.current;
     if (!uid) {
       setUploadedBooks([]);
+      setSpotlightBook(null);
       setUploadsHasMore(false);
       setUploadsLoading(false);
       return;
@@ -252,8 +274,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         status: activeUploadFilter === 'all' ? undefined : activeUploadFilter,
       });
       if (seq !== uploadsSeqRef.current) return;
-      setUploadedBooks(rows.slice(0, UPLOADS_PAGE_SIZE));
+      const sliced = rows.slice(0, UPLOADS_PAGE_SIZE);
+      setUploadedBooks(sliced);
       setUploadsHasMore(rows.length > UPLOADS_PAGE_SIZE);
+
+      // Keep top-downloaded approved book as Channel Spotlight when on 'all' page 1
+      if (activeUploadFilter === 'all' && uploadsPage === 1) {
+        const approved = sliced.filter((b) => b.status === 'approved');
+        const best =
+          approved.slice().sort((a, b) => (b.download_count || 0) - (a.download_count || 0))[0] ||
+          sliced[0] ||
+          null;
+        setSpotlightBook(best);
+      }
     } catch (e: any) {
       console.warn('Could not load user uploads:', e);
     } finally {
@@ -313,6 +346,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   }, [user]);
 
+  // Filtered & sorted channel uploads view
+  const displayedUploads = useMemo(() => {
+    let list = uploadedBooks.slice();
+    const q = bookSearch.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (b) =>
+          (b.title || '').toLowerCase().includes(q) ||
+          (b.author || '').toLowerCase().includes(q) ||
+          (b.category || '').toLowerCase().includes(q)
+      );
+    }
+    if (uploadSort === 'downloads') {
+      list.sort((a, b) => (b.download_count || 0) - (a.download_count || 0));
+    }
+    return list;
+  }, [uploadedBooks, bookSearch, uploadSort]);
+
   // Load paginated notifications
   const loadNotifications = async (offset = 0, append = false) => {
     if (!user) return;
@@ -350,7 +401,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   };
 
-  // Avatar file selection
+  // Avatar & Banner handlers
   const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -368,7 +419,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     setAvatarSource(file);
   };
 
-  // Banner file selection
   const handleBannerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -418,15 +468,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             .from('profiles')
             .update({ banner_url: finalBannerUrl, preferences: newPrefs })
             .eq('id', user.id);
-        } catch {
-          // Fallback if banner_url is stored in preferences jsonb
-        }
+        } catch {}
 
         await refreshProfile();
-        showFeedbackToast(lang === 'bn' ? 'ব্যানার সফলভাবে আপডেট করা হয়েছে।' : 'Banner updated successfully.');
+        showFeedbackToast(lang === 'bn' ? 'চ্যানেল ব্যানার আপডেট হয়েছে।' : 'Channel banner updated.');
       } catch (err: any) {
         console.warn('Banner auto-save error:', err);
-        showFeedbackToast(lang === 'bn' ? 'ব্যানার সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save banner.');
+        showFeedbackToast(lang === 'bn' ? 'ব্যানার সংরক্ষণ ব্যর্থ হয়েছে।' : 'Could not save banner.');
       }
     }
   };
@@ -447,14 +495,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             .eq('id', user.id);
         } catch {}
         await refreshProfile();
-        showFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
+        showFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
       } catch (err) {
         console.warn('Remove banner error:', err);
       }
     }
   };
 
-  // Save profile updates
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -464,22 +511,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     const trimmedBio = editBio.trim();
 
     if (!trimmedName) {
-      setEditError(lang === 'bn' ? 'প্রদর্শন নাম খালি রাখা যাবে না।' : 'Full Name cannot be empty.');
+      setEditError(lang === 'bn' ? 'প্রদর্শন নাম খালি রাখা যাবে না।' : 'Channel Name cannot be empty.');
       return;
     }
-
     if (trimmedName.length < 2 || trimmedName.length > 50) {
-      setEditError(lang === 'bn' ? 'প্রদর্শন নাম ২ থেকে ৫০ অক্ষরের মধ্যে হতে হবে।' : 'Full Name must be between 2 and 50 characters.');
+      setEditError(lang === 'bn' ? 'প্রদর্শন নাম ২ থেকে ৫০ অক্ষরের মধ্যে হতে হবে।' : 'Name must be between 2 and 50 characters.');
       return;
     }
-
     if (trimmedBio.length > 300) {
-      setEditError(lang === 'bn' ? 'বায়ো সর্বোচ্চ ৩০০ অক্ষরের হতে পারবে।' : 'Bio cannot exceed 300 characters.');
+      setEditError(lang === 'bn' ? 'পরিচিতি সর্বোচ্চ ৩০০ অক্ষরের হতে পারবে।' : 'Description cannot exceed 300 characters.');
       return;
     }
-
     if (!/^[a-z0-9_]{3,30}$/.test(cleanUsername)) {
-      setEditError(lang === 'bn' ? 'ইউজারনেম ৩ থেকে ৩০ অক্ষরের হতে হবে (ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।' : 'Username must be 3-30 lowercase characters (a-z, 0-9, _).');
+      setEditError(
+        lang === 'bn'
+          ? 'হ্যান্ডেল ৩ থেকে ৩০ অক্ষরের হতে হবে (ছোট ইংরেজি অক্ষর, সংখ্যা ও _)।'
+          : 'Handle must be 3-30 lowercase characters (a-z, 0-9, _).'
+      );
       return;
     }
 
@@ -526,9 +574,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           .from('avatars')
           .upload(filePath, bannerFile, { upsert: true, cacheControl: '31536000', contentType: bannerFile.type });
 
-        if (bannerUploadErr) {
-          console.warn('Banner upload failed:', bannerUploadErr);
-        } else {
+        if (!bannerUploadErr) {
           const { data: bannerUrlData } = supabase.storage
             .from('avatars')
             .getPublicUrl(filePath);
@@ -558,7 +604,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
         if (updateErr) {
           if (updateErr.code === '23505' || updateErr.message.includes('unique')) {
-            throw new Error(lang === 'bn' ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।' : 'This username is already taken. Please choose another.');
+            throw new Error(
+              lang === 'bn'
+                ? 'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে, অন্য একটি বেছে নিন।'
+                : 'This handle is already taken. Please choose another.'
+            );
           }
           throw updateErr;
         }
@@ -582,13 +632,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
       await refreshProfile();
       setIsEditModalOpen(false);
-      showFeedbackToast(lang === 'bn' ? 'প্রোফাইল সফলভাবে আপডেট করা হয়েছে।' : 'Profile updated successfully.');
+      showFeedbackToast(lang === 'bn' ? 'চ্যানেল প্রোফাইল আপডেট হয়েছে।' : 'Channel profile updated.');
     } catch (err: any) {
       setEditError(
         toUserFriendlyError(
           err,
           lang,
-          lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not save changes.'
+          lang === 'bn' ? 'সংরক্ষণ ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not save changes.'
         )
       );
     } finally {
@@ -601,7 +651,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     user?.username?.trim()?.charAt(0)?.toUpperCase() ||
     'ব';
 
-  const handleFilterChange = (nextFilter: 'all' | 'approved' | 'pending' | 'rejected') => {
+  const handleFilterChange = (nextFilter: UploadFilter) => {
     setActiveUploadFilter(nextFilter);
     setUploadsPage(1);
   };
@@ -614,7 +664,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       : t.profile.userBadge;
 
   const paletteOptions: Array<{ id: 'teal' | 'indigo' | 'crimson' | 'amber'; label: string; swatch: string }> = [
-    { id: 'teal', label: lang === 'bn' ? 'বন-টিয়াল' : 'Forest Teal', swatch: '#0F5E54' },
+    { id: 'teal', label: lang === 'bn' ? 'বন-টিয়াল' : 'Forest Teal', swatch: '#0F5E54' },
     { id: 'indigo', label: lang === 'bn' ? 'ইন্ডিগো' : 'Indigo', swatch: '#364FC7' },
     { id: 'crimson', label: lang === 'bn' ? 'ক্রিমসন' : 'Crimson', swatch: '#9F1239' },
     { id: 'amber', label: lang === 'bn' ? 'অ্যাম্বার' : 'Amber', swatch: '#B45309' },
@@ -665,12 +715,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         </div>
 
         {/* Theme Mode */}
-        <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap">
           <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
             {t.profile.themeMode}
           </span>
 
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium shrink-0">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium shrink-0 max-w-full">
             <button
               type="button"
               onClick={() => setThemeMode('system')}
@@ -761,8 +811,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     </section>
   );
 
+  const channelTabs: Array<{
+    id: ChannelTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+    count?: number;
+  }> = [
+    { id: 'home', label: t.profile.tabHome, icon: Home },
+    { id: 'books', label: t.profile.tabBooks, icon: BookOpen, count: uploadCount ?? undefined },
+    {
+      id: 'playlists',
+      label: t.profile.tabPlaylists,
+      icon: ListVideo,
+      count: ownedCollections.length + savedCollections.length || undefined,
+    },
+    { id: 'about', label: t.profile.tabAbout, icon: Info },
+    { id: 'settings', label: t.profile.tabSettings, icon: Settings },
+  ];
+
+  const totalPlaylistCount = ownedCollections.length + savedCollections.length;
+
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 sm:pb-16 flex flex-col gap-6">
+    <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 pb-28 sm:pb-16 flex flex-col gap-6">
       {/* Feedback Toast Notification */}
       {feedbackToast && (
         <div
@@ -781,312 +851,248 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <BookOpeningLoader size="md" />
         </div>
       ) : !user ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl mx-auto w-full my-2">
-          <section className="lg:col-span-7 p-7 sm:p-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] flex flex-col items-start text-left gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl mx-auto w-full my-2 min-w-0">
+          <section className="lg:col-span-7 min-w-0 p-7 sm:p-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex flex-col items-start text-left gap-5">
             <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] border border-[var(--brand)]/20 text-[var(--brand)] flex items-center justify-center">
               <UserIcon className="w-6 h-6" aria-hidden="true" />
             </div>
 
             <div className="flex flex-col gap-1.5">
               <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
-                {lang === 'bn' ? 'পাঠক প্রোফাইলে প্রবেশ করুন' : 'Sign in to your reader profile'}
+                {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
               </h1>
               <p className="text-sm text-[var(--muted)] leading-relaxed">
                 {lang === 'bn'
-                  ? 'আপনার পঠন অগ্রগতি, সংরক্ষিত বই, ব্যক্তিগত সমগ্র এবং আপলোডকৃত গ্রন্থসমূহ এক জায়গায় পরিচালনা করুন।'
-                  : 'Manage your reading progress, saved books, personal collections, and uploaded volumes in one place.'}
+                  ? 'আপনার আপলোড করা বই, পঠন অগ্রগতি, সংরক্ষিত বুকলিস্ট এবং চ্যানেল প্রোফাইল এক জায়গায় সাজান।'
+                  : 'Curate your uploaded books, booklist playlists, reading history, and public reader channel in one place.'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => openAuthModal('signin')}
-              >
+              <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
                 {t.profile.login}
               </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => openAuthModal('signup')}
-              >
+              <Button variant="secondary" size="md" onClick={() => openAuthModal('signup')}>
                 {lang === 'bn' ? 'নতুন অ্যাকাউন্ট খুলুন' : 'Create Account'}
               </Button>
             </div>
           </section>
 
-          <div className="lg:col-span-5">
-            {renderPreferencesPanel()}
-          </div>
+          <div className="lg:col-span-5 min-w-0 w-full">{renderPreferencesPanel()}</div>
         </div>
       ) : (
         <>
           {/* ================================================================= */}
-          {/* 1. EDITORIAL COVER & IDENTITY MASTHEAD                            */}
+          {/* 1. YOUTUBE-STYLE ROUNDED CHANNEL BANNER                           */}
           {/* ================================================================= */}
-          <section
-            aria-label="User Profile Header"
-            className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
-          >
-            {/* Panoramic Cover Canvas */}
-            <div className="h-36 sm:h-48 w-full bg-gradient-to-br from-[#0F5E54] via-[#13544B] to-[#072B26] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-4 sm:p-5 flex items-start justify-end overflow-hidden">
-              {/* Subtle Archival Grid Texture when no custom banner */}
-              {!activeBanner && (
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 opacity-[0.09] pointer-events-none"
-                  style={{
-                    backgroundImage:
-                      'radial-gradient(circle at 20% 30%, rgba(255,255,255,0.45) 1px, transparent 1px), radial-gradient(circle at 80% 70%, rgba(255,255,255,0.35) 1px, transparent 1px)',
-                    backgroundSize: '36px 36px',
-                  }}
-                />
-              )}
+          <div className="w-full h-32 sm:h-44 lg:h-52 rounded-2xl bg-gradient-to-br from-[#0F5E54] via-[#13544B] to-[#072B26] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-3.5 sm:p-5 flex items-start justify-end overflow-hidden border border-[var(--line)]">
+            {!activeBanner && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 opacity-[0.1] pointer-events-none"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle at 20% 30%, rgba(255,255,255,0.45) 1px, transparent 1px), radial-gradient(circle at 80% 70%, rgba(255,255,255,0.35) 1px, transparent 1px)',
+                  backgroundSize: '36px 36px',
+                }}
+              />
+            )}
+
+            {activeBanner && (
+              <img
+                src={activeBanner}
+                alt="Channel Banner"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/25 pointer-events-none" />
+
+            <input
+              type="file"
+              ref={bannerFileInputRef}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleBannerFileChange}
+              className="hidden"
+            />
+
+            {/* Top-Right Banner Actions */}
+            <div className="relative z-10 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => bannerFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-black/65 hover:bg-black/80 text-white transition-colors border border-white/15 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                title={lang === 'bn' ? 'ব্যানার ছবি পরিবর্তন' : 'Change banner'}
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {lang === 'bn' ? 'ব্যানার পরিবর্তন' : 'Change banner'}
+                </span>
+              </button>
 
               {activeBanner && (
-                <img
-                  src={activeBanner}
-                  alt="Profile Banner"
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-              )}
-
-              {/* Legibility Scrim */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-black/25 pointer-events-none" />
-
-              {/* Hidden Banner File Input */}
-              <input
-                type="file"
-                ref={bannerFileInputRef}
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleBannerFileChange}
-                className="hidden"
-              />
-
-              {/* Top Banner Controls */}
-              <div className="relative z-10 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => bannerFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 sm:px-3 rounded-lg bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs transition-colors border border-white/20 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
-                  title={lang === 'bn' ? 'ব্যানার ছবি পরিবর্তন করুন' : 'Change cover banner'}
+                  onClick={handleRemoveBanner}
+                  className="w-[34px] h-[34px] rounded-full bg-black/65 hover:bg-black/80 text-white/90 hover:text-white transition-colors border border-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+                  title={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset banner'}
+                  aria-label={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset banner'}
                 >
-                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">
-                    {lang === 'bn' ? 'কভার পরিবর্তন' : 'Change Cover'}
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleOpenNotifications}
+                className="relative w-[34px] h-[34px] rounded-full bg-black/65 hover:bg-black/80 text-white transition-colors border border-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+                title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
+                aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
+              >
+                <Bell className="w-4 h-4" aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--vote)] text-white text-[10px] font-bold tabular-nums flex items-center justify-center border border-black/25">
+                    {formatNumber(unreadCount)}
                   </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* 2. YOUTUBE-STYLE CHANNEL HEADER (Avatar + Identity + Actions)     */}
+          {/* ================================================================= */}
+          <header className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-6 min-w-0">
+            {/* Circular Channel Avatar */}
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(true)}
+              className="relative cursor-pointer group shrink-0 w-20 h-20 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-full border border-[var(--line)] shadow-card bg-[var(--surface-subtle)] overflow-hidden"
+              title={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
+              aria-label={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
+            >
+              {user.avatar_url && !imgLoadFailed ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.display_name || user.username}
+                  onError={() => setImgLoadFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] to-[#052320] text-[#8CE0D6] font-display font-bold text-3xl sm:text-4xl flex items-center justify-center select-none">
+                  {initialLetter}
+                </div>
+              )}
+
+              <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                <Camera className="w-5 h-5" aria-hidden="true" />
+              </div>
+            </button>
+
+            {/* Channel Identity, Handle Line, Bio Preview & Channel Pills */}
+            <div className="flex-1 min-w-0 flex flex-col gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight truncate">
+                  {user.display_name}
+                </h1>
+                {isAdminOrMod && (
+                  <span
+                    title={roleLabel}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="sr-only">{roleLabel}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* YouTube-style @handle · metrics line */}
+              <div className="flex items-center gap-1.5 text-xs sm:text-sm text-[var(--muted)] tabular-nums flex-wrap">
+                <span className="font-mono font-semibold text-[var(--ink)]">
+                  @{user.username}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {statsLoading
+                    ? '—'
+                    : `${formatNumber(uploadCount ?? 0)} ${lang === 'bn' ? 'টি বই' : 'books'}`}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {statsLoading
+                    ? '—'
+                    : `${formatNumber(totalChannelDownloads)} ${lang === 'bn' ? 'ডাউনলোড' : 'downloads'}`}
+                </span>
+                {totalPlaylistCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {formatNumber(totalPlaylistCount)} {lang === 'bn' ? 'বুকলিস্ট' : 'booklists'}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Concise Bio with "...more" jump to About tab */}
+              <div className="flex items-baseline gap-1.5 max-w-2xl text-xs sm:text-sm text-[var(--muted)]">
+                <p className="line-clamp-2 leading-relaxed">
+                  {user.bio
+                    ? user.bio
+                    : lang === 'bn'
+                    ? 'এই পাঠক চ্যানেল সম্পর্কে সংক্ষিপ্ত বিবরণ যোগ করুন।'
+                    : 'Add a short channel description about your reading interests and uploads.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setChannelTab('about')}
+                  className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  {t.profile.moreBio}
+                </button>
+              </div>
+
+              {/* YouTube-style Action Buttons Row */}
+              <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line)] border border-[var(--line)] text-xs sm:text-sm font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                  <span>{t.profile.customizeChannel}</span>
                 </button>
 
-                {activeBanner && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveBanner}
-                    className="w-[34px] h-[34px] rounded-lg bg-black/45 hover:bg-black/65 text-white/90 hover:text-white backdrop-blur-xs transition-colors border border-white/20 flex items-center justify-center shrink-0 cursor-pointer"
-                    title={lang === 'bn' ? 'ডিফল্ট কভারে ফিরুন' : 'Reset cover'}
-                    aria-label={lang === 'bn' ? 'ডিফল্ট কভারে ফিরুন' : 'Reset cover'}
+                <a
+                  href="#/upload"
+                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-opacity whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>{t.profile.manageBooks}</span>
+                </a>
+
+                {isAdminOrMod && (
+                  <a
+                    href="#/admin"
+                    className="min-h-[38px] px-4 py-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 tabular-nums"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {lang === 'bn' ? 'মডারেশন' : 'Moderation'} ({formatNumber(pendingBooksCount)})
+                    </span>
+                  </a>
                 )}
 
                 <button
                   type="button"
-                  onClick={handleOpenNotifications}
-                  className="relative w-[34px] h-[34px] rounded-lg bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs transition-colors border border-white/20 flex items-center justify-center shrink-0 cursor-pointer"
-                  title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
-                  aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
+                  onClick={() => setChannelTab('settings')}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs sm:text-sm font-medium text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Bell className="w-4 h-4" aria-hidden="true" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-md bg-[var(--vote)] text-white text-[10px] font-bold tabular-nums flex items-center justify-center border border-black/20">
-                      {formatNumber(unreadCount)}
-                    </span>
-                  )}
+                  <Settings className="w-3.5 h-3.5 text-[var(--muted)]" aria-hidden="true" />
+                  <span>{t.profile.tabSettings}</span>
                 </button>
               </div>
             </div>
-
-            {/* Identity & Actions Strip */}
-            <div className="px-5 sm:px-7 pb-6 pt-0 flex flex-col md:flex-row md:items-end justify-between gap-5 relative">
-              <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5 -mt-14 sm:-mt-16 min-w-0">
-                {/* Circular Avatar */}
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className="relative cursor-pointer group shrink-0 w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-[var(--surface)] shadow-card bg-[var(--surface-subtle)] overflow-hidden mx-auto sm:mx-0"
-                  title={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
-                  aria-label={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
-                >
-                  {user.avatar_url && !imgLoadFailed ? (
-                    <img
-                      src={user.avatar_url}
-                      alt={user.display_name || user.username}
-                      onError={() => setImgLoadFailed(true)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] to-[#052320] text-[#8CE0D6] font-display font-bold text-3xl flex items-center justify-center select-none">
-                      {initialLetter}
-                    </div>
-                  )}
-
-                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                    <Camera className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                </button>
-
-                {/* Typographic Name & Unboxed Metadata */}
-                <div className="flex flex-col text-center sm:text-left min-w-0 pb-0.5">
-                  <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight truncate">
-                    {user.display_name}
-                  </h1>
-
-                  <div className="flex items-center justify-center sm:justify-start gap-2 text-xs text-[var(--muted)] mt-1 tabular-nums flex-wrap">
-                    <span className="font-mono font-medium text-[var(--ink)]">
-                      @{user.username}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span
-                      className={`font-semibold ${
-                        role === 'admin'
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : role === 'moderator'
-                          ? 'text-[var(--brand)]'
-                          : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      {roleLabel}
-                    </span>
-                    {user.created_at && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-[var(--text-muted)]">
-                          {lang === 'bn' ? 'যুক্ত: ' : 'Joined '}
-                          {formatDate(user.created_at)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  {user.bio ? (
-                    <p className="text-xs sm:text-sm text-[var(--muted)] mt-2.5 leading-relaxed max-w-2xl">
-                      {user.bio}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-[var(--text-muted)] mt-2">
-                      {lang === 'bn'
-                        ? 'আপনার পাঠক পরিচিতি বা পছন্দের বই সম্পর্কে একটি সংক্ষিপ্ত বায়ো যোগ করুন।'
-                        : 'Add a short reader bio about your favorite genres and authors.'}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-center sm:justify-start md:justify-end gap-2 shrink-0 flex-wrap">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsEditModalOpen(true)}
-                  icon={<Pencil className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />}
-                >
-                  {lang === 'bn' ? 'সম্পাদনা' : 'Edit Profile'}
-                </Button>
-
-                <a
-                  href="#/upload"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{lang === 'bn' ? 'বই আপলোড' : 'Upload Book'}</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Integrated 4-Metric Reader & Contribution Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--line)] border-t border-[var(--line)]">
-              {/* Metric 1: Uploaded Books */}
-              <button
-                type="button"
-                onClick={() => {
-                  handleFilterChange('all');
-                  uploadsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="group px-5 py-4 text-left bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-colors flex flex-col justify-between gap-1 cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded Books'}</span>
-                  <Upload className="w-3.5 h-3.5 text-[var(--brand)] opacity-75 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden="true" />
-                </div>
-                <div className="flex items-baseline gap-1.5 tabular-nums">
-                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
-                    {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {lang === 'bn' ? 'টি' : 'books'}
-                  </span>
-                </div>
-              </button>
-
-              {/* Metric 2: Reading In-Progress */}
-              <a
-                href="#/library"
-                className="group px-5 py-4 text-left bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-colors flex flex-col justify-between gap-1"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'পড়া চলমান' : 'Currently Reading'}</span>
-                  <BookOpen className="w-3.5 h-3.5 text-[var(--brand)] opacity-75 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden="true" />
-                </div>
-                <div className="flex items-baseline gap-1.5 tabular-nums">
-                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
-                    {statsLoading ? '—' : formatNumber(readingCount)}
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {lang === 'bn' ? 'টি' : 'books'}
-                  </span>
-                </div>
-              </a>
-
-              {/* Metric 3: Bookmarks */}
-              <a
-                href="#/library"
-                className="group px-5 py-4 text-left bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-colors flex flex-col justify-between gap-1"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarked'}</span>
-                  <Bookmark className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 opacity-75 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden="true" />
-                </div>
-                <div className="flex items-baseline gap-1.5 tabular-nums">
-                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
-                    {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {lang === 'bn' ? 'টি' : 'saved'}
-                  </span>
-                </div>
-              </a>
-
-              {/* Metric 4: Book Requests */}
-              <a
-                href="#/demand"
-                className="group px-5 py-4 text-left bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-colors flex flex-col justify-between gap-1"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                  <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Book Requests'}</span>
-                  <Layers className="w-3.5 h-3.5 text-[var(--vote)] opacity-75 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden="true" />
-                </div>
-                <div className="flex items-baseline gap-1.5 tabular-nums">
-                  <span className="text-2xl font-display font-bold text-[var(--ink)]">
-                    {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {lang === 'bn' ? 'টি' : 'requests'}
-                  </span>
-                </div>
-              </a>
-            </div>
-          </section>
+          </header>
 
           {statsError && (
             <div className="px-4 py-3 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-xs text-[var(--danger)] flex items-center justify-between gap-3">
@@ -1102,152 +1108,468 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           )}
 
           {/* ================================================================= */}
-          {/* 2. TWO-COLUMN DESKTOP WORKSPACE                                   */}
+          {/* 3. YOUTUBE-STYLE CHANNEL NAVIGATION TABS                          */}
           {/* ================================================================= */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-
-            {/* --------------------------------------------------------------- */}
-            {/* LEFT MAIN COLUMN (lg:col-span-8)                                */}
-            {/* --------------------------------------------------------------- */}
-            <div className="lg:col-span-8 flex flex-col gap-6 min-w-0">
-
-              {/* Staff Moderation Shortcut */}
-              {isAdminOrMod && (
-                <a
-                  href="#/admin"
-                  className="group px-5 py-4 rounded-xl border border-amber-500/30 bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:border-amber-400/60 transition-colors"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
-                        {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Console'}
+          <nav
+            aria-label={lang === 'bn' ? 'চ্যানেল নেভিগেশন' : 'Channel sections'}
+            className="border-b border-[var(--line)] md:sticky md:top-14 z-20 bg-[var(--bg)] -mx-4 px-4 sm:mx-0 sm:px-0 min-w-0"
+          >
+            <div
+              role="tablist"
+              className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar w-full max-w-full min-w-0 py-1"
+            >
+              {channelTabs.map((tab) => {
+                const active = channelTab === tab.id;
+                const TabIcon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={tab.label}
+                    title={tab.label}
+                    onClick={() => setChannelTab(tab.id)}
+                    className={`relative min-h-[42px] py-2 text-sm whitespace-nowrap shrink-0 inline-flex items-center justify-center rounded-lg transition-colors duration-150 cursor-pointer ${
+                      active
+                        ? 'px-3.5 sm:px-4 text-[var(--ink)] font-semibold bg-[var(--surface-subtle)]/75'
+                        : 'px-2.5 sm:px-3 text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]/40'
+                    }`}
+                  >
+                    <TabIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[var(--brand)]' : ''
+                      }`}
+                      aria-hidden={true}
+                    />
+                    {active && (
+                      <span className="inline-flex items-center gap-1.5 ml-1.5 whitespace-nowrap animate-fade-in">
+                        <span>{tab.label}</span>
+                        {tab.count !== undefined && tab.count > 0 && (
+                          <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                            {formatNumber(tab.count)}
+                          </span>
+                        )}
                       </span>
-                      <span className="text-xs text-neutral-400 truncate">
+                    )}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-t-full bg-[var(--brand)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          {/* ================================================================= */}
+          {/* 4. CHANNEL TAB PANELS                                             */}
+          {/* ================================================================= */}
+          <div className="min-w-0 flex flex-col gap-8">
+
+            {/* --------------------------------------------------------------- */}
+            {/* TAB: HOME (Featured Spotlight + Recent Books + Playlists)       */}
+            {/* --------------------------------------------------------------- */}
+            {channelTab === 'home' && (
+              <div className="flex flex-col gap-8 min-w-0 animate-fade-in">
+                {/* Channel Spotlight ("Channel Trailer" / Top Book) */}
+                {spotlightBook ? (
+                  <section aria-labelledby="channel-spotlight-heading" className="flex flex-col gap-3 min-w-0">
+                    <h2
+                      id="channel-spotlight-heading"
+                      className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      {t.profile.featuredSpotlight}
+                    </h2>
+
+                    <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col sm:flex-row gap-5 sm:gap-6 items-start min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectBook?.(spotlightBook)}
+                        className="w-28 sm:w-36 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect border border-[var(--line)] bg-[var(--surface-subtle)] shrink-0 cursor-pointer"
+                      >
+                        <BookCoverVisual book={spotlightBook} size="md" priority />
+                      </button>
+
+                      <div className="flex-1 min-w-0 flex flex-col justify-between gap-3 self-stretch">
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums flex-wrap">
+                            {spotlightBook.category && (
+                              <span className="font-semibold text-[var(--brand)]">
+                                {spotlightBook.category}
+                              </span>
+                            )}
+                            {spotlightBook.category && <span aria-hidden="true">·</span>}
+                            <span>{formatDate(spotlightBook.created_at)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink)]">
+                              <Download className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                              <span>
+                                {formatNumber(spotlightBook.download_count || 0)}{' '}
+                                {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                              </span>
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectBook?.(spotlightBook)}
+                            className="text-left cursor-pointer group"
+                          >
+                            <h3 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-2">
+                              {spotlightBook.title}
+                            </h3>
+                          </button>
+
+                          <p className="text-xs sm:text-sm text-[var(--muted)] truncate">
+                            {spotlightBook.author || t.book.unknownAuthor}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                          {spotlightBook.status === 'approved' && onSelectBook && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => onSelectBook(spotlightBook)}
+                            >
+                              {lang === 'bn' ? 'বইটি খুলুন' : 'Open Book'}
+                            </Button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setChannelTab('books')}
+                            className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                          >
+                            {lang === 'bn' ? 'সব আপলোড দেখুন →' : 'View all uploads →'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex flex-col gap-1">
+                      <h2 className="text-lg font-display font-bold text-[var(--ink)]">
+                        {lang === 'bn' ? 'আপনার প্রথম বই শেয়ার করুন' : 'Start your channel library'}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[var(--muted)]">
                         {lang === 'bn'
-                          ? 'অপেক্ষমাণ বই ও ব্যবহারকারীর রিপোর্ট পর্যালোচনা করুন'
-                          : 'Review pending submissions and community reports'}
-                      </span>
+                          ? 'উন্মুক্ত পিডিএফ আপলোড করলে তা এখানে আপনার চ্যানেলে সাজানো থাকবে।'
+                          : 'Share open-access PDFs and curate franchises or reading playlists right from your channel.'}
+                      </p>
                     </div>
-                  </div>
+                    <a
+                      href="#/upload"
+                      className="min-h-[40px] px-4 py-2 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"
+                    >
+                      <Upload className="w-4 h-4" aria-hidden="true" />
+                      <span>{t.profile.manageBooks}</span>
+                    </a>
+                  </section>
+                )}
 
-                  <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-                    <span className="px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/30 text-xs font-semibold text-amber-300 whitespace-nowrap">
-                      {formatNumber(pendingBooksCount)} {lang === 'bn' ? 'অপেক্ষমাণ' : 'pending'}
+                {/* Shelf 1: Recent Uploads (4-card row) */}
+                {uploadedBooks.length > 0 && (
+                  <section className="flex flex-col gap-4 min-w-0">
+                    <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+                      <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)]">
+                        {t.profile.recentUploadsShelf}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setChannelTab('books')}
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {t.home.viewAll} →
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 min-w-0">
+                      {uploadedBooks.slice(0, 4).map((b) => (
+                        <div
+                          key={b.id}
+                          onClick={() => (b.status === 'approved' ? onSelectBook?.(b) : setChannelTab('books'))}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (b.status === 'approved') onSelectBook?.(b);
+                              else setChannelTab('books');
+                            }
+                          }}
+                          className="group flex flex-col gap-2 cursor-pointer min-w-0"
+                        >
+                          <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
+                            <BookCoverVisual book={b} size="md" />
+                            {b.status !== 'approved' && (
+                              <span
+                                className={`absolute top-2 left-3 px-2 py-0.5 rounded text-[10px] font-semibold z-20 ${
+                                  b.status === 'pending'
+                                    ? 'bg-amber-800/90 text-white'
+                                    : 'bg-red-800/90 text-white'
+                                }`}
+                              >
+                                {b.status === 'pending'
+                                  ? lang === 'bn'
+                                    ? 'অপেক্ষমাণ'
+                                    : 'Pending'
+                                  : lang === 'bn'
+                                  ? 'বাতিল'
+                                  : 'Rejected'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <h3 className="text-xs sm:text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug">
+                              {b.title}
+                            </h3>
+                            <p className="text-[11px] text-[var(--muted)] truncate tabular-nums mt-0.5">
+                              {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Shelf 2: Playlists & Booklists */}
+                {(ownedCollections.length > 0 || savedCollections.length > 0) && (
+                  <section className="flex flex-col gap-4 min-w-0">
+                    <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+                      <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)]">
+                        {t.profile.playlistsShelf}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setChannelTab('playlists')}
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {t.home.viewAll} →
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 min-w-0">
+                      {(ownedCollections.length > 0 ? ownedCollections : savedCollections)
+                        .slice(0, 3)
+                        .map((coll) => (
+                          <CollectionCard
+                            key={coll.id}
+                            collection={coll}
+                            onSelect={(c) => {
+                              window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+                            }}
+                          />
+                        ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Quick Reader Shortcuts Bar */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 min-w-0">
+                  <a
+                    href="#/library"
+                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                  >
+                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
+                      <span>{lang === 'bn' ? 'পড়া চলমান' : 'Reading'}</span>
+                      <BookOpen className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
                     </span>
-                    <ChevronRight className="w-4 h-4 text-neutral-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-                  </div>
-                </a>
-              )}
+                    <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
+                      {statsLoading ? '—' : formatNumber(readingCount)}
+                    </span>
+                  </a>
 
-              {/* My Uploaded Volumes Ledger */}
+                  <a
+                    href="#/library"
+                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                  >
+                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
+                      <span>{lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}</span>
+                      <Bookmark className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                    </span>
+                    <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
+                      {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
+                    </span>
+                  </a>
+
+                  <a
+                    href="#/demand"
+                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                  >
+                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
+                      <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}</span>
+                      <Layers className="w-3.5 h-3.5 text-[var(--vote)]" aria-hidden="true" />
+                    </span>
+                    <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
+                      {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
+                    </span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setChannelTab('about')}
+                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 text-left transition-colors cursor-pointer"
+                  >
+                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
+                      <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total Downloads'}</span>
+                      <TrendingUp className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                    </span>
+                    <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
+                      {statsLoading ? '—' : formatNumber(totalChannelDownloads)}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* --------------------------------------------------------------- */}
+            {/* TAB: BOOKS (YouTube "Videos" Equivalent — Search + Filter + Grid) */}
+            {/* --------------------------------------------------------------- */}
+            {channelTab === 'books' && (
               <section
                 ref={uploadsSectionRef}
-                aria-label="My Uploaded Books"
-                className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden scroll-mt-20"
+                aria-label={t.profile.tabBooks}
+                className="flex flex-col gap-5 min-w-0 animate-fade-in"
               >
-                <div className="px-5 py-4 border-b border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-baseline gap-2">
-                    <h2 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
-                      {lang === 'bn' ? 'আমার আপলোডকৃত বই' : 'My Uploaded Books'}
-                    </h2>
-                    <span className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                      ({formatNumber(uploadCount ?? uploadedBooks.length)})
-                    </span>
-                  </div>
-
-                  {/* Filter Tabs */}
+                {/* Controls Row */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
+                  {/* Icon-First Status Filter Chips */}
                   <div
                     role="tablist"
                     aria-label={lang === 'bn' ? 'আপলোড ফিল্টার' : 'Filter uploads'}
-                    className="flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] overflow-x-auto no-scrollbar text-xs w-fit max-w-full"
+                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] w-fit max-w-full min-w-0"
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeUploadFilter === 'all'}
-                      onClick={() => handleFilterChange('all')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md font-semibold transition-colors shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
-                        activeUploadFilter === 'all'
-                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'সব' : 'All'}
-                    </button>
+                    {(
+                      [
+                        { id: 'all', label: lang === 'bn' ? 'সব' : 'All', icon: Layers },
+                        { id: 'approved', label: lang === 'bn' ? 'অনুমোদিত' : 'Approved', icon: CheckCircle2 },
+                        { id: 'pending', label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending', icon: Clock },
+                        { id: 'rejected', label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected', icon: XCircle },
+                      ] as Array<{
+                        id: UploadFilter;
+                        label: string;
+                        icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                      }>
+                    ).map((f) => {
+                      const active = activeUploadFilter === f.id;
+                      const FilterIcon = f.icon;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-label={f.label}
+                          title={f.label}
+                          onClick={() => handleFilterChange(f.id)}
+                          className={`min-h-[34px] py-1 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                            active
+                              ? 'px-3 bg-[var(--ink)] text-[var(--bg)] shadow-2xs'
+                              : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          <FilterIcon className="w-3.5 h-3.5 shrink-0" aria-hidden={true} />
+                          {active && (
+                            <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                              {f.label}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeUploadFilter === 'approved'}
-                      onClick={() => handleFilterChange('approved')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                        activeUploadFilter === 'approved'
-                          ? 'bg-[var(--surface)] text-[var(--ok)] shadow-2xs'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
-                    </button>
+                  {/* Search + Icon-First Sort (Latest / Most Downloaded) */}
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <div className="relative flex-1 sm:w-52 min-w-[160px]">
+                      <Search
+                        className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={bookSearch}
+                        onChange={(e) => setBookSearch(e.target.value)}
+                        placeholder={lang === 'bn' ? 'আপলোডে খুঁজুন...' : 'Search channel books...'}
+                        aria-label={lang === 'bn' ? 'আপলোডে খুঁজুন' : 'Search channel books'}
+                        className="w-full min-h-[36px] pl-8 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-xs text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)]"
+                      />
+                    </div>
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeUploadFilter === 'pending'}
-                      onClick={() => handleFilterChange('pending')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                        activeUploadFilter === 'pending'
-                          ? 'bg-[var(--surface)] text-amber-700 dark:text-amber-400 shadow-2xs'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeUploadFilter === 'rejected'}
-                      onClick={() => handleFilterChange('rejected')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                        activeUploadFilter === 'rejected'
-                          ? 'bg-[var(--surface)] text-[var(--danger)] shadow-2xs'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
-                    </button>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setUploadSort('newest')}
+                        aria-label={t.browse.sortNewest}
+                        title={t.browse.sortNewest}
+                        aria-pressed={uploadSort === 'newest'}
+                        className={`min-h-[32px] py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                          uploadSort === 'newest'
+                            ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                            : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {uploadSort === 'newest' && (
+                          <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                            {t.browse.sortNewest}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUploadSort('downloads')}
+                        aria-label={t.browse.sortDownloads}
+                        title={t.browse.sortDownloads}
+                        aria-pressed={uploadSort === 'downloads'}
+                        className={`min-h-[32px] py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                          uploadSort === 'downloads'
+                            ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                            : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {uploadSort === 'downloads' && (
+                          <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                            {t.browse.sortDownloads}
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                {/* Uploaded List Body */}
                 {uploadsLoading ? (
-                  <div className="p-5 relative animate-fade-in">
-                    <div className="flex flex-col gap-3 opacity-35" aria-hidden="true">
-                      {[1, 2, 3].map((i) => (
-                        <div key={i} className="h-20 rounded-lg bg-[var(--surface-subtle)] shimmer-paper" />
-                      ))}
-                    </div>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <BookOpeningLoader size="md" />
-                    </div>
+                  <div className="py-12 flex justify-center">
+                    <BookOpeningLoader size="md" />
                   </div>
-                ) : uploadedBooks.length === 0 ? (
-                  <div className="p-10 text-center flex flex-col items-center gap-3">
+                ) : displayedUploads.length === 0 ? (
+                  <div className="p-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-center flex flex-col items-center gap-3">
                     <div className="w-11 h-11 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] flex items-center justify-center text-[var(--muted)]">
                       <BookOpen className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <p className="text-sm text-[var(--muted)] max-w-sm">
-                      {activeUploadFilter === 'all'
-                        ? (lang === 'bn' ? 'আপনি এখনো কোনো বই আপলোড করেননি।' : 'You have not uploaded any books yet.')
-                        : (lang === 'bn' ? 'এই ফিল্টারে কোনো বই পাওয়া যায়নি।' : 'No matching uploads in this status.')}
+                      {bookSearch.trim()
+                        ? lang === 'bn'
+                          ? 'এই অনুসন্ধানে কোনো বই পাওয়া যায়নি।'
+                          : 'No channel books matched your search.'
+                        : activeUploadFilter === 'all'
+                        ? lang === 'bn'
+                          ? 'আপনি এখনো কোনো বই আপলোড করেননি।'
+                          : 'You have not uploaded any books yet.'
+                        : lang === 'bn'
+                        ? 'এই ফিল্টারে কোনো বই পাওয়া যায়নি।'
+                        : 'No matching uploads in this status.'}
                     </p>
-                    {activeUploadFilter === 'all' && (
+                    {activeUploadFilter === 'all' && !bookSearch.trim() && (
                       <a
                         href="#/upload"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline mt-1"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
                       >
                         <span>{lang === 'bn' ? 'প্রথম বই আপলোড করুন' : 'Upload your first book'}</span>
                         <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1255,32 +1577,38 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-col">
-                    <div className="divide-y divide-[var(--line-subtle)]">
-                      {uploadedBooks.map((b) => (
-                        <div
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+                      {displayedUploads.map((b) => (
+                        <article
                           key={b.id}
-                          className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/45 transition-colors"
+                          className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col justify-between gap-3 transition-colors min-w-0"
                         >
                           <div className="flex items-start gap-3.5 min-w-0">
-                            <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                            <button
+                              type="button"
+                              onClick={() => b.status === 'approved' && onSelectBook?.(b)}
+                              className="w-14 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect cursor-pointer"
+                            >
                               <BookCoverVisual book={b} size="sm" />
-                            </div>
+                            </button>
 
-                            <div className="flex flex-col min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
+                            <div className="flex flex-col min-w-0 flex-1 gap-1">
+                              <div className="flex items-center gap-1.5 text-[11px] tabular-nums flex-wrap">
                                 {b.category && (
-                                  <span className="text-[var(--brand)] font-semibold">{b.category}</span>
+                                  <span className="text-[var(--brand)] font-semibold truncate max-w-[120px]">
+                                    {b.category}
+                                  </span>
                                 )}
-                                {b.category && <span aria-hidden="true">·</span>}
+                                {b.category && <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>}
                                 {b.status === 'approved' && (
                                   <span className="font-semibold text-[var(--ok)]">
-                                    {lang === 'bn' ? 'অনুমোদিত' : 'Approved'}
+                                    {lang === 'bn' ? 'লাইভ' : 'Live'}
                                   </span>
                                 )}
                                 {b.status === 'pending' && (
                                   <span className="font-semibold text-amber-700 dark:text-amber-400">
-                                    {lang === 'bn' ? 'অপেক্ষমাণ' : 'Under Review'}
+                                    {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
                                   </span>
                                 )}
                                 {b.status === 'rejected' && (
@@ -1290,58 +1618,54 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                                 )}
                               </div>
 
-                              <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] truncate mt-0.5">
+                              <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] line-clamp-2 leading-snug">
                                 {b.title}
                               </h3>
 
-                              <div className="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--muted)] tabular-nums flex-wrap">
-                                {b.author && <span className="truncate max-w-[220px]">{b.author}</span>}
-                                {b.author && <span aria-hidden="true">·</span>}
-                                <span className="text-[var(--text-muted)]">{formatDate(b.created_at)}</span>
-                                {b.status === 'approved' && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="text-[var(--text-muted)]">
-                                      {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
+                              <p className="text-xs text-[var(--muted)] truncate">
+                                {b.author || t.book.unknownAuthor}
+                              </p>
 
-                              {b.status === 'rejected' && b.reject_reason && (
-                                <div className="mt-2 px-3 py-2 rounded-lg border border-[var(--danger)]/20 bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
-                                  <span className="font-semibold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
-                                  <span>{b.reject_reason}</span>
-                                </div>
-                              )}
+                              <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums flex-wrap pt-0.5">
+                                <span>
+                                  {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>{formatFileSize(b.size_bytes)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{formatDate(b.created_at)}</span>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                          {b.status === 'rejected' && b.reject_reason && (
+                            <div className="px-3 py-2 rounded-lg border border-[var(--danger)]/20 bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
+                              <span className="font-semibold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
+                              <span>{b.reject_reason}</span>
+                            </div>
+                          )}
+
+                          <div className="pt-2.5 border-t border-[var(--line-subtle)] flex items-center justify-end gap-2">
                             {b.status === 'approved' && onSelectBook && (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() => onSelectBook(b)}
-                              >
-                                {lang === 'bn' ? 'বইটি পড়ুন' : 'Read Book'}
+                              <Button variant="primary" size="sm" onClick={() => onSelectBook(b)}>
+                                {lang === 'bn' ? 'বইটি পড়ুন' : 'Open Book'}
                               </Button>
                             )}
                             {b.status === 'rejected' && (
                               <a
                                 href="#/upload"
-                                className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] transition-colors whitespace-nowrap shrink-0"
+                                className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
                               >
                                 {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
                               </a>
                             )}
                           </div>
-                        </div>
+                        </article>
                       ))}
                     </div>
 
                     {(uploadsPage > 1 || uploadsHasMore) && (
-                      <div className="px-5 py-4 border-t border-[var(--line-subtle)]">
+                      <div className="pt-2">
                         <Pagination
                           currentPage={uploadsPage}
                           hasNextPage={uploadsHasMore}
@@ -1354,222 +1678,371 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         />
                       </div>
                     )}
-                  </div>
+                  </>
                 )}
               </section>
+            )}
 
-              {/* My Collections / Somogro Quick Overview */}
-              {(ownedCollections.length > 0 || savedCollectionsCount > 0) && (
-                <section
-                  aria-label={t.library.collections}
-                  className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
-                >
-                  <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-3">
-                    <div className="flex items-baseline gap-2 min-w-0">
-                      <h2 className="text-base font-bold font-display text-[var(--ink)] truncate">
-                        {lang === 'bn' ? 'আমার সমগ্র ও সংকলন' : 'My Collections & Somogro'}
+            {/* --------------------------------------------------------------- */}
+            {/* TAB: PLAYLISTS (Created & Saved Booklists / Franchises)         */}
+            {/* --------------------------------------------------------------- */}
+            {channelTab === 'playlists' && (
+              <div className="flex flex-col gap-8 min-w-0 animate-fade-in">
+                <section className="flex flex-col gap-4 min-w-0">
+                  <div className="flex items-center justify-between border-b border-[var(--line)] pb-2.5 gap-3 flex-wrap">
+                    <div className="flex items-baseline gap-2">
+                      <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)]">
+                        {t.collections.myCollectionsTab}
                       </h2>
-                      <span className="text-xs font-mono text-[var(--muted)] tabular-nums shrink-0">
-                        ({formatNumber(ownedCollections.length)} · {formatNumber(savedCollectionsCount)} {lang === 'bn' ? 'সংরক্ষিত' : 'saved'})
+                      <span className="text-xs text-[var(--muted)] tabular-nums">
+                        ({formatNumber(ownedCollections.length)})
                       </span>
                     </div>
 
                     <a
                       href="#/collections"
-                      className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0 inline-flex items-center gap-1"
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold whitespace-nowrap shrink-0"
                     >
-                      <span>{lang === 'bn' ? 'সব সমগ্র' : 'All Collections'}</span>
-                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t.collections.newCollection}</span>
                     </a>
                   </div>
 
-                  {ownedCollections.length > 0 ? (
-                    <div className="divide-y divide-[var(--line-subtle)]">
-                      {ownedCollections.slice(0, 3).map((col) => (
-                        <a
-                          key={col.id}
-                          href={`#/collection/${encodeURIComponent(col.slug || col.id)}`}
-                          className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--surface-subtle)]/50 transition-colors group"
-                        >
-                          <div className="flex flex-col min-w-0">
-                            <span className="text-sm font-bold font-display text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
-                              {col.name}
-                            </span>
-                            <div className="flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums mt-0.5">
-                              <span>{formatNumber(col.book_count)} {lang === 'bn' ? 'টি বই' : 'books'}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{col.is_public ? (lang === 'bn' ? 'পাবলিক' : 'Public') : (lang === 'bn' ? 'ব্যক্তিগত' : 'Private')}</span>
-                            </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:translate-x-0.5 transition-transform shrink-0" aria-hidden="true" />
-                        </a>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="px-5 py-4 text-xs text-[var(--muted)] flex items-center justify-between gap-3">
-                      <span>
-                        {lang === 'bn'
-                          ? `আপনার ${formatNumber(savedCollectionsCount)}টি সংরক্ষিত সমগ্র রয়েছে।`
-                          : `You have ${formatNumber(savedCollectionsCount)} saved collections in your library.`}
-                      </span>
+                  {ownedCollections.length === 0 ? (
+                    <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-8 text-center flex flex-col items-center gap-3">
+                      <ListVideo className="w-7 h-7 text-[var(--muted)]" aria-hidden="true" />
+                      <p className="text-sm text-[var(--muted)] max-w-md">
+                        {t.collections.emptyPersonalDesc}
+                      </p>
                       <a
-                        href="#/library"
-                        className="font-semibold text-[var(--brand)] hover:underline shrink-0"
+                        href="#/collections"
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline"
                       >
-                        {lang === 'bn' ? 'লাইব্রেরিতে দেখুন →' : 'View in Library →'}
+                        {t.collections.newCollection} →
                       </a>
                     </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 min-w-0">
+                      {ownedCollections.map((coll) => (
+                        <CollectionCard
+                          key={coll.id}
+                          collection={coll}
+                          onSelect={(c) => {
+                            window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+                          }}
+                        />
+                      ))}
+                    </div>
                   )}
                 </section>
-              )}
-            </div>
 
-            {/* --------------------------------------------------------------- */}
-            {/* RIGHT UTILITY RAIL (lg:col-span-4)                              */}
-            {/* --------------------------------------------------------------- */}
-            <aside className="lg:col-span-4 flex flex-col gap-6">
-
-              {/* Daily Quota Meter (when Worker returns quota) */}
-              {quota && (
-                <section
-                  aria-label={lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Activity Quota'}
-                  className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
-                >
-                  <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                      {lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Quota'}
-                    </h2>
-                    {quota.unlimited && (
-                      <span className="text-[11px] font-semibold text-[var(--brand)]">
-                        {lang === 'bn' ? 'আনলিমিটেড' : 'Unlimited'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="p-5 flex flex-col gap-3.5 text-xs">
-                    {[
-                      {
-                        label: lang === 'bn' ? 'ডাউনলোড' : 'Downloads',
-                        used: quota.downloads.used,
-                        limit: quota.downloads.limit,
-                      },
-                      {
-                        label: lang === 'bn' ? 'পাঠক ভিউ' : 'Reader Views',
-                        used: quota.views.used,
-                        limit: quota.views.limit,
-                      },
-                      {
-                        label: lang === 'bn' ? 'আপলোড' : 'Uploads',
-                        used: quota.uploads.used,
-                        limit: quota.uploads.limit,
-                      },
-                    ].map((row) => {
-                      const pct =
-                        quota.unlimited || row.limit <= 0
-                          ? 0
-                          : Math.min(100, Math.round((row.used / row.limit) * 100));
-                      return (
-                        <div key={row.label} className="flex flex-col gap-1.5">
-                          <div className="flex items-center justify-between tabular-nums">
-                            <span className="text-[var(--muted)] font-medium">{row.label}</span>
-                            <span className="font-semibold text-[var(--ink)]">
-                              {quota.unlimited
-                                ? formatNumber(row.used)
-                                : `${formatNumber(row.used)} / ${formatNumber(row.limit)}`}
-                            </span>
-                          </div>
-                          {!quota.unlimited && row.limit > 0 && (
-                            <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all ${
-                                  pct >= 90 ? 'bg-[var(--danger)]' : 'bg-[var(--brand)]'
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Preferences Panel */}
-              {renderPreferencesPanel()}
-
-              {/* Account Actions Card */}
-              <section
-                aria-label={lang === 'bn' ? 'অ্যাকাউন্ট পরিচালনা' : 'Account Actions'}
-                className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
-              >
-                <div className="px-5 py-4 border-b border-[var(--line)]">
-                  <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                    {lang === 'bn' ? 'অ্যাকাউন্ট' : 'Account'}
-                  </h2>
-                  {user.email && (
-                    <p className="text-xs text-[var(--text-muted)] font-mono truncate mt-0.5">
-                      {user.email}
-                    </p>
-                  )}
-                </div>
-
-                <div className="divide-y divide-[var(--line-subtle)]">
-                  <button
-                    type="button"
-                    onClick={handleOpenNotifications}
-                    className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                      <Bell className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
-                      <span>{lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}</span>
-                    </span>
-                    <span className="flex items-center gap-2 tabular-nums">
-                      {unreadCount > 0 && (
-                        <span className="text-xs font-bold text-[var(--brand)]">
-                          {formatNumber(unreadCount)} {lang === 'bn' ? 'নতুন' : 'unread'}
+                {savedCollections.length > 0 && (
+                  <section className="flex flex-col gap-4 min-w-0">
+                    <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+                      <div className="flex items-baseline gap-2">
+                        <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)]">
+                          {t.collections.savedCollectionsTab}
+                        </h2>
+                        <span className="text-xs text-[var(--muted)] tabular-nums">
+                          ({formatNumber(savedCollections.length)})
                         </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 min-w-0">
+                      {savedCollections.map((coll) => (
+                        <CollectionCard
+                          key={coll.id}
+                          collection={coll}
+                          onSelect={(c) => {
+                            window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {/* --------------------------------------------------------------- */}
+            {/* TAB: ABOUT (Channel Bio, Stats & Daily Quota)                   */}
+            {/* --------------------------------------------------------------- */}
+            {channelTab === 'about' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0 animate-fade-in">
+                <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
+                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-display font-bold text-[var(--ink)]">
+                        {lang === 'bn' ? 'চ্যানেল পরিচিতি' : 'Description'}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditModalOpen(true)}
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'সম্পাদনা' : 'Edit'}
+                      </button>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] leading-relaxed whitespace-pre-line">
+                      {user.bio
+                        ? user.bio
+                        : lang === 'bn'
+                        ? 'আপনার পাঠক পরিচিতি বা পছন্দের বই সম্পর্কে এখনো কিছু লেখা হয়নি।'
+                        : 'No channel description added yet.'}
+                    </p>
+                  </section>
+
+                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
+                    <h2 className="text-base font-display font-bold text-[var(--ink)]">
+                      {lang === 'bn' ? 'চ্যানেল তথ্য' : 'Channel details'}
+                    </h2>
+                    <dl className="divide-y divide-[var(--line-subtle)] text-xs sm:text-sm">
+                      <div className="py-2.5 flex items-center justify-between gap-3">
+                        <dt className="text-[var(--muted)]">{lang === 'bn' ? 'হ্যান্ডেল' : 'Handle'}</dt>
+                        <dd className="font-mono font-semibold text-[var(--ink)]">@{user.username}</dd>
+                      </div>
+                      <div className="py-2.5 flex items-center justify-between gap-3">
+                        <dt className="text-[var(--muted)]">{t.profile.roleLabel.replace(':', '')}</dt>
+                        <dd className="font-semibold text-[var(--brand)]">{roleLabel}</dd>
+                      </div>
+                      {user.created_at && (
+                        <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
+                          <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
+                          </dt>
+                          <dd className="font-medium text-[var(--ink)]">{formatDate(user.created_at)}</dd>
+                        </div>
                       )}
-                      <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsEditModalOpen(true)}
-                    className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                      <Pencil className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
-                      <span>{lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--danger-bg)] transition-colors text-[var(--danger)] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
-                      <LogOut className="w-4 h-4" aria-hidden="true" />
-                      <span>{t.profile.logout}</span>
-                    </span>
-                  </button>
+                      <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
+                        <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{lang === 'bn' ? 'চ্যানেলে মোট ডাউনলোড' : 'Total channel downloads'}</span>
+                        </dt>
+                        <dd className="font-semibold text-[var(--ink)]">
+                          {statsLoading ? '—' : formatNumber(totalChannelDownloads)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
                 </div>
-              </section>
-            </aside>
+
+                {/* Stats & Quota Column */}
+                <aside className="lg:col-span-5 min-w-0 flex flex-col gap-6">
+                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[var(--line)]">
+                      <h2 className="text-sm font-bold font-display text-[var(--ink)]">
+                        {t.profile.readingStats}
+                      </h2>
+                    </div>
+                    <div className="grid grid-cols-2 gap-px bg-[var(--line)]">
+                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded'}
+                        </span>
+                        <span className="text-xl font-display font-bold text-[var(--ink)]">
+                          {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
+                        </span>
+                      </div>
+                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'চলমান বই' : 'Reading'}
+                        </span>
+                        <span className="text-xl font-display font-bold text-[var(--ink)]">
+                          {statsLoading ? '—' : formatNumber(readingCount)}
+                        </span>
+                      </div>
+                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}
+                        </span>
+                        <span className="text-xl font-display font-bold text-[var(--ink)]">
+                          {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
+                        </span>
+                      </div>
+                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                        <span className="text-xs text-[var(--muted)]">
+                          {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
+                        </span>
+                        <span className="text-xl font-display font-bold text-[var(--ink)]">
+                          {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+
+                  {quota && (
+                    <section
+                      aria-label={lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Activity Quota'}
+                      className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
+                    >
+                      <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-bold font-display text-[var(--ink)]">
+                          {lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Quota'}
+                        </h2>
+                        {quota.unlimited && (
+                          <span className="text-[11px] font-semibold text-[var(--brand)]">
+                            {lang === 'bn' ? 'আনলিমিটেড' : 'Unlimited'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-5 flex flex-col gap-3.5 text-xs">
+                        {[
+                          {
+                            label: lang === 'bn' ? 'ডাউনলোড' : 'Downloads',
+                            used: quota.downloads.used,
+                            limit: quota.downloads.limit,
+                          },
+                          {
+                            label: lang === 'bn' ? 'পাঠক ভিউ' : 'Reader Views',
+                            used: quota.views.used,
+                            limit: quota.views.limit,
+                          },
+                          {
+                            label: lang === 'bn' ? 'আপলোড' : 'Uploads',
+                            used: quota.uploads.used,
+                            limit: quota.uploads.limit,
+                          },
+                        ].map((row) => {
+                          const pct =
+                            quota.unlimited || row.limit <= 0
+                              ? 0
+                              : Math.min(100, Math.round((row.used / row.limit) * 100));
+                          return (
+                            <div key={row.label} className="flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between tabular-nums">
+                                <span className="text-[var(--muted)] font-medium">{row.label}</span>
+                                <span className="font-semibold text-[var(--ink)]">
+                                  {quota.unlimited
+                                    ? formatNumber(row.used)
+                                    : `${formatNumber(row.used)} / ${formatNumber(row.limit)}`}
+                                </span>
+                              </div>
+                              {!quota.unlimited && row.limit > 0 && (
+                                <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all ${
+                                      pct >= 90 ? 'bg-[var(--danger)]' : 'bg-[var(--brand)]'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </aside>
+              </div>
+            )}
+
+            {/* --------------------------------------------------------------- */}
+            {/* TAB: SETTINGS (Preferences, Studio & Account Actions)           */}
+            {/* --------------------------------------------------------------- */}
+            {channelTab === 'settings' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0 animate-fade-in">
+                <div className="lg:col-span-7 min-w-0">{renderPreferencesPanel()}</div>
+
+                <aside className="lg:col-span-5 min-w-0 flex flex-col gap-6">
+                  {isAdminOrMod && (
+                    <a
+                      href="#/admin"
+                      className="group px-5 py-4 rounded-xl border border-amber-500/30 bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:border-amber-400/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
+                            {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Console'}
+                          </span>
+                          <span className="text-xs text-neutral-400 truncate">
+                            {formatNumber(pendingBooksCount)} {lang === 'bn' ? 'অপেক্ষমাণ' : 'pending'}
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" aria-hidden="true" />
+                    </a>
+                  )}
+
+                  <section
+                    aria-label={lang === 'bn' ? 'অ্যাকাউন্ট পরিচালনা' : 'Account Actions'}
+                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
+                  >
+                    <div className="px-5 py-4 border-b border-[var(--line)]">
+                      <h2 className="text-sm font-bold font-display text-[var(--ink)]">
+                        {lang === 'bn' ? 'অ্যাকাউন্ট' : 'Account'}
+                      </h2>
+                      {user.email && (
+                        <p className="text-xs text-[var(--text-muted)] font-mono truncate mt-0.5">
+                          {user.email}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="divide-y divide-[var(--line-subtle)]">
+                      <button
+                        type="button"
+                        onClick={handleOpenNotifications}
+                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
+                          <Bell className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                          <span>{lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}</span>
+                        </span>
+                        <span className="flex items-center gap-2 tabular-nums">
+                          {unreadCount > 0 && (
+                            <span className="text-xs font-bold text-[var(--brand)]">
+                              {formatNumber(unreadCount)} {lang === 'bn' ? 'নতুন' : 'unread'}
+                            </span>
+                          )}
+                          <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsEditModalOpen(true)}
+                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
+                          <SlidersHorizontal className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                          <span>{t.profile.customizeChannel}</span>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={signOut}
+                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--danger-bg)] transition-colors text-[var(--danger)] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+                          <LogOut className="w-4 h-4" aria-hidden="true" />
+                          <span>{t.profile.logout}</span>
+                        </span>
+                      </button>
+                    </div>
+                  </section>
+                </aside>
+              </div>
+            )}
           </div>
         </>
       )}
 
       {/* ===================================================================== */}
-      {/* EDIT PROFILE MODAL                                                    */}
+      {/* CUSTOMIZE CHANNEL / EDIT PROFILE MODAL                                */}
       {/* ===================================================================== */}
       <Modal
         isOpen={isEditModalOpen}
         onClose={() => !editLoading && setIsEditModalOpen(false)}
-        title={lang === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit Profile'}
+        title={t.profile.customizeChannel}
         maxWidth="md"
       >
         <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
@@ -1620,7 +2093,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <div className="flex flex-col gap-2.5 p-3.5 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)]">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink)]">
-                {lang === 'bn' ? 'কভার ব্যানার' : 'Cover Banner'}
+                {lang === 'bn' ? 'কভার ব্যানার' : 'Channel Banner'}
               </span>
               {activeBanner && (
                 <button
@@ -1636,11 +2109,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
             <div className="relative w-full h-24 rounded-lg overflow-hidden border border-[var(--line)] bg-gradient-to-r from-[#0F5E54] via-[#13544B] to-[#072B26]">
               {activeBanner && (
-                <img
-                  src={activeBanner}
-                  alt="Banner Preview"
-                  className="w-full h-full object-cover"
-                />
+                <img src={activeBanner} alt="Banner Preview" className="w-full h-full object-cover" />
               )}
             </div>
 
@@ -1652,13 +2121,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 onClick={() => bannerFileInputRef.current?.click()}
                 icon={<ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />}
               >
-                {lang === 'bn' ? 'কভার আপলোড' : 'Upload Cover'}
+                {lang === 'bn' ? 'ব্যানার আপলোড' : 'Upload Banner'}
               </Button>
             </div>
           </div>
 
           <Input
-            label={lang === 'bn' ? 'প্রদর্শন নাম' : 'Display Name'}
+            label={lang === 'bn' ? 'চ্যানেল নাম' : 'Channel Name'}
             value={editDisplayName}
             onChange={(e) => setEditDisplayName(e.target.value)}
             required
@@ -1666,7 +2135,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           />
 
           <Input
-            label={lang === 'bn' ? 'ইউজারনেম' : 'Username'}
+            label={lang === 'bn' ? 'হ্যান্ডেল' : 'Handle'}
             value={editUsername}
             onChange={(e) => setEditUsername(e.target.value.toLowerCase())}
             required
@@ -1674,7 +2143,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           />
 
           <Textarea
-            label={lang === 'bn' ? 'বায়ো' : 'Bio'}
+            label={lang === 'bn' ? 'পরিচিতি' : 'Description'}
             value={editBio}
             onChange={(e) => setEditBio(e.target.value)}
             maxLength={300}
@@ -1690,12 +2159,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             >
               {t.states.cancel}
             </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={editLoading}
-              disabled={editLoading}
-            >
+            <Button type="submit" variant="primary" loading={editLoading} disabled={editLoading}>
               {t.states.save}
             </Button>
           </div>

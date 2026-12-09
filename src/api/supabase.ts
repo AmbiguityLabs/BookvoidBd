@@ -273,6 +273,37 @@ export function getRecentlyAddedBooks(limit = 6): Promise<Book[]> {
 }
 
 /**
+ * Fetch top trending books strictly calculated by download_count DESC
+ */
+export async function getTopDownloadedBooks(limit = 6): Promise<Book[]> {
+  try {
+    return await cachedSWR(
+      `home:trending:downloads:${limit}`,
+      60_000,
+      300_000,
+      async () => {
+        const { data, error } = await supabase
+          .from('books')
+          .select(BOOK_LIST_COLUMNS)
+          .eq('status', 'approved')
+          .order('download_count', { ascending: false })
+          .order('view_count', { ascending: false })
+          .limit(limit);
+
+        if (!error && data) {
+          return data as unknown as Book[];
+        }
+        return searchBooksUncached({ sort: 'downloads', limit, offset: 0 });
+      },
+      { persistL2: true }
+    );
+  } catch (err) {
+    console.warn('getTopDownloadedBooks error:', err);
+    return [];
+  }
+}
+
+/**
  * RPC: trending_books(p_days, p_limit)
  */
 export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
@@ -300,7 +331,7 @@ export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
-          .order('view_count', { ascending: false })
+          .order('download_count', { ascending: false })
           .limit(limit);
 
         if (bErr) throw bErr;
@@ -355,13 +386,16 @@ export async function getFeaturedBooks(): Promise<Book[]> {
 
 /**
  * View: category_tree or table: categories
+ * Also enriches counts & surfaces user-created custom categories present on approved books.
  */
 export function getCategories(): Promise<Category[]> {
   return cachedSWR(
     'categories',
-    10 * 60_000,
-    30 * 60_000,
+    5 * 60_000,
+    20 * 60_000,
     async () => {
+      let baseCategories: Category[] = [];
+
       if (categoryTreeAvailable !== false) {
         const { data: tree, error: treeErr } = await supabase
           .from('category_tree')
@@ -370,24 +404,154 @@ export function getCategories(): Promise<Category[]> {
 
         if (!treeErr && tree && tree.length > 0) {
           categoryTreeAvailable = true;
-          return tree as Category[];
-        }
-        if (isMissingCapabilityError(treeErr)) {
+          baseCategories = tree as Category[];
+        } else if (isMissingCapabilityError(treeErr)) {
           categoryTreeAvailable = false;
         }
       }
 
-      const { data: cats, error: catsErr } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true });
+      if (baseCategories.length === 0) {
+        const { data: cats, error: catsErr } = await supabase
+          .from('categories')
+          .select('*')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true });
 
-      if (catsErr) throw catsErr;
-      return (cats || []) as Category[];
+        if (catsErr) throw catsErr;
+        baseCategories = (cats || []) as Category[];
+      }
+
+      // Count approved books per category & discover any custom category names not yet in `categories`
+      try {
+        const { data: bookCats } = await supabase
+          .from('books')
+          .select('category, category_id')
+          .eq('status', 'approved')
+          .limit(1000);
+
+        if (bookCats && bookCats.length > 0) {
+          const countById = new Map<number, number>();
+          const countByName = new Map<string, number>();
+          const canonicalCustomName = new Map<string, string>();
+
+          for (const b of bookCats as Array<{ category?: string | null; category_id?: number | null }>) {
+            if (b.category_id != null) {
+              countById.set(b.category_id, (countById.get(b.category_id) || 0) + 1);
+            }
+            const cname = (b.category || '').trim();
+            if (cname) {
+              const lower = cname.toLowerCase();
+              countByName.set(lower, (countByName.get(lower) || 0) + 1);
+              if (!canonicalCustomName.has(lower)) {
+                canonicalCustomName.set(lower, cname);
+              }
+            }
+          }
+
+          const knownLower = new Set<string>();
+          baseCategories = baseCategories.map((cat) => {
+            const lower = (cat.name || '').trim().toLowerCase();
+            if (lower) knownLower.add(lower);
+            const idCount = cat.id != null ? countById.get(cat.id) || 0 : 0;
+            const nameCount = lower ? countByName.get(lower) || 0 : 0;
+            const computed = Math.max(idCount, nameCount);
+            const existing = cat.book_count ?? 0;
+            const finalDirect = existing > 0 ? existing : computed;
+            return {
+              ...cat,
+              book_count: finalDirect,
+              total_book_count:
+                (cat.total_book_count ?? 0) > 0 ? cat.total_book_count : finalDirect,
+            };
+          });
+
+          let customOrder = 500;
+          for (const [lower, displayName] of canonicalCustomName.entries()) {
+            if (!knownLower.has(lower)) {
+              const count = countByName.get(lower) || 0;
+              baseCategories.push({
+                name: displayName,
+                slug: displayName,
+                description: null,
+                parent_id: null,
+                kind: 'topic',
+                sort_order: customOrder++,
+                is_active: true,
+                book_count: count,
+                total_book_count: count,
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore enrichment errors and still return base categories
+      }
+
+      return baseCategories;
     },
     { persistL2: true, shouldCache: (rows) => rows.length > 0 }
   );
+}
+
+/**
+ * Resolve or gracefully create a custom category during upload.
+ * Matches existing categories case-insensitively; if new, attempts to persist in `categories`
+ * and falls back seamlessly to plain string `books.category` if RLS limits table writes.
+ */
+export async function ensureUserCategory(
+  rawName: string,
+  parentId?: number | null
+): Promise<{ name: string; id?: number }> {
+  const cleanName = rawName.trim().slice(0, 50);
+  if (!cleanName) {
+    throw new Error('Category name is required');
+  }
+
+  try {
+    const existingList = await getCategories();
+    const match = existingList.find(
+      (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (match) {
+      return { name: match.name, id: match.id ?? undefined };
+    }
+  } catch {
+    // Continue to best-effort creation
+  }
+
+  const slugBase = cleanName
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 48);
+  const slug = slugBase || `topic-${Date.now().toString(36)}`;
+
+  try {
+    const { data, error } = await supabase
+      .from('categories')
+      .insert({
+        name: cleanName,
+        slug,
+        parent_id: parentId ?? null,
+        kind: 'topic',
+        sort_order: 200,
+        is_active: true,
+      })
+      .select('id, name')
+      .single();
+
+    if (!error && data) {
+      invalidate('categories');
+      invalidate('admin:categories');
+      return { name: data.name, id: data.id };
+    }
+  } catch {
+    // RLS or duplicate slug fallback: worker.js stores `books.category` directly when category_id is omitted
+  }
+
+  invalidate('categories');
+  return { name: cleanName, id: undefined };
 }
 
 /**

@@ -928,17 +928,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               </Button>
             </div>
 
-            {/* Compact Lively Animated Icon Secondary Actions */}
+            {/* Icon-First Adaptive Secondary Actions */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleToggleBookmark}
                 aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
+                title={bookmarked ? t.book.bookmarked : t.book.bookmark}
                 aria-pressed={bookmarked}
-                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
                   bookmarked
-                    ? 'bg-amber-500/12 border-amber-500/45 text-amber-700 dark:text-amber-300'
-                    : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-[var(--brand)]'
+                    ? 'px-3.5 bg-amber-500/12 border-amber-500/45 text-amber-700 dark:text-amber-300'
+                    : 'px-3 bg-[var(--surface)] border-[var(--line)]/80 text-[var(--ink)] hover:border-[var(--brand)]'
                 }`}
               >
                 <AnimatedIcon
@@ -947,30 +948,45 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   motion={bookmarked ? 'pop' : 'wiggle'}
                   hoverOnly={!bookmarked}
                   fill={bookmarked ? 'currentColor' : 'none'}
-                  className={`w-4 h-4 ${bookmarked ? 'text-amber-500' : 'text-[var(--muted)] group-hover:text-[var(--brand)]'}`}
+                  className={`w-4 h-4 shrink-0 ${bookmarked ? 'text-amber-500' : 'text-[var(--muted)] group-hover:text-[var(--brand)]'}`}
                 />
-                <span>{bookmarked ? t.book.bookmarked : t.book.bookmark}</span>
+                {bookmarked && (
+                  <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                    {t.book.bookmarked}
+                  </span>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsAddToCollectionOpen(true)}
                 aria-label={t.collections.addToCollection}
-                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap"
+                title={t.collections.addToCollection}
+                aria-pressed={isAddToCollectionOpen}
+                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
+                  isAddToCollectionOpen
+                    ? 'px-3.5 bg-[var(--brand)]/10 border-[var(--brand)] text-[var(--brand)]'
+                    : 'px-3 border-[var(--line)]/80 bg-[var(--surface)] hover:border-[var(--brand)] text-[var(--ink)]'
+                }`}
               >
-                <FolderPlus className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
-                <span>{t.collections.addToCollection}</span>
+                <FolderPlus className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
+                {isAddToCollectionOpen && (
+                  <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                    {t.collections.addToCollection}
+                  </span>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleLike}
-                aria-label={liked ? t.book.liked : t.book.like}
+                aria-label={`${liked ? t.book.liked : t.book.like} (${formatNumber(likeCount)})`}
+                title={`${liked ? t.book.liked : t.book.like} (${formatNumber(likeCount)})`}
                 aria-pressed={liked}
-                className={`group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press tabular-nums whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press tabular-nums whitespace-nowrap ${
                   liked
-                    ? 'bg-rose-500/12 border-rose-500/45 text-rose-600 dark:text-rose-400'
-                    : 'bg-[var(--surface)]/80 border-[var(--line)]/80 text-[var(--ink)] hover:border-rose-400/60'
+                    ? 'px-3.5 bg-rose-500/12 border-rose-500/45 text-rose-600 dark:text-rose-400'
+                    : 'px-3 bg-[var(--surface)] border-[var(--line)]/80 text-[var(--ink)] hover:border-rose-400/60'
                 }`}
               >
                 <AnimatedIcon
@@ -979,19 +995,33 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   motion={liked ? 'pulse' : 'bounce'}
                   hoverOnly={!liked}
                   fill={liked ? 'currentColor' : 'none'}
-                  className={`w-4 h-4 ${liked ? 'text-rose-500' : 'text-[var(--muted)] group-hover:text-rose-500'}`}
+                  className={`w-4 h-4 shrink-0 ${liked ? 'text-rose-500' : 'text-[var(--muted)] group-hover:text-rose-500'}`}
                 />
-                <span>{formatNumber(likeCount)}</span>
+                {liked && (
+                  <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                    {formatNumber(likeCount)}
+                  </span>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={handleShare}
                 aria-label={t.book.share}
-                className="group flex-1 sm:flex-none min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)]/80 bg-[var(--surface)]/80 hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-press whitespace-nowrap"
+                title={t.book.share}
+                aria-pressed={isShareOpen}
+                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
+                  isShareOpen
+                    ? 'px-3.5 bg-[var(--brand)]/10 border-[var(--brand)] text-[var(--brand)]'
+                    : 'px-3 border-[var(--line)]/80 bg-[var(--surface)] hover:border-[var(--brand)] text-[var(--ink)]'
+                }`}
               >
-                <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--brand)]" />
-                <span>{t.book.share}</span>
+                <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
+                {isShareOpen && (
+                  <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                    {t.book.share}
+                  </span>
+                )}
               </button>
             </div>
           </div>

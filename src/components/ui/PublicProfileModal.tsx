@@ -1,10 +1,13 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Calendar, Download, ListVideo, Search, ShieldCheck, X } from 'lucide-react';
 import { getPublicProfile, getPublicUploaderBooks, getPublicUploaderStats } from '../../api/supabase';
+import { getPublicCollectionsByOwner } from '../../api/collections';
 import { useI18n } from '../../context/I18nContext';
 import { BookCoverVisual } from './BookCard';
+import { CollectionCard } from './CollectionCard';
 import { CircularLoader } from './CircularLoader';
 import { Pagination } from './Pagination';
-import type { Book } from '../../types';
+import type { Book, BookCollection } from '../../types';
 
 interface PublicProfileModalProps {
   uploaderId: string | null;
@@ -21,7 +24,11 @@ interface ProfileData {
   avatar_url: string | null;
   bio?: string | null;
   created_at: string;
+  banner_url?: string | null;
+  preferences?: Record<string, any> | null;
 }
+
+type ModalChannelTab = 'uploads' | 'booklists' | 'about';
 
 const BOOKS_PAGE_SIZE = 12;
 
@@ -32,16 +39,19 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   onClose,
   onSelectBook,
 }) => {
-  const { t, lang, formatNumber, formatDate } = useI18n();
+  const { t, lang, formatNumber, formatDate, formatFileSize } = useI18n();
 
+  const [activeTab, setActiveTab] = useState<ModalChannelTab>('uploads');
   const [loading, setLoading] = useState(true);
   const [booksLoading, setBooksLoading] = useState(false);
+  const [collectionsLoading, setCollectionsLoading] = useState(false);
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [stats, setStats] = useState<{ totalBooks: number; totalDownloads: number }>({
     totalBooks: 0,
     totalDownloads: 0,
   });
   const [books, setBooks] = useState<Book[]>([]);
+  const [collections, setCollections] = useState<BookCollection[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +62,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
   const headerSeqRef = useRef(0);
   const booksSeqRef = useRef(0);
+  const collsSeqRef = useRef(0);
 
   useEffect(() => {
     if (searchQuery === debouncedSearch) return;
@@ -124,8 +135,24 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
     }
   }, [uploaderId, currentPage, debouncedSearch]);
 
+  const fetchCollections = useCallback(async () => {
+    if (!uploaderId) return;
+    const seq = ++collsSeqRef.current;
+    setCollectionsLoading(true);
+    try {
+      const rows = await getPublicCollectionsByOwner(uploaderId, 12);
+      if (seq !== collsSeqRef.current) return;
+      setCollections(rows);
+    } catch {
+      if (seq === collsSeqRef.current) setCollections([]);
+    } finally {
+      if (seq === collsSeqRef.current) setCollectionsLoading(false);
+    }
+  }, [uploaderId]);
+
   useEffect(() => {
     if (!isOpen) {
+      setActiveTab('uploads');
       setSearchQuery('');
       setDebouncedSearch('');
       setCurrentPage(1);
@@ -135,8 +162,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   useEffect(() => {
     if (isOpen && uploaderId) {
       fetchHeaderData();
+      fetchCollections();
     }
-  }, [isOpen, uploaderId, fetchHeaderData]);
+  }, [isOpen, uploaderId, fetchHeaderData, fetchCollections]);
 
   useEffect(() => {
     if (isOpen && uploaderId) {
@@ -146,9 +174,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
   if (!isOpen) return null;
 
-  const displayName = profile?.display_name || uploaderNameFallback || (lang === 'bn' ? 'ব্যবহারকারী' : 'Contributor');
+  const displayName =
+    profile?.display_name || uploaderNameFallback || (lang === 'bn' ? 'ব্যবহারকারী' : 'Contributor');
   const initialLetter = displayName.trim().charAt(0).toUpperCase() || 'ব';
-  const customBannerUrl = (profile as any)?.banner_url || (profile as any)?.preferences?.banner_url || null;
+  const customBannerUrl = profile?.banner_url || profile?.preferences?.banner_url || null;
   const displayBookCount = Math.max(stats.totalBooks, books.length);
 
   return (
@@ -156,15 +185,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="channel-profile-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl shadow-elevated overflow-hidden max-h-[92vh] flex flex-col relative animate-scale-in"
+        className="w-full max-w-3xl min-w-0 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-2xl shadow-elevated overflow-hidden max-h-[92vh] flex flex-col relative animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Panoramic Banner */}
-        <div className="h-28 sm:h-40 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative shrink-0 p-4 sm:p-5 flex items-start justify-end overflow-hidden">
+        {/* YouTube-Style Channel Banner */}
+        <div className="h-28 sm:h-40 w-full bg-gradient-to-r from-[#0F5E54] via-[#167064] to-[#0A332E] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative shrink-0 p-3.5 sm:p-5 flex items-start justify-end overflow-hidden">
           {customBannerUrl && (
             <>
               <img
@@ -174,201 +203,327 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                 decoding="async"
                 loading="lazy"
                 className="absolute inset-0 w-full h-full object-cover"
-                onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
+                onError={(e) => {
+                  (e.currentTarget as HTMLElement).style.display = 'none';
+                }}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/25 to-black/20 pointer-events-none" />
             </>
           )}
 
-          {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
             aria-label={t.states.close}
-            className="relative z-10 w-9 h-9 rounded-lg bg-black/40 hover:bg-black/60 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
+            className="relative z-10 w-9 h-9 rounded-full bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
           >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Identity Header */}
-        <div className="px-5 sm:px-8 pb-5 pt-0 border-b border-[var(--line)] shrink-0">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-14 sm:-mt-16 relative z-10">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-4">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-[var(--surface)] shadow-elevated bg-[var(--surface-subtle)] overflow-hidden shrink-0 mx-auto sm:mx-0">
-                {profile?.avatar_url && !avatarFailed ? (
-                  <img
-                    src={profile.avatar_url}
-                    alt={displayName}
-                    onError={() => setAvatarFailed(true)}
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] to-[#052320] text-[#8CE0D6] font-display font-bold text-3xl flex items-center justify-center select-none rounded-full">
-                    {initialLetter}
-                  </div>
+        {/* Channel Header Row */}
+        <div className="px-4 sm:px-7 pt-4 pb-0 border-b border-[var(--line)] shrink-0 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-3.5 sm:gap-5 min-w-0">
+            <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-full border border-[var(--line)] shadow-card bg-[var(--surface-subtle)] overflow-hidden shrink-0">
+              {profile?.avatar_url && !avatarFailed ? (
+                <img
+                  src={profile.avatar_url}
+                  alt={displayName}
+                  onError={() => setAvatarFailed(true)}
+                  className="w-full h-full object-cover rounded-full"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] to-[#052320] text-[#8CE0D6] font-display font-bold text-2xl sm:text-3xl flex items-center justify-center select-none rounded-full">
+                  {initialLetter}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col min-w-0 flex-1 gap-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3
+                  id="channel-profile-title"
+                  className="text-lg sm:text-2xl font-bold font-display text-[var(--ink)] tracking-tight truncate"
+                >
+                  {displayName}
+                </h3>
+                <ShieldCheck
+                  className="w-4 h-4 text-[var(--brand)] shrink-0"
+                  aria-label={lang === 'bn' ? 'যাচাইকৃত কন্ট্রিবিউটর' : 'Verified Contributor'}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums flex-wrap">
+                <span className="font-mono font-semibold text-[var(--ink)]">
+                  @{profile?.username || 'contributor'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {formatNumber(displayBookCount)} {lang === 'bn' ? 'টি বই' : 'books'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {formatNumber(stats.totalDownloads)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                </span>
+                {collections.length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {formatNumber(collections.length)} {lang === 'bn' ? 'বুকলিস্ট' : 'booklists'}
+                    </span>
+                  </>
                 )}
               </div>
 
-              <div className="flex flex-col text-center sm:text-left min-w-0 pb-1">
-                <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-                  <h3 id="channel-profile-title" className="text-xl sm:text-2xl font-bold font-display text-[var(--ink)] tracking-tight">
-                    {displayName}
-                  </h3>
-
-                  <span
-                    className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs"
-                    title={lang === 'bn' ? 'যাচাইকৃত কন্ট্রিবিউটর' : 'Verified Contributor'}
+              {profile?.bio && (
+                <div className="flex items-baseline gap-1.5 text-xs text-[var(--muted)] pt-0.5 max-w-2xl">
+                  <p className="line-clamp-2 leading-relaxed">{profile.bio}</p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('about')}
+                    className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </span>
+                    {t.profile.moreBio}
+                  </button>
                 </div>
-
-                <div className="flex items-center justify-center sm:justify-start gap-2 text-xs text-[var(--muted)] mt-0.5 tabular-nums flex-wrap">
-                  <span className="font-mono font-semibold text-[var(--brand)]">
-                    @{profile?.username || 'contributor'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {formatNumber(displayBookCount)} {lang === 'bn' ? 'টি বই' : 'books'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {formatNumber(stats.totalDownloads)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
-
-            {profile?.created_at && (
-              <div className="text-center sm:text-right shrink-0">
-                <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                  {lang === 'bn' ? 'যুক্ত হয়েছেন: ' : 'Joined '}
-                  {formatDate(profile.created_at)}
-                </span>
-              </div>
-            )}
           </div>
 
-          {profile?.bio && (
-            <p className="text-xs sm:text-sm text-[var(--muted)] mt-3 leading-relaxed max-w-2xl text-center sm:text-left">
-              {profile.bio}
-            </p>
-          )}
+          {/* Channel Modal Tabs */}
+          <div
+            role="tablist"
+            className="flex items-center gap-4 mt-4 overflow-x-auto no-scrollbar min-w-0"
+          >
+            {(
+              [
+                { id: 'uploads', label: t.profile.tabBooks, count: displayBookCount },
+                { id: 'booklists', label: t.profile.tabPlaylists, count: collections.length },
+                { id: 'about', label: t.profile.tabAbout },
+              ] as Array<{ id: ModalChannelTab; label: string; count?: number }>
+            ).map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative min-h-[40px] py-2 text-xs sm:text-sm whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-[var(--ink)] font-semibold'
+                      : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && tab.count > 0 && (
+                    <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {formatNumber(tab.count)}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-t-full bg-[var(--ink)]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Contributed Catalog */}
-        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-5 sm:p-7 flex flex-col gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h4 className="text-base sm:text-lg font-bold font-display text-[var(--ink)] tabular-nums">
-              {lang === 'bn' ? 'অবদানকৃত বই' : 'Uploads'} ({formatNumber(displayBookCount)})
-            </h4>
-
-            {(stats.totalBooks > 4 || searchQuery) && (
-              <div className="w-full sm:w-64">
-                <input
-                  type="search"
-                  placeholder={lang === 'bn' ? 'বই খুঁজুন...' : 'Search books...'}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full px-3.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)]"
-                />
-              </div>
-            )}
-          </div>
-
-          {loading || booksLoading ? (
-            <div className="py-10 flex items-center justify-center">
-              <CircularLoader size="md" />
-            </div>
-          ) : error ? (
-            <div className="p-6 rounded-lg border border-red-500/20 bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
-              <p>{error}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  fetchHeaderData();
-                  fetchBooksPage();
-                }}
-                className="mt-2 text-xs font-bold underline hover:opacity-80"
-              >
-                {lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
-              </button>
-            </div>
-          ) : books.length === 0 ? (
-            <div className="p-10 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
-              <svg className="w-8 h-8 text-[var(--muted)] opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-              </svg>
-              <p>
-                {searchQuery
-                  ? (lang === 'bn' ? 'কোনো বই পাওয়া যায়নি।' : 'No matching books.')
-                  : (lang === 'bn' ? 'কোনো অনুমোদিত বই নেই।' : 'No approved books yet.')}
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {books.map((book) => (
-                  <div
-                    key={book.id}
-                    onClick={() => {
-                      onClose();
-                      onSelectBook(book);
-                    }}
-                    className="p-3.5 rounded-lg bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface)] border border-[var(--line)]/60 hover:border-[var(--brand)]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
-                        <BookCoverVisual book={book} size="sm" />
-                      </div>
-
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
-                          {book.category || (lang === 'bn' ? 'বই' : 'Book')}
-                        </span>
-                        <h5 className="text-sm font-bold font-display text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
-                          {book.title}
-                        </h5>
-                        {book.author && (
-                          <p className="text-xs text-[var(--muted)] truncate mt-0.5">
-                            {book.author}
-                          </p>
-                        )}
-                        <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-                          <span>{formatNumber(book.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{(book.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 text-xs font-semibold text-[var(--brand)] shrink-0">
-                      <span className="hidden sm:inline-block">{lang === 'bn' ? 'পড়ুন' : 'Read'}</span>
-                      <svg className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {(currentPage > 1 || hasMore) && (
-                <Pagination
-                  currentPage={currentPage}
-                  hasNextPage={hasMore}
-                  hasPrevPage={currentPage > 1}
-                  onPageChange={(p) => {
-                    setCurrentPage(p);
-                    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  itemsPerPage={BOOKS_PAGE_SIZE}
-                />
+        {/* Scrollable Channel Tab Body */}
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-7 flex flex-col gap-4 min-w-0"
+        >
+          {activeTab === 'uploads' && (
+            <>
+              {(stats.totalBooks > 4 || searchQuery) && (
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    placeholder={lang === 'bn' ? 'চ্যানেলের বই খুঁজুন...' : 'Search channel books...'}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full min-h-[36px] pl-8 pr-3 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)]"
+                  />
+                </div>
               )}
+
+              {loading || booksLoading ? (
+                <div className="py-10 flex items-center justify-center">
+                  <CircularLoader size="md" />
+                </div>
+              ) : error ? (
+                <div className="p-6 rounded-lg border border-red-500/20 bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
+                  <p>{error}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fetchHeaderData();
+                      fetchBooksPage();
+                    }}
+                    className="mt-2 text-xs font-bold underline hover:opacity-80 cursor-pointer"
+                  >
+                    {t.states.retry}
+                  </button>
+                </div>
+              ) : books.length === 0 ? (
+                <div className="p-10 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)]">
+                  {searchQuery
+                    ? lang === 'bn'
+                      ? 'কোনো বই পাওয়া যায়নি।'
+                      : 'No matching books.'
+                    : lang === 'bn'
+                    ? 'কোনো অনুমোদিত বই নেই।'
+                    : 'No approved books yet.'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                    {books.map((book) => (
+                      <div
+                        key={book.id}
+                        onClick={() => {
+                          onClose();
+                          onSelectBook(book);
+                        }}
+                        className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface)] border border-[var(--line)]/60 hover:border-[var(--brand)]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group min-w-0"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                            <BookCoverVisual book={book} size="sm" />
+                          </div>
+
+                          <div className="flex flex-col min-w-0 flex-1">
+                            <span className="text-[11px] font-semibold text-[var(--brand)] truncate">
+                              {book.category || (lang === 'bn' ? 'বই' : 'Book')}
+                            </span>
+                            <h5 className="text-sm font-bold font-display text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
+                              {book.title}
+                            </h5>
+                            {book.author && (
+                              <p className="text-xs text-[var(--muted)] truncate mt-0.5">
+                                {book.author}
+                              </p>
+                            )}
+                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+                              <span>
+                                {formatNumber(book.download_count || 0)}{' '}
+                                {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatFileSize(book.size_bytes)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="text-xs font-semibold text-[var(--brand)] shrink-0">
+                          {lang === 'bn' ? 'পড়ুন' : 'Read'} →
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {(currentPage > 1 || hasMore) && (
+                    <Pagination
+                      currentPage={currentPage}
+                      hasNextPage={hasMore}
+                      hasPrevPage={currentPage > 1}
+                      onPageChange={(p) => {
+                        setCurrentPage(p);
+                        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      itemsPerPage={BOOKS_PAGE_SIZE}
+                    />
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'booklists' && (
+            <>
+              {collectionsLoading ? (
+                <div className="py-10 flex items-center justify-center">
+                  <CircularLoader size="md" />
+                </div>
+              ) : collections.length === 0 ? (
+                <div className="p-10 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
+                  <ListVideo className="w-7 h-7 text-[var(--muted)] opacity-65" aria-hidden="true" />
+                  <p>
+                    {lang === 'bn'
+                      ? 'এই চ্যানেলে এখনো কোনো পাবলিক বুকলিস্ট নেই।'
+                      : 'No public booklists on this channel yet.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                  {collections.map((coll) => (
+                    <CollectionCard
+                      key={coll.id}
+                      collection={coll}
+                      onSelect={(c) => {
+                        onClose();
+                        window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'about' && (
+            <div className="flex flex-col gap-5 min-w-0">
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/40 p-4 sm:p-5 flex flex-col gap-2">
+                <h4 className="text-sm font-display font-bold text-[var(--ink)]">
+                  {lang === 'bn' ? 'চ্যানেল পরিচিতি' : 'Description'}
+                </h4>
+                <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed whitespace-pre-line">
+                  {profile?.bio
+                    ? profile.bio
+                    : lang === 'bn'
+                    ? 'এই কন্ট্রিবিউটর এখনো কোনো পরিচিতি যোগ করেননি।'
+                    : 'No channel description provided yet.'}
+                </p>
+              </div>
+
+              <dl className="rounded-xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line-subtle)] text-xs sm:text-sm px-4 sm:px-5">
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--muted)]">{lang === 'bn' ? 'হ্যান্ডেল' : 'Handle'}</dt>
+                  <dd className="font-mono font-semibold text-[var(--ink)]">
+                    @{profile?.username || 'contributor'}
+                  </dd>
+                </div>
+                <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
+                  <dt className="text-[var(--muted)]">{lang === 'bn' ? 'অবদানকৃত বই' : 'Uploaded books'}</dt>
+                  <dd className="font-semibold text-[var(--ink)]">{formatNumber(displayBookCount)}</dd>
+                </div>
+                <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
+                  <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total downloads'}</span>
+                  </dt>
+                  <dd className="font-semibold text-[var(--ink)]">{formatNumber(stats.totalDownloads)}</dd>
+                </div>
+                {profile?.created_at && (
+                  <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
+                    <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
+                    </dt>
+                    <dd className="font-medium text-[var(--ink)]">{formatDate(profile.created_at)}</dd>
+                  </div>
+                )}
+              </dl>
             </div>
           )}
         </div>

@@ -175,7 +175,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           {book.author || t.book.unknownAuthor}
         </p>
 
-        {(book.rating_avg > 0 || book.download_count > 0 || book.category) && (
+        {(book.rating_avg > 0 || book.download_count > 0 || book.published_year || book.edition_label || book.category) && (
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
             {book.rating_avg > 0 && (
               <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium shrink-0">
@@ -183,14 +183,26 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
                 <span>{book.rating_avg.toFixed(1)}</span>
               </span>
             )}
-            {book.rating_avg > 0 && book.download_count > 0 && <span aria-hidden="true">·</span>}
+            {book.rating_avg > 0 && (book.download_count > 0 || book.published_year) && <span aria-hidden="true">·</span>}
             {book.download_count > 0 && (
               <span className="inline-flex items-center gap-0.5 shrink-0">
                 <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3 h-3" />
                 <span>{formatNumber(book.download_count)}</span>
               </span>
             )}
-            {!book.rating_avg && !book.download_count && book.category && (
+            {book.published_year && (
+              <>
+                {book.download_count > 0 && <span aria-hidden="true">·</span>}
+                <span className="shrink-0">{formatNumber(book.published_year)}</span>
+              </>
+            )}
+            {book.edition_label && (
+              <>
+                {(book.download_count > 0 || book.published_year) && <span aria-hidden="true">·</span>}
+                <span className="truncate text-[var(--brand)] font-medium">{book.edition_label}</span>
+              </>
+            )}
+            {!book.rating_avg && !book.download_count && !book.published_year && !book.edition_label && book.category && (
               <span className="truncate">{book.category}</span>
             )}
           </div>

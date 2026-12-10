@@ -54,6 +54,7 @@ import {
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
+import { invalidate } from '../../api/cache';
 import { getMyQuota, setBookVisibility, deleteOwnBook } from '../../api/worker';
 import { getMyCollections } from '../../api/collections';
 import { Modal } from '../ui/Modal';
@@ -169,11 +170,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerSource, setBannerSource] = useState<File | null>(null);
   const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
+  const [authorPhotoFile, setAuthorPhotoFile] = useState<File | null>(null);
+  const [authorPhotoSource, setAuthorPhotoSource] = useState<File | null>(null);
+  const [authorPhotoPreviewUrl, setAuthorPhotoPreviewUrl] = useState<string | null>(null);
+  const [editUseAvatarAsAuthor, setEditUseAvatarAsAuthor] = useState<boolean>(false);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [feedbackToast, showFeedbackToast] = useToast(3000);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
+  const authorPhotoInputRef = useRef<HTMLInputElement>(null);
 
   // Image fallback
   const [imgLoadFailed, setImgLoadFailed] = useState(false);
@@ -354,6 +360,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       setEditBio(user.bio || '');
       setAvatarPreviewUrl(user.avatar_url || null);
       setBannerPreviewUrl(user.banner_url || user.preferences?.banner_url || null);
+      setAuthorPhotoPreviewUrl(user.preferences?.author_photo_url || null);
+      setEditUseAvatarAsAuthor(Boolean(user.preferences?.use_avatar_as_author));
       setImgLoadFailed(false);
     }
   }, [user]);
@@ -596,9 +604,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         finalBannerUrl = null;
       }
 
+      let finalAuthorPhotoUrl = user.preferences?.author_photo_url || null;
+
+      if (authorPhotoFile) {
+        const fileExt = authorPhotoFile.name.split('.').pop() || 'webp';
+        const fileName = `author_${Date.now()}.${fileExt}`;
+        const filePath = `${user.id}/${fileName}`;
+
+        const { error: authorPhotoErr } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, authorPhotoFile, { upsert: true, cacheControl: '31536000', contentType: authorPhotoFile.type });
+
+        if (!authorPhotoErr) {
+          const { data: authorUrlData } = supabase.storage
+            .from('avatars')
+            .getPublicUrl(filePath);
+          finalAuthorPhotoUrl = authorUrlData.publicUrl;
+        }
+      } else if (authorPhotoPreviewUrl === null) {
+        finalAuthorPhotoUrl = null;
+      }
+
       const updatedPrefs = {
         ...(user.preferences || {}),
         banner_url: finalBannerUrl,
+        author_photo_url: finalAuthorPhotoUrl,
+        use_avatar_as_author: editUseAvatarAsAuthor,
       };
 
       try {
@@ -642,7 +673,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         }
       }
 
+      invalidate('authors:');
       await refreshProfile();
+      setAuthorPhotoFile(null);
       setIsEditModalOpen(false);
       showFeedbackToast(lang === 'bn' ? 'চ্যানেল প্রোফাইল আপডেট হয়েছে।' : 'Channel profile updated.');
     } catch (err: any) {
@@ -1448,9 +1481,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             <h3 className="text-xs sm:text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug">
                               {b.title}
                             </h3>
-                            <p className="text-[11px] text-[var(--muted)] truncate tabular-nums mt-0.5">
-                              {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                            </p>
+                            <div className="flex items-center justify-between gap-2 mt-0.5">
+                              <p className="text-[11px] text-[var(--muted)] truncate tabular-nums">
+                                {formatNumber(b.download_count || 0)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
+                              </p>
+                              <a
+                                href={`#/upload?editionOf=${encodeURIComponent(b.id)}`}
+                                onClick={(e) => e.stopPropagation()}
+                                title={t.profile.uploadNewEdition}
+                                className="text-[10px] font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+                              >
+                                + {t.profile.uploadNewEdition}
+                              </a>
+                            </div>
                           </div>
                         </div>
                       ))}
@@ -1803,7 +1846,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               </button>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap justify-end">
+                              <a
+                                href={`#/upload?editionOf=${encodeURIComponent(b.id)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-[var(--ink)] transition-colors whitespace-nowrap"
+                              >
+                                <Plus className="w-3 h-3 shrink-0" />
+                                <span>{t.profile.uploadNewEdition}</span>
+                              </a>
                               {b.status === 'approved' && onSelectBook && (
                                 <Button variant="primary" size="sm" onClick={() => onSelectBook(b)}>
                                   {lang === 'bn' ? 'বইটি পড়ুন' : 'Open Book'}
@@ -2305,6 +2355,77 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             rows={3}
           />
 
+          {/* Optional Author Portrait Settings */}
+          <div className="flex flex-col gap-2.5 p-3.5 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-[var(--ink)]">
+                  {t.profile.authorPhotoLabel}
+                </span>
+                <span className="text-[11px] text-[var(--muted)] leading-snug">
+                  {t.profile.authorPhotoDesc}
+                </span>
+              </div>
+              {authorPhotoPreviewUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (authorPhotoPreviewUrl.startsWith('blob:')) URL.revokeObjectURL(authorPhotoPreviewUrl);
+                    setAuthorPhotoFile(null);
+                    setAuthorPhotoPreviewUrl(null);
+                  }}
+                  className="text-xs text-[var(--danger)] hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full overflow-hidden border border-[var(--line)] bg-[var(--surface)] shrink-0 flex items-center justify-center">
+                {authorPhotoPreviewUrl ? (
+                  <img src={authorPhotoPreviewUrl} alt="Author portrait" className="w-full h-full object-cover" />
+                ) : (
+                  <UserIcon className="w-5 h-5 text-[var(--muted)]" />
+                )}
+              </div>
+              <input
+                type="file"
+                ref={authorPhotoInputRef}
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  if (file.size > 15 * 1024 * 1024) {
+                    setEditError(lang === 'bn' ? 'ছবির সাইজ সর্বোচ্চ ১৫ MB হতে পারবে।' : 'Image must be under 15 MB.');
+                    return;
+                  }
+                  setAuthorPhotoSource(file);
+                }}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => authorPhotoInputRef.current?.click()}
+                icon={<Camera className="w-3.5 h-3.5" aria-hidden="true" />}
+              >
+                {lang === 'bn' ? 'লেখকের ছবি দিন' : 'Upload Author Photo'}
+              </Button>
+            </div>
+
+            <div className="pt-1 border-t border-[var(--line-subtle)]">
+              <Switch
+                label={t.profile.useProfileAvatarAsAuthor}
+                checked={editUseAvatarAsAuthor}
+                onChange={setEditUseAvatarAsAuthor}
+              />
+            </div>
+          </div>
+
           <div className="flex justify-end gap-3 pt-3 border-t border-[var(--line)]">
             <Button
               type="button"
@@ -2340,6 +2461,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         initialImageFile={bannerSource}
         onClose={() => setBannerSource(null)}
         onApply={handleApplyBanner}
+      />
+
+      <ImageEditorModal
+        isOpen={!!authorPhotoSource}
+        mode="avatar"
+        initialImageFile={authorPhotoSource}
+        onClose={() => setAuthorPhotoSource(null)}
+        onApply={(r) => {
+          if (authorPhotoPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(authorPhotoPreviewUrl);
+          setAuthorPhotoFile(r.file);
+          setAuthorPhotoPreviewUrl(r.previewUrl);
+          setAuthorPhotoSource(null);
+        }}
       />
 
       {/* ===================================================================== */}

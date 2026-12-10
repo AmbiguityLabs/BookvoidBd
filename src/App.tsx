@@ -75,6 +75,7 @@ class ReaderErrorBoundary extends React.Component<
 }
 
 const BrowseScreen      = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
+const AuthorsScreen     = lz(() => import('./components/screens/AuthorsScreen'), 'AuthorsScreen');
 const CollectionsScreen = lz(() => import('./components/screens/CollectionsScreen'), 'CollectionsScreen');
 const BookDetailScreen  = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
 const PdfReaderScreen   = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
@@ -84,11 +85,12 @@ const DemandScreen      = lz(() => import('./components/screens/DemandScreen'), 
 const ProfileScreen     = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
 const AdminScreen       = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
-type AppTab = 'home' | 'browse' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin';
+type AppTab = 'home' | 'browse' | 'authors' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin';
 
 const VALID_TABS: ReadonlySet<string> = new Set([
   'home',
   'browse',
+  'authors',
   'collections',
   'demand',
   'upload',
@@ -101,10 +103,21 @@ function parseInitialRoute(): {
   tab: AppTab;
   browseCategory: string;
   collectionKey: string | null;
+  authorName: string | null;
+  uploadEditionOf: string | null;
+  uploadAuthor: string | null;
   resolvingBookRoute: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { tab: 'home', browseCategory: '', collectionKey: null, resolvingBookRoute: false };
+    return {
+      tab: 'home',
+      browseCategory: '',
+      collectionKey: null,
+      authorName: null,
+      uploadEditionOf: null,
+      uploadAuthor: null,
+      resolvingBookRoute: false,
+    };
   }
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
   const [path, queryStr] = rawHash.split('?');
@@ -113,14 +126,45 @@ function parseInitialRoute(): {
   if (cleanPath.startsWith('read/') || cleanPath.startsWith('book/')) {
     const id = rawHash.split('/')[1]?.split('?')[0];
     if (id) {
-      return { tab: 'home', browseCategory: '', collectionKey: null, resolvingBookRoute: true };
+      return {
+        tab: 'home',
+        browseCategory: '',
+        collectionKey: null,
+        authorName: null,
+        uploadEditionOf: null,
+        uploadAuthor: null,
+        resolvingBookRoute: true,
+      };
     }
   }
 
   if (cleanPath.startsWith('collection/')) {
     const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
     if (key) {
-      return { tab: 'collections', browseCategory: '', collectionKey: key, resolvingBookRoute: false };
+      return {
+        tab: 'collections',
+        browseCategory: '',
+        collectionKey: key,
+        authorName: null,
+        uploadEditionOf: null,
+        uploadAuthor: null,
+        resolvingBookRoute: false,
+      };
+    }
+  }
+
+  if (cleanPath.startsWith('author/')) {
+    const author = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    if (author) {
+      return {
+        tab: 'authors',
+        browseCategory: '',
+        collectionKey: null,
+        authorName: author,
+        uploadEditionOf: null,
+        uploadAuthor: null,
+        resolvingBookRoute: false,
+      };
     }
   }
 
@@ -131,11 +175,48 @@ function parseInitialRoute(): {
         cat = new URLSearchParams(queryStr).get('cat') || '';
       } catch {}
     }
-    return { tab: 'browse', browseCategory: cat, collectionKey: null, resolvingBookRoute: false };
+    return {
+      tab: 'browse',
+      browseCategory: cat,
+      collectionKey: null,
+      authorName: null,
+      uploadEditionOf: null,
+      uploadAuthor: null,
+      resolvingBookRoute: false,
+    };
+  }
+
+  if (cleanPath === 'upload') {
+    let editionOf: string | null = null;
+    let prefillAuthor: string | null = null;
+    if (queryStr) {
+      try {
+        const sp = new URLSearchParams(queryStr);
+        editionOf = sp.get('editionOf');
+        prefillAuthor = sp.get('author');
+      } catch {}
+    }
+    return {
+      tab: 'upload',
+      browseCategory: '',
+      collectionKey: null,
+      authorName: null,
+      uploadEditionOf: editionOf,
+      uploadAuthor: prefillAuthor,
+      resolvingBookRoute: false,
+    };
   }
 
   const tab = (cleanPath === '' ? 'home' : VALID_TABS.has(cleanPath) ? cleanPath : 'home') as AppTab;
-  return { tab, browseCategory: '', collectionKey: null, resolvingBookRoute: false };
+  return {
+    tab,
+    browseCategory: '',
+    collectionKey: null,
+    authorName: null,
+    uploadEditionOf: null,
+    uploadAuthor: null,
+    resolvingBookRoute: false,
+  };
 }
 
 function MainApp() {
@@ -151,6 +232,9 @@ function MainApp() {
   const [resolvingRoute, setResolvingRoute] = useState<boolean>(initialRoute.resolvingBookRoute);
   const [browseCategory, setBrowseCategory] = useState<string>(initialRoute.browseCategory);
   const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(initialRoute.collectionKey);
+  const [activeAuthorName, setActiveAuthorName] = useState<string | null>(initialRoute.authorName);
+  const [uploadEditionOf, setUploadEditionOf] = useState<string | null>(initialRoute.uploadEditionOf);
+  const [uploadAuthor, setUploadAuthor] = useState<string | null>(initialRoute.uploadAuthor);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
@@ -172,10 +256,12 @@ function MainApp() {
       document.title = `${t.titles.readPrefix}: ${readingBook.title} | ${t.app.name}`;
     } else if (selectedBook) {
       document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | ${t.app.name}`;
+    } else if (currentTab === 'authors' && activeAuthorName) {
+      document.title = `${activeAuthorName} | ${t.titles.authors}`;
     } else {
       document.title = t.titles[currentTab] || t.titles.home;
     }
-  }, [readingBook, selectedBook, currentTab, t]);
+  }, [readingBook, selectedBook, currentTab, activeAuthorName, t]);
 
   // Idle warm-up of the most visited dynamic routes (including PDF reader)
   useEffect(() => {
@@ -333,9 +419,28 @@ function MainApp() {
           setReadingBook(null);
           readerPlaylistRef.current = null;
           setReaderPlaylist(null);
+          setActiveAuthorName(null);
           setActiveCollectionKey(key);
           setCurrentTab('collections');
           document.title = titlesRef.current.collections;
+          return;
+        }
+      }
+
+      // Check if it's an author detail route: author/:name
+      if (cleanPath.startsWith('author/')) {
+        const author = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        if (author) {
+          selectedBookRef.current = null;
+          setSelectedBook(null);
+          readingBookRef.current = null;
+          setReadingBook(null);
+          readerPlaylistRef.current = null;
+          setReaderPlaylist(null);
+          setActiveCollectionKey(null);
+          setActiveAuthorName(author);
+          setCurrentTab('authors');
+          document.title = `${author} | ${titlesRef.current.authors}`;
           return;
         }
       }
@@ -370,6 +475,22 @@ function MainApp() {
         } else {
           setBrowseCategory('');
         }
+        if (targetTab === 'upload') {
+          if (queryStr) {
+            try {
+              const sp = new URLSearchParams(queryStr);
+              setUploadEditionOf(sp.get('editionOf'));
+              setUploadAuthor(sp.get('author'));
+            } catch {}
+          } else {
+            setUploadEditionOf(null);
+            setUploadAuthor(null);
+          }
+        } else {
+          setUploadEditionOf(null);
+          setUploadAuthor(null);
+        }
+        setActiveAuthorName(null);
         setActiveCollectionKey(null);
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
@@ -497,8 +618,15 @@ function MainApp() {
     if (tab === 'browse') {
       setBrowseCategory('');
     }
+    if (tab === 'authors') {
+      setActiveAuthorName(null);
+    }
     if (tab === 'collections') {
       setActiveCollectionKey(null);
+    }
+    if (tab === 'upload') {
+      setUploadEditionOf(null);
+      setUploadAuthor(null);
     }
     if (tab === 'home' && currentTab === 'home') {
       emitBooksChanged();
@@ -547,6 +675,12 @@ function MainApp() {
                 onBack={handleBackFromBook}
                 onSelectRelatedBook={handleSelectBook}
                 onReadBook={handleOpenReader}
+                onSelectAuthor={(authorName) => {
+                  window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
+                }}
+                onUploadNewEdition={(parent) => {
+                  window.location.hash = `#/upload?editionOf=${encodeURIComponent(parent.id)}`;
+                }}
               />
             </div>
           ) : (
@@ -557,6 +691,10 @@ function MainApp() {
                   onQuickRead={handleOpenReader}
                   onNavigateToCategory={handleNavigateToCategory}
                   onNavigateToBrowse={() => handleTabChange('browse')}
+                  onSelectAuthor={(authorName) => {
+                    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
+                  }}
+                  onNavigateToAuthors={() => handleTabChange('authors')}
                 />
               )}
               {currentTab === 'browse' && (
@@ -564,6 +702,26 @@ function MainApp() {
                   initialCategory={browseCategory}
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
+                  onNavigateAuthors={() => handleTabChange('authors')}
+                />
+              )}
+              {currentTab === 'authors' && (
+                <AuthorsScreen
+                  authorName={activeAuthorName}
+                  onSelectAuthor={(authorName: string) => {
+                    setActiveAuthorName(authorName);
+                    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
+                  }}
+                  onBackToDirectory={() => {
+                    setActiveAuthorName(null);
+                    window.location.hash = '#/authors';
+                  }}
+                  onBackToBrowse={() => handleTabChange('browse')}
+                  onSelectBook={handleSelectBook}
+                  onQuickRead={handleOpenReader}
+                  onUploadForAuthor={(authorName: string) => {
+                    window.location.hash = `#/upload?author=${encodeURIComponent(authorName)}`;
+                  }}
                 />
               )}
               {currentTab === 'collections' && (
@@ -586,6 +744,9 @@ function MainApp() {
               )}
               {currentTab === 'upload' && (
                 <UploadScreen
+                  key={`${uploadEditionOf || ''}:${uploadAuthor || ''}`}
+                  editionOfBookId={uploadEditionOf}
+                  prefillAuthor={uploadAuthor}
                   onUploadSuccess={() => handleTabChange('library')}
                   onViewBook={handleSelectBook}
                 />

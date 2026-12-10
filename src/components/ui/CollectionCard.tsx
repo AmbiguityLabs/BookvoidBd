@@ -60,6 +60,26 @@ export function getCollectionKindLabel(kind: CollectionKind, t: TranslationDict)
   }
 }
 
+const SPINE_CLOTH_COLORS = [
+  'bg-[#134E4A] text-[#ECFDF5]',
+  'bg-[#7C2D12] text-[#FFF7ED]',
+  'bg-[#1E3A8A] text-[#EFF6FF]',
+  'bg-[#78350F] text-[#FFFBEB]',
+  'bg-[#881337] text-[#FFF1F2]',
+  'bg-[#0F4C5C] text-[#F0FDFA]',
+  'bg-[#3F4E4F] text-[#F8FAFC]',
+  'bg-[#581C87] text-[#FAF5FF]',
+  'bg-[#365314] text-[#F7FEE7]',
+  'bg-[#9A3412] text-[#FFF7ED]',
+];
+
+interface SpineItem {
+  book_id: string;
+  title: string;
+  author?: string;
+  cover_url: string | null;
+}
+
 interface CollectionSpineStackProps {
   collection: BookCollection;
   size?: 'sm' | 'md' | 'lg';
@@ -75,7 +95,28 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 }) => {
   const { t, formatNumber } = useI18n();
   const tone = TONE_SURFACES[collection.accent_tone || 'evergreen'] || TONE_SURFACES.evergreen;
-  const covers = (collection.preview_covers || []).slice(0, 3);
+  const rawCovers = collection.preview_covers || [];
+
+  // Guarantee every book in the booklist (up to 150) has a visible representation,
+  // even if RPC preview_covers was capped or pending full hydration.
+  const targetCount = Math.max(rawCovers.length, Math.min(collection.book_count || 0, 150));
+  const allVolumes: SpineItem[] = React.useMemo(() => {
+    const out: SpineItem[] = rawCovers.map((c) => ({
+      book_id: c.book_id,
+      title: c.title,
+      author: c.author,
+      cover_url: c.cover_url,
+    }));
+    for (let i = out.length; i < targetCount; i++) {
+      out.push({
+        book_id: `vol-${i}`,
+        title: `${collection.name} #${i + 1}`,
+        author: collection.author_focus || '',
+        cover_url: null,
+      });
+    }
+    return out;
+  }, [rawCovers, targetCount, collection.name, collection.author_focus]);
 
   const heightCls =
     size === 'lg' ? 'h-56 sm:h-64' : size === 'sm' ? 'h-32' : 'h-40';
@@ -86,14 +127,14 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
   const playlistOverlay = showPlaylistOverlay && (
     <>
       <div
-        className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none"
+        className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none z-20"
         aria-hidden="true"
       />
-      <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/88 text-white text-[11px] font-semibold tabular-nums shadow-xs">
+      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/88 text-white text-[11px] font-semibold tabular-nums shadow-xs">
         <AnimatedIcon icon={ListVideo} motion="float" hoverOnly className="w-3.5 h-3.5 shrink-0" />
-        <span>{t.collections.booksCount(formatNumber(collection.book_count))}</span>
+        <span>{t.collections.booksCount(formatNumber(collection.book_count || allVolumes.length))}</span>
       </div>
-      <div className="hidden sm:flex absolute inset-0 z-10 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+      <div className="hidden sm:flex absolute inset-0 z-30 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1110]/88 text-white text-xs font-semibold shadow-sm">
           <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5" />
           <span>{t.collections.startPlaylist}</span>
@@ -118,21 +159,129 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
     );
   }
 
+  // Split 17+ volumes into 2 or 3 warm library shelves so every single volume stays cleanly visible
+  const renderShelfVolume = (item: SpineItem, idx: number, compact: boolean, rowLen: number) => {
+    const cloth = SPINE_CLOTH_COLORS[idx % SPINE_CLOTH_COLORS.length];
+    const isTall = idx % 3 !== 1;
+    const hPct = isTall ? 'h-[94%]' : 'h-[84%]';
+    const showThumbnail = Boolean(item.cover_url) && rowLen <= 40;
+    const overlapCls = rowLen <= 12 ? '-ml-1.5 first:ml-0' : rowLen <= 28 ? '-ml-0.5 first:ml-0' : 'ml-px first:ml-0';
+
+    return (
+      <div
+        key={`${item.book_id}-${idx}`}
+        title={item.title}
+        className={`relative flex-1 min-w-[3px] ${compact ? 'max-w-[26px]' : 'max-w-[44px]'} ${hPct} ${overlapCls} rounded-t-[2px] rounded-b-[1px] overflow-hidden shadow-[1px_0_2px_rgba(0,0,0,0.22)] ring-1 ring-black/10 transition-transform duration-150 group-hover:-translate-y-0.5`}
+      >
+        {item.cover_url && showThumbnail ? (
+          <>
+            <img
+              src={item.cover_url}
+              alt={item.title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-left"
+            />
+            <div className="absolute inset-y-0 left-0 w-[2px] bg-black/25 pointer-events-none" />
+          </>
+        ) : item.cover_url ? (
+          <div
+            className="w-full h-full bg-cover bg-left relative"
+            style={{ backgroundImage: `url(${item.cover_url})` }}
+          >
+            <div className="absolute inset-y-0 left-0 w-[1.5px] bg-black/30" />
+          </div>
+        ) : (
+          <div className={`w-full h-full ${cloth} relative flex flex-col justify-between p-0.5`}>
+            <div className="w-full h-[2px] bg-white/25 rounded-full mt-0.5" />
+            <div className="w-full h-[1.5px] bg-black/25 rounded-full mb-0.5" />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const volumeCount = allVolumes.length;
+
+  // Tiered full-catalog shelf rendering (4..16 = panoramic cascading shelf, 17..150 = 2-3 tiered library wall)
+  if (volumeCount >= 4) {
+    const tiers = volumeCount >= 48 ? 3 : volumeCount >= 17 ? 2 : 1;
+    const chunkSize = Math.ceil(volumeCount / tiers);
+    const rows: SpineItem[][] = [];
+    for (let r = 0; r < tiers; r++) {
+      const slice = allVolumes.slice(r * chunkSize, (r + 1) * chunkSize);
+      if (slice.length > 0) rows.push(slice);
+    }
+    const leadCover = allVolumes.find((v) => v.cover_url) || allVolumes[0];
+
+    return (
+      <div
+        className={`relative w-full ${heightCls} bg-[var(--surface-subtle)] ${borderless ? '' : 'border-b border-[var(--line-subtle)]'} overflow-hidden flex flex-col justify-between p-2.5 sm:p-3 select-none`}
+      >
+        {/* Subtle warm ambient backdrop */}
+        <div
+          className="absolute inset-0 bg-gradient-to-br from-[var(--brand)]/[0.06] via-transparent to-black/[0.04] pointer-events-none"
+          aria-hidden="true"
+        />
+
+        {/* Bookshelf rows displaying EVERY book slice */}
+        <div className="relative z-10 flex-1 flex flex-col justify-end gap-1.5 min-h-0">
+          {rows.map((row, rowIdx) => (
+            <div key={rowIdx} className="flex-1 min-h-0 flex flex-col justify-end">
+              <div className="flex items-end justify-center w-full h-full px-1">
+                {row.map((item, itemIdx) =>
+                  renderShelfVolume(item, rowIdx * chunkSize + itemIdx, tiers > 1, row.length)
+                )}
+              </div>
+              <div
+                className="h-[3px] w-full rounded-full bg-[var(--line-strong)]/60 shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                aria-hidden="true"
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Floating lead volume medallion in bottom-left so playlist hero cover still pops */}
+        {leadCover && (
+          <div
+            className={`absolute left-2.5 bottom-2.5 z-20 ${size === 'lg' ? 'w-14' : size === 'sm' ? 'w-9' : 'w-11'} aspect-[2/3] rounded-[3px] shadow-md ring-2 ring-[var(--surface)] overflow-hidden bg-[var(--surface)] transition-transform duration-200 group-hover:scale-105`}
+            aria-hidden="true"
+          >
+            {leadCover.cover_url ? (
+              <img
+                src={leadCover.cover_url}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-1 flex items-end`}>
+                <span className="text-[7px] font-bold line-clamp-2 leading-tight">{collection.name}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {playlistOverlay}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`relative w-full ${heightCls} bg-[var(--surface-subtle)] ${borderless ? '' : 'border-b border-[var(--line-subtle)]'} overflow-hidden flex items-center justify-center px-4 select-none`}
     >
-      {covers.length > 0 ? (
+      {allVolumes.length > 0 ? (
         <div className="relative flex items-end justify-center h-[82%] w-full max-w-[260px]">
           {/* Back right volume */}
-          {covers[2] && (
+          {allVolumes[2] && (
             <div
+              title={allVolumes[2].title}
               className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-8`}
-              aria-hidden="true"
             >
-              {covers[2].cover_url ? (
+              {allVolumes[2].cover_url ? (
                 <img
-                  src={covers[2].cover_url}
+                  src={allVolumes[2].cover_url}
                   alt=""
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -140,7 +289,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               ) : (
                 <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2 flex flex-col justify-end`}>
                   <span className="text-[9px] font-display font-bold line-clamp-2 leading-tight">
-                    {covers[2].title}
+                    {allVolumes[2].title}
                   </span>
                 </div>
               )}
@@ -148,14 +297,14 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           )}
 
           {/* Back left volume */}
-          {covers[1] && (
+          {allVolumes[1] && (
             <div
+              title={allVolumes[1].title}
               className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-x-8`}
-              aria-hidden="true"
             >
-              {covers[1].cover_url ? (
+              {allVolumes[1].cover_url ? (
                 <img
-                  src={covers[1].cover_url}
+                  src={allVolumes[1].cover_url}
                   alt=""
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -163,7 +312,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               ) : (
                 <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2 flex flex-col justify-end`}>
                   <span className="text-[9px] font-display font-bold line-clamp-2 leading-tight">
-                    {covers[1].title}
+                    {allVolumes[1].title}
                   </span>
                 </div>
               )}
@@ -172,12 +321,13 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
           {/* Center front volume */}
           <div
+            title={allVolumes[0].title}
             className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-md overflow-hidden bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5`}
           >
-            {covers[0].cover_url ? (
+            {allVolumes[0].cover_url ? (
               <img
-                src={covers[0].cover_url}
-                alt={covers[0].title}
+                src={allVolumes[0].cover_url}
+                alt={allVolumes[0].title}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -185,10 +335,10 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               <div className={`w-full h-full bg-gradient-to-br ${tone.bg} ${tone.text} p-2.5 flex flex-col justify-between relative`}>
                 <div className={`absolute inset-y-0 left-0 w-1.5 ${tone.spine}`} />
                 <span className="text-[9px] opacity-80 pl-1.5 truncate">
-                  {covers[0].author || collection.author_focus || ''}
+                  {allVolumes[0].author || collection.author_focus || ''}
                 </span>
                 <span className="text-[11px] font-display font-bold line-clamp-3 leading-snug pl-1.5">
-                  {covers[0].title}
+                  {allVolumes[0].title}
                 </span>
               </div>
             )}

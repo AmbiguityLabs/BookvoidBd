@@ -14,6 +14,7 @@ import {
   X,
   Globe,
   LogIn,
+  PenLine,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -74,6 +75,9 @@ export const Header: React.FC<HeaderProps> = ({
       case 'browse':
         import('../screens/BrowseScreen').catch(() => {});
         break;
+      case 'authors':
+        import('../screens/AuthorsScreen').catch(() => {});
+        break;
       case 'collections':
         import('../screens/CollectionsScreen').catch(() => {});
         break;
@@ -98,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
   const navItems: Array<{ id: string; label: string; icon: LucideIcon; motion: IconMotion }> = [
     { id: 'home', label: t.nav.home, icon: Home, motion: 'bounce' },
     { id: 'browse', label: t.nav.browse, icon: Compass, motion: 'sway' },
+    { id: 'authors', label: t.nav.authors, icon: PenLine, motion: 'wiggle' },
     { id: 'collections', label: t.nav.collections, icon: Layers, motion: 'float' },
     { id: 'demand', label: t.nav.demand, icon: Flame, motion: 'pulse' },
     { id: 'library', label: t.nav.library, icon: Library, motion: 'flutter' },

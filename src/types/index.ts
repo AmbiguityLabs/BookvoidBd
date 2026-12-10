@@ -14,6 +14,8 @@ export interface UserPreferences {
   notifications_enabled?: boolean;
   font_size?: number; // reader font size
   banner_url?: string | null;
+  author_photo_url?: string | null;
+  use_avatar_as_author?: boolean;
 }
 
 export interface Profile {
@@ -60,9 +62,44 @@ export interface Book {
   rating_count: number;
   rating_avg: number;
   tags?: string[];
+  published_year?: number | null;
+  published_date?: string | null;
+  edition_number?: number | null;
+  edition_label?: string | null;
+  parent_book_id?: string | null;
+  work_group_id?: string | null;
+  author_avatar_url?: string | null;
   created_at: string;
   updated_at?: string;
   approved_at?: string | null;
+}
+
+export interface BookArchiveMetaUpdate {
+  cover_url?: string | null;
+  published_year?: number | null;
+  published_date?: string | null;
+  edition_number?: number | null;
+  edition_label?: string | null;
+  parent_book_id?: string | null;
+  work_group_id?: string | null;
+  author_avatar_url?: string | null;
+}
+
+export interface AuthorSummary {
+  name: string;
+  slug: string;
+  avatar_url: string | null;
+  bio?: string | null;
+  book_count: number;
+  total_downloads: number;
+  total_views: number;
+  avg_rating: number;
+  earliest_year: number | null;
+  latest_year: number | null;
+  latest_upload_at: string;
+  preview_covers: Array<{ book_id: string; title: string; cover_url: string | null }>;
+  categories: string[];
+  books?: Book[];
 }
 
 export interface Category {

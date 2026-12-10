@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import type { Book, BookCollection, BookReview, ReaderPlaylistContext, ReportReason } from '../../types';
 import {
   getBookById,
+  getBookEditions,
   getReviews,
   addReview,
   getRelatedBooks,
@@ -52,6 +53,9 @@ import {
   ChevronDown,
   Lock,
   MessageSquare,
+  Calendar,
+  Layers,
+  Plus,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
@@ -72,6 +76,8 @@ interface BookDetailScreenProps {
   onBack: () => void;
   onSelectRelatedBook: (book: Book) => void;
   onReadBook?: (book: Book, playlist?: ReaderPlaylistContext) => void;
+  onSelectAuthor?: (authorName: string) => void;
+  onUploadNewEdition?: (book: Book) => void;
 }
 
 export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
@@ -79,6 +85,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   onBack,
   onSelectRelatedBook,
   onReadBook,
+  onSelectAuthor,
+  onUploadNewEdition,
 }) => {
   const { user, token, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
@@ -93,6 +101,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [reviewsHasMore, setReviewsHasMore] = useState(false);
   const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
   const [related, setRelated] = useState<Book[]>([]);
+  const [editions, setEditions] = useState<Book[]>([]);
   const [bookCollections, setBookCollections] = useState<BookCollection[]>([]);
   const [openingPlaylistId, setOpeningPlaylistId] = useState<string | null>(null);
 
@@ -211,22 +220,26 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setReviews([]);
     setReviewsHasMore(false);
     setRelated([]);
+    setEditions([]);
     setBookCollections([]);
     setUploaderProfile(null);
     setIsDescriptionExpanded(false);
 
     // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
-    if (initialBook.description === undefined) {
+    if (initialBook.file_url === undefined || initialBook.description === undefined) {
       getBookById(initialBook.id)
         .then((full) => {
           if (active && full) {
             setBook(full);
             setCurrentCoverUrl(full.cover_url || null);
             setLikeCount(full.like_count || 0);
+            getBookEditions(full).then((eds) => active && setEditions(eds)).catch(console.warn);
           }
         })
         .catch(console.warn);
     }
+
+    getBookEditions(initialBook).then((eds) => active && setEditions(eds)).catch(console.warn);
 
     getReviews(initialBook.id, { limit: REVIEWS_PAGE_SIZE + 1, offset: 0 })
       .then((rows) => {
@@ -692,10 +705,31 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <h1 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight leading-snug line-clamp-3">
               {book.title}
             </h1>
-            <p className="inline-flex items-center gap-1 text-xs sm:text-sm text-[var(--muted)] truncate">
-              <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3 h-3 shrink-0" />
-              <span className="font-semibold text-[var(--ink)] truncate">{book.author || t.book.unknownAuthor}</span>
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[var(--muted)]">
+              <button
+                type="button"
+                onClick={() => book.author && onSelectAuthor?.(book.author)}
+                disabled={!book.author || !onSelectAuthor}
+                className="inline-flex items-center gap-1 truncate hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
+              >
+                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3 h-3 shrink-0" />
+                <span className="font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
+                  {book.author || t.book.unknownAuthor}
+                </span>
+              </button>
+              {book.published_year && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand)] tabular-nums">
+                  <Calendar className="w-3 h-3 shrink-0" />
+                  <span>{formatNumber(book.published_year)}</span>
+                </span>
+              )}
+              {book.edition_label && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink)] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded">
+                  <Layers className="w-3 h-3 shrink-0 text-[var(--brand)]" />
+                  <span>{book.edition_label}</span>
+                </span>
+              )}
+            </div>
 
             {/* Compact Icon Stats directly under Author on mobile */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[var(--muted)] tabular-nums">
@@ -765,10 +799,38 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               {book.title}
             </h1>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
-              <span className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => book.author && onSelectAuthor?.(book.author)}
+                disabled={!book.author || !onSelectAuthor}
+                className="group inline-flex items-center gap-1.5 hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
+              >
                 <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
-                <span className="font-semibold text-[var(--ink)]">{book.author || t.book.unknownAuthor}</span>
-              </span>
+                <span className="font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
+                  {book.author || t.book.unknownAuthor}
+                </span>
+                {onSelectAuthor && book.author && (
+                  <span className="text-[11px] text-[var(--brand)] opacity-0 group-hover:opacity-100 transition-opacity">
+                    →
+                  </span>
+                )}
+              </button>
+              {(book.published_year || book.published_date) && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink)] tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-[var(--brand)]" />
+                  <span>
+                    {book.published_date
+                      ? formatDate(book.published_date)
+                      : t.authors.publishedIn(formatNumber(book.published_year!))}
+                  </span>
+                </span>
+              )}
+              {book.edition_label && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--ink)]">
+                  <Layers className="w-3.5 h-3.5 text-[var(--brand)]" />
+                  <span>{book.edition_label}</span>
+                </span>
+              )}
               {book.uploader_id && (
                 <button
                   type="button"
@@ -997,6 +1059,68 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal animate-fade-in">
                   {book.description}
                 </p>
+              )}
+            </div>
+          )}
+
+          {/* Editions & Versions Shelf */}
+          {(editions.length > 1 || onUploadNewEdition) && (
+            <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line-subtle)]">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                  <Layers className="w-4 h-4 text-[var(--brand)]" />
+                  <span>{t.editions.sectionTitle}</span>
+                  {editions.length > 1 && (
+                    <span className="text-xs text-[var(--muted)] font-normal tabular-nums">
+                      ({t.editions.editionsCount(formatNumber(editions.length))})
+                    </span>
+                  )}
+                </div>
+
+                {onUploadNewEdition && (
+                  <button
+                    type="button"
+                    onClick={() => onUploadNewEdition(book)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--brand-50)] hover:bg-[var(--brand)] text-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t.editions.uploadNewEdition}</span>
+                  </button>
+                )}
+              </div>
+
+              {editions.length > 1 && (
+                <div className="flex flex-wrap gap-2">
+                  {editions.map((ed, idx) => {
+                    const isCurrent = ed.id === book.id;
+                    const label =
+                      ed.edition_label ||
+                      t.editions.editionBadge(formatNumber(ed.edition_number || idx + 1));
+                    return (
+                      <button
+                        key={ed.id}
+                        type="button"
+                        onClick={() => {
+                          if (!isCurrent) onSelectRelatedBook(ed);
+                        }}
+                        className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'bg-[var(--brand-50)] border-[var(--brand)]/50 text-[var(--brand)] font-semibold'
+                            : 'bg-[var(--surface-subtle)]/55 border-[var(--line-subtle)] hover:border-[var(--brand)]/40 text-[var(--ink)]'
+                        }`}
+                      >
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-semibold truncate">{label}</span>
+                          <span className="text-[10px] text-[var(--muted)] tabular-nums">
+                            {ed.published_year ? formatNumber(ed.published_year) : formatDate(ed.created_at)}
+                            {ed.pages ? ` · ${formatNumber(ed.pages)} ${t.book.pages}` : ''}
+                            {isCurrent ? ` · ${t.editions.currentEdition}` : ''}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}

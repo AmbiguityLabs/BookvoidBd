@@ -387,7 +387,7 @@ language sql stable security definer set search_path = public as $$
         join public.books b2 on b2.id = cb2.book_id and b2.status = 'approved'
         where cb2.collection_id = c.id
         order by cb2.position asc, cb2.added_at asc
-        limit 4
+        limit 250
       ) cb
       join public.books b on b.id = cb.book_id
     ), '[]'::jsonb) as preview_covers

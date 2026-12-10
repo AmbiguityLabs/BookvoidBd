@@ -24,9 +24,17 @@ interface BrowseScreenProps {
   initialCategory?: string;
   onSelectBook: (book: Book) => void;
   onQuickRead?: (book: Book) => void;
+  onNavigateAuthors?: () => void;
 }
 
-type SortOption = 'newest' | 'popular' | 'downloads' | 'rating' | 'relevance';
+type SortOption =
+  | 'newest'
+  | 'popular'
+  | 'downloads'
+  | 'rating'
+  | 'relevance'
+  | 'pub_year_desc'
+  | 'pub_year_asc';
 type ViewMode = 'grid' | 'list';
 
 const VIEW_STORAGE_KEY = 'ebookbd_browse_view';
@@ -75,7 +83,10 @@ function parseHashParams(): Partial<{
     if (params.has('tag')) out.tag = params.get('tag') || '';
     if (params.has('lang')) out.lang = params.get('lang') || '';
     const s = params.get('sort') as SortOption | null;
-    if (s && ['newest', 'popular', 'downloads', 'rating', 'relevance'].includes(s)) {
+    if (
+      s &&
+      ['newest', 'popular', 'downloads', 'rating', 'relevance', 'pub_year_desc', 'pub_year_asc'].includes(s)
+    ) {
       out.sort = s;
     }
     const v = params.get('view');
@@ -155,6 +166,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
   initialCategory = '',
   onSelectBook,
   onQuickRead,
+  onNavigateAuthors,
 }) => {
   const { t, formatNumber, formatFileSize, lang } = useI18n();
   const langRef = useRef(lang);
@@ -641,6 +653,20 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       {/* Page Title, Typographic Breadcrumb & Search */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
         <div className="flex flex-col gap-1.5 min-w-0">
+          {onNavigateAuthors && (
+            <div className="inline-flex items-center self-start rounded-full bg-[var(--surface-subtle)] p-0.5 text-xs mb-1">
+              <span className="px-3 py-1 rounded-full bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs">
+                {t.browse.modeBooks}
+              </span>
+              <button
+                type="button"
+                onClick={onNavigateAuthors}
+                className="px-3 py-1 rounded-full text-[var(--muted)] hover:text-[var(--ink)] font-medium transition-colors cursor-pointer"
+              >
+                {t.browse.modeAuthors}
+              </button>
+            </div>
+          )}
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
             {activeCategoryNode ? activeCategoryNode.name : t.nav.browse}
           </h1>
@@ -904,6 +930,8 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 className="min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--surface-subtle)]/85 text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 cursor-pointer"
               >
                 <option value="newest">{t.browse.sortNewest}</option>
+                <option value="pub_year_desc">{t.browse.sortPubYearDesc}</option>
+                <option value="pub_year_asc">{t.browse.sortPubYearAsc}</option>
                 <option value="popular">{t.browse.sortPopular}</option>
                 <option value="downloads">{t.browse.sortDownloads}</option>
                 <option value="rating">{t.browse.sortRating}</option>
@@ -990,6 +1018,18 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="truncate">{book.category}</span>
+                            </>
+                          )}
+                          {book.published_year && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">{formatNumber(book.published_year)}</span>
+                            </>
+                          )}
+                          {book.edition_label && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[var(--brand)] font-medium truncate">{book.edition_label}</span>
                             </>
                           )}
                           {book.language && (

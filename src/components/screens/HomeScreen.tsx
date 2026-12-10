@@ -17,8 +17,9 @@ import {
   ListVideo,
   Upload,
   Plus,
+  PenLine,
 } from 'lucide-react';
-import type { Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
+import type { AuthorSummary, Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
   getCategories,
   getTopDownloadedBooks,
@@ -27,6 +28,7 @@ import {
   getTopRequestsCacheKey,
   getContinueReading,
   prefetchBookDetail,
+  getAuthorsDirectory,
 } from '../../api/supabase';
 import {
   getPublicCollections,
@@ -45,6 +47,8 @@ interface HomeScreenProps {
   onQuickRead?: (book: Book) => void;
   onNavigateToCategory: (category: string) => void;
   onNavigateToBrowse: () => void;
+  onSelectAuthor?: (authorName: string) => void;
+  onNavigateToAuthors?: () => void;
 }
 
 interface CategoryGroup {
@@ -340,6 +344,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onQuickRead,
   onNavigateToCategory,
   onNavigateToBrowse,
+  onSelectAuthor,
+  onNavigateToAuthors,
 }) => {
   const { user, isLoading: authLoading } = useAuth();
   const uid = user?.id;
@@ -370,8 +376,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [dirSubtitleOpen, setDirSubtitleOpen] = useState<boolean>(false);
   const [openCatDescKeys, setOpenCatDescKeys] = useState<Record<string, boolean>>({});
 
-  // 5. Featured Booklists & Franchises
+  // 5. Featured Booklists & Franchises + Authors Showcase
   const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>([]);
+  const [featuredAuthors, setFeaturedAuthors] = useState<AuthorSummary[]>([]);
 
   // Scroll affordance
   const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
@@ -494,11 +501,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, []);
 
+  const loadAuthors = useCallback(async () => {
+    try {
+      const list = await getAuthorsDirectory();
+      if (mountedRef.current) setFeaturedAuthors(list.slice(0, 10));
+    } catch {
+      if (mountedRef.current) setFeaturedAuthors([]);
+    }
+  }, []);
+
   // Public catalog data + SWR subscriptions
   useEffect(() => {
     loadTrending();
     loadLatestBooks();
     loadCategories();
+    loadAuthors();
 
     const unsubTrending = subscribeCacheKey<Book[]>('home:trending:downloads:10', (fresh) => {
       if (mountedRef.current) setTrendingBooks(fresh);
@@ -515,6 +532,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       loadCategories();
       loadLatestBooks();
       loadCollections();
+      loadAuthors();
     };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
     return () => {
@@ -523,7 +541,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       unsubNewest();
       window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
     };
-  }, [loadTrending, loadCategories, loadLatestBooks, loadCollections]);
+  }, [loadTrending, loadCategories, loadLatestBooks, loadCollections, loadAuthors]);
 
   // Auth-aware sections: top requests + collections
   useEffect(() => {
@@ -1341,6 +1359,78 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
                   }}
                 />
+              ))}
+            </div>
+          </RevealSection>
+        )}
+
+        {/* ═════════════════════════════════════════════════════════════
+            6. BROWSE BY AUTHOR SHOWCASE
+           ═════════════════════════════════════════════════════════════ */}
+        {featuredAuthors.length > 0 && (
+          <RevealSection
+            ariaLabelledBy="section-authors"
+            className="flex flex-col gap-4 min-w-0"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AnimatedIcon icon={PenLine} motion="wiggle" className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <h2
+                  id="section-authors"
+                  className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+                >
+                  {t.authors.homeSectionTitle}
+                </h2>
+              </div>
+              <a
+                href="#/authors"
+                onClick={(e) => {
+                  if (onNavigateToAuthors) {
+                    e.preventDefault();
+                    onNavigateToAuthors();
+                  }
+                }}
+                aria-label={t.home.viewAll}
+                title={t.home.viewAll}
+                className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+              >
+                <span className="hidden sm:inline">{t.home.viewAll}</span>
+                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+              </a>
+            </div>
+
+            <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-3 md:grid-cols-5 sm:gap-3.5 no-scrollbar min-w-0">
+              {featuredAuthors.map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  onClick={() => {
+                    if (onSelectAuthor) onSelectAuthor(item.name);
+                    else window.location.hash = `#/author/${encodeURIComponent(item.name)}`;
+                  }}
+                  className="group w-[148px] sm:w-auto shrink-0 snap-start p-3 rounded-xl border border-[var(--line-subtle)] bg-[var(--surface)]/80 hover:border-[var(--brand)]/50 hover:bg-[var(--surface)] transition-all flex flex-col items-center text-center gap-2 cursor-pointer"
+                >
+                  <div className="w-12 h-12 rounded-full overflow-hidden border border-[var(--line)] bg-[var(--brand-50)] text-[var(--brand)] font-display font-bold text-base flex items-center justify-center shrink-0">
+                    {item.avatar_url ? (
+                      <img
+                        src={item.avatar_url}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span>{item.name.charAt(0).toUpperCase()}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-col min-w-0 w-full">
+                    <span className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] truncate transition-colors">
+                      {item.name}
+                    </span>
+                    <span className="text-[11px] text-[var(--muted)] tabular-nums truncate">
+                      {formatNumber(item.book_count)} {lang === 'bn' ? 'টি বই' : 'books'}
+                    </span>
+                  </div>
+                </button>
               ))}
             </div>
           </RevealSection>

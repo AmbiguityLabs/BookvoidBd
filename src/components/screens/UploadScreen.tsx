@@ -13,7 +13,16 @@ import {
   completeUpload,
   adminApproveBook,
 } from '../../api/worker';
-import { getCategories, ensureUserCategory, supabase } from '../../api/supabase';
+import {
+  getCategories,
+  ensureUserCategory,
+  supabase,
+  getBookById,
+  getBookEditions,
+  searchBooks,
+  saveBookArchiveMeta,
+  saveAuthorPhoto,
+} from '../../api/supabase';
 import { subscribeCacheKey } from '../../api/cache';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
@@ -55,12 +64,19 @@ import {
   ChevronDown,
   ChevronUp,
   Lock,
+  Layers,
+  Calendar,
+  User as UserIcon,
+  Camera,
+  Search,
 } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
 interface UploadScreenProps {
   onUploadSuccess: (bookId: string) => void;
   onViewBook: (book: Book) => void;
+  editionOfBookId?: string | null;
+  prefillAuthor?: string | null;
 }
 
 type UploadStep = 'form' | 'uploading' | 'interrupted' | 'completed' | 'duplicate' | 'error';
@@ -69,6 +85,8 @@ type UploadPhase = 'preparing' | 'transferring' | 'finalizing';
 export const UploadScreen: React.FC<UploadScreenProps> = ({
   onUploadSuccess,
   onViewBook,
+  editionOfBookId,
+  prefillAuthor,
 }) => {
   const { user, token, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatFileSize, formatNumber } = useI18n();
@@ -92,6 +110,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [showDescInput, setShowDescInput] = useState(false);
+  const [publishedYear, setPublishedYear] = useState('');
+  const [publishedDate, setPublishedDate] = useState('');
+  const [isEditionMode, setIsEditionMode] = useState(false);
+  const [parentBook, setParentBook] = useState<Book | null>(null);
+  const [editionNumber, setEditionNumber] = useState('2');
+  const [editionLabel, setEditionLabel] = useState('');
+  const [parentSearchQuery, setParentSearchQuery] = useState('');
+  const [parentSearchResults, setParentSearchResults] = useState<Book[]>([]);
+  const [parentSearchLoading, setParentSearchLoading] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
   const [rightsConfirmed, setRightsConfirmed] = useState(true);
   const [autoApproveAsAdmin, setAutoApproveAsAdmin] = useState(true);
@@ -114,12 +141,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [savedSessions, setSavedSessions] = useState<SavedUploadSession[]>([]);
   const [matchedSession, setMatchedSession] = useState<SavedUploadSession | null>(null);
   const activeFingerprintRef = useRef<string | null>(null);
+  const lastSavedAuthorAvatarUrlRef = useRef<string | null>(null);
+  const lastSavedCoverUrlRef = useRef<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const userCancelledRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const coverZoneRef = useRef<HTMLDivElement | null>(null);
+  const authorPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [showAllCats, setShowAllCats] = useState(false);
 
@@ -127,16 +157,118 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
   const [pdfPagesExact, setPdfPagesExact] = useState<boolean>(false);
 
-  // Cover Photo states
+  // Cover & Optional Author Portrait Photo states
   const [coverResult, setCoverResult] = useState<ImageEditorResult | null>(null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
+  const [authorPhotoResult, setAuthorPhotoResult] = useState<ImageEditorResult | null>(null);
+  const [isAuthorEditorOpen, setIsAuthorEditorOpen] = useState<boolean>(false);
+  const [authorFileForEditor, setAuthorFileForEditor] = useState<File | null>(null);
   const [isPastingCover, setIsPastingCover] = useState<boolean>(false);
   const [pasteHint, setPasteHint] = useState<string | null>(null);
   const [coverCopied, setCoverCopied] = useState<boolean>(false);
   const [isDraggingCover, setIsDraggingCover] = useState<boolean>(false);
 
-  const activeCoverUrl = coverResult?.previewUrl || matchedSession?.meta?.coverPublicUrl || null;
+  const activeCoverUrl =
+    coverResult?.previewUrl ||
+    matchedSession?.meta?.coverPublicUrl ||
+    (isEditionMode ? parentBook?.cover_url || null : null);
+
+  const selectParentBookForEdition = useCallback(
+    async (book: Book) => {
+      setIsEditionMode(true);
+      setParentBook(book);
+      setParentSearchQuery('');
+      setParentSearchResults([]);
+      setTitle((prev) => prev.trim() || book.title || '');
+      setAuthor((prev) => prev.trim() || book.author || '');
+      setCategory((prev) => prev.trim() || book.category || '');
+      let nextNum = (book.edition_number || 1) + 1;
+      try {
+        const editions = await getBookEditions(book);
+        const maxEd = editions.reduce((acc, item) => Math.max(acc, item.edition_number || 1), 1);
+        nextNum = Math.max(maxEd + 1, editions.length + 1, 2);
+      } catch {
+        nextNum = Math.max((book.edition_number || 1) + 1, 2);
+      }
+      setEditionNumber(String(nextNum));
+      setEditionLabel((prev) =>
+        prev.trim() || (lang === 'bn' ? `${formatNumber(nextNum)}ম সংস্করণ` : `Edition ${nextNum}`)
+      );
+      setFormErrors((prev) => {
+        const next = { ...prev };
+        delete next.cover;
+        return next;
+      });
+    },
+    [lang, formatNumber]
+  );
+
+  // Hydrate edition parent or prefilled author from props / URL hash
+  useEffect(() => {
+    let cancelled = false;
+    let targetEditionId = editionOfBookId || null;
+    let targetAuthor = prefillAuthor || null;
+
+    if (!targetEditionId || !targetAuthor) {
+      try {
+        const rawHash = window.location.hash.replace(/^#\/?/, '');
+        const query = rawHash.split('?')[1] || '';
+        if (query) {
+          const sp = new URLSearchParams(query);
+          if (!targetEditionId) targetEditionId = sp.get('editionOf');
+          if (!targetAuthor) targetAuthor = sp.get('author');
+        }
+      } catch {}
+    }
+
+    if (targetAuthor) {
+      setAuthor((prev) => prev || targetAuthor || '');
+    }
+
+    if (targetEditionId) {
+      getBookById(targetEditionId)
+        .then((fetched) => {
+          if (!cancelled && fetched) {
+            void selectParentBookForEdition(fetched);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [editionOfBookId, prefillAuthor, selectParentBookForEdition]);
+
+  // Search existing catalog books when linking a new edition manually
+  useEffect(() => {
+    if (!isEditionMode || parentBook) {
+      setParentSearchResults([]);
+      return;
+    }
+    const q = parentSearchQuery.trim();
+    if (q.length < 2) {
+      setParentSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    setParentSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchBooks({ q, limit: 6, sort: 'newest' });
+        if (!cancelled) setParentSearchResults(res || []);
+      } catch {
+        if (!cancelled) setParentSearchResults([]);
+      } finally {
+        if (!cancelled) setParentSearchLoading(false);
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isEditionMode, parentBook, parentSearchQuery]);
 
   const applyPastedOrDroppedBlob = useCallback(
     async (blob: Blob) => {
@@ -523,11 +655,18 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       errors.category = lang === 'bn' ? 'ক্যাটাগরি সর্বোচ্চ ৫০ অক্ষরের হতে পারবে' : 'Category cannot exceed 50 characters';
     }
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
-    if (!coverResult && !matchedSession?.meta?.coverPublicUrl) {
+    if (!coverResult && !matchedSession?.meta?.coverPublicUrl && !(isEditionMode && parentBook?.cover_url)) {
       errors.cover =
         lang === 'bn'
           ? 'বইয়ের কভার ছবি (থাম্বনেইল) আবশ্যক — ছবি পেস্ট বা আপলোড করুন'
           : 'Book cover thumbnail is mandatory — please paste or upload an image';
+    }
+    if (publishedYear.trim()) {
+      const yNum = Number(publishedYear.trim());
+      if (!Number.isInteger(yNum) || yNum < 800 || yNum > new Date().getFullYear() + 2) {
+        errors.publishedYear =
+          lang === 'bn' ? 'সঠিক প্রকাশনার সাল লিখুন (যেমন ১৯৫০)' : 'Enter a valid publication year (e.g. 1950)';
+      }
     }
     if (!rightsConfirmed) errors.rights = lang === 'bn' ? 'অধিকার নিশ্চিতকরণ আবশ্যক' : 'Confirmation is required';
 
@@ -642,6 +781,34 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             console.warn('Cover photo upload notice:', covErr);
           }
         }
+        if (!coverPublicUrl && isEditionMode && parentBook?.cover_url) {
+          coverPublicUrl = parentBook.cover_url;
+        }
+
+        let uploadedAuthorAvatarUrl: string | null = null;
+        if (authorPhotoResult && user) {
+          try {
+            const authExt = authorPhotoResult.file.type.split('/')[1] || 'webp';
+            const authPath = `${user.id}/author_${Date.now()}.${authExt}`;
+            const { error: authErr } = await supabase.storage
+              .from('avatars')
+              .upload(authPath, authorPhotoResult.file, {
+                upsert: true,
+                cacheControl: '31536000',
+                contentType: authorPhotoResult.file.type,
+              });
+            if (!authErr) {
+              const { data: authUrlData } = supabase.storage
+                .from('avatars')
+                .getPublicUrl(authPath);
+              uploadedAuthorAvatarUrl = authUrlData.publicUrl;
+            }
+          } catch (authImgErr) {
+            console.warn('Author photo upload notice:', authImgErr);
+          }
+        }
+        lastSavedAuthorAvatarUrlRef.current = uploadedAuthorAvatarUrl;
+        lastSavedCoverUrlRef.current = coverPublicUrl || null;
 
         // Conditional Turnstile verification on upload per /app/config
         let uploadTurnstile: string | undefined = undefined;
@@ -781,14 +948,50 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       setCompletedResult(completeResp);
 
-      if (completeResp.book_id && coverPublicUrl) {
+      if (completeResp.book_id) {
+        const cleanDate = publishedDate.trim() || null;
+        const parsedYear = publishedYear.trim()
+          ? Number(publishedYear.trim())
+          : cleanDate
+          ? new Date(cleanDate).getFullYear()
+          : null;
+        const validYear =
+          parsedYear && Number.isFinite(parsedYear) && parsedYear >= 800 && parsedYear <= 3000
+            ? Math.trunc(parsedYear)
+            : null;
+        const edNumVal = isEditionMode
+          ? Math.max(1, Number(editionNumber) || 2)
+          : editionNumber.trim()
+          ? Math.max(1, Number(editionNumber) || 1)
+          : null;
+        const resolvedCover = coverPublicUrl || lastSavedCoverUrlRef.current || null;
+        const resolvedAuthorPhoto = lastSavedAuthorAvatarUrlRef.current || null;
+
         try {
-          await supabase
-            .from('books')
-            .update({ cover_url: coverPublicUrl })
-            .eq('id', completeResp.book_id);
-        } catch (covUpdErr) {
-          console.warn('Cover url link notice:', covUpdErr);
+          await saveBookArchiveMeta(
+            completeResp.book_id,
+            {
+              cover_url: resolvedCover,
+              published_year: validYear,
+              published_date: cleanDate,
+              edition_number: edNumVal,
+              edition_label: editionLabel.trim() || null,
+              parent_book_id: isEditionMode ? parentBook?.id || null : null,
+              work_group_id: isEditionMode
+                ? parentBook?.work_group_id || parentBook?.id || null
+                : null,
+              author_avatar_url: resolvedAuthorPhoto,
+            },
+            {
+              baseDescription: description.trim() || null,
+              authorName: author.trim(),
+            }
+          );
+          if (resolvedAuthorPhoto && author.trim()) {
+            await saveAuthorPhoto(author.trim(), resolvedAuthorPhoto).catch(() => {});
+          }
+        } catch (metaErr) {
+          console.warn('Archive metadata save notice:', metaErr);
         }
       }
 
@@ -872,6 +1075,45 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       }
       setCompletedResult(completeResp);
 
+      if (completeResp.book_id) {
+        const cleanDate = publishedDate.trim() || null;
+        const parsedYear = publishedYear.trim()
+          ? Number(publishedYear.trim())
+          : cleanDate
+          ? new Date(cleanDate).getFullYear()
+          : null;
+        const validYear =
+          parsedYear && Number.isFinite(parsedYear) && parsedYear >= 800 && parsedYear <= 3000
+            ? Math.trunc(parsedYear)
+            : null;
+        const edNumVal = isEditionMode
+          ? Math.max(1, Number(editionNumber) || 2)
+          : editionNumber.trim()
+          ? Math.max(1, Number(editionNumber) || 1)
+          : null;
+        try {
+          await saveBookArchiveMeta(
+            completeResp.book_id,
+            {
+              cover_url: lastSavedCoverUrlRef.current || null,
+              published_year: validYear,
+              published_date: cleanDate,
+              edition_number: edNumVal,
+              edition_label: editionLabel.trim() || null,
+              parent_book_id: isEditionMode ? parentBook?.id || null : null,
+              work_group_id: isEditionMode
+                ? parentBook?.work_group_id || parentBook?.id || null
+                : null,
+              author_avatar_url: lastSavedAuthorAvatarUrlRef.current || null,
+            },
+            {
+              baseDescription: description.trim() || null,
+              authorName: author.trim(),
+            }
+          );
+        } catch {}
+      }
+
       if (isAdminOrMod && autoApproveAsAdmin && completeResp.book_id) {
         try {
           await adminApproveBook(completeResp.book_id, token);
@@ -903,6 +1145,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setTitle('');
     setAuthor('');
     setDescription('');
+    setPublishedYear('');
+    setPublishedDate('');
+    setIsEditionMode(false);
+    setParentBook(null);
+    setEditionNumber('2');
+    setEditionLabel('');
+    setParentSearchQuery('');
+    setParentSearchResults([]);
     setIsPrivate(false);
     setFormErrors({});
     setStep('form');
@@ -918,6 +1168,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       URL.revokeObjectURL(coverResult.previewUrl);
     }
     setCoverResult(null);
+    if (authorPhotoResult?.previewUrl) {
+      URL.revokeObjectURL(authorPhotoResult.previewUrl);
+    }
+    setAuthorPhotoResult(null);
     setCoverFileForEditor(null);
     setPasteHint(null);
     if (fileInputRef.current) {
@@ -1250,9 +1504,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   <div className="text-xs font-semibold text-[var(--brand)] tabular-nums">
                     {coverResult
                       ? `${coverResult.width} × ${coverResult.height} px · ${coverResult.file.type.replace('image/', '').toUpperCase()} · ${formatFileSize(coverResult.file.size)}`
+                      : matchedSession?.meta?.coverPublicUrl
+                      ? lang === 'bn'
+                        ? 'পূর্বের সেশন থেকে সংরক্ষিত কভার'
+                        : 'Saved cover from resumed session'
                       : lang === 'bn'
-                      ? 'পূর্বের সেশন থেকে সংরক্ষিত কভার'
-                      : 'Saved cover from resumed session'}
+                      ? 'মূল সংস্করণের কভার স্বয়ংক্রিয়ভাবে ব্যবহৃত হচ্ছে'
+                      : 'Reusing cover from original edition'}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 mt-3 justify-center sm:justify-start">
@@ -1490,6 +1748,240 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               </div>
             );
           })()}
+
+          {/* Publication Year, Publish Date & Optional Author Photo */}
+          <div className="p-4 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/40 flex flex-col gap-4">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+              <Calendar className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+              <span>{lang === 'bn' ? 'প্রকাশনা ও লেখকের তথ্য' : 'Publication & Author Details'}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label={t.upload.publishedYear}
+                placeholder={t.upload.publishedYearPlaceholder}
+                type="number"
+                min={800}
+                max={new Date().getFullYear() + 2}
+                value={publishedYear}
+                onChange={(e) => {
+                  setPublishedYear(e.target.value);
+                  if (formErrors.publishedYear) {
+                    setFormErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.publishedYear;
+                      return next;
+                    });
+                  }
+                }}
+                error={formErrors.publishedYear}
+              />
+              <Input
+                label={t.upload.publishedDateOptional}
+                type="date"
+                value={publishedDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPublishedDate(val);
+                  if (val && !publishedYear.trim()) {
+                    const y = new Date(val).getFullYear();
+                    if (Number.isFinite(y) && y >= 800) setPublishedYear(String(y));
+                  }
+                }}
+              />
+            </div>
+
+            {/* Optional Author Portrait Upload */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--line-subtle)]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-full overflow-hidden border border-[var(--line)] bg-[var(--surface)] flex items-center justify-center shrink-0">
+                  {authorPhotoResult?.previewUrl ? (
+                    <img
+                      src={authorPhotoResult.previewUrl}
+                      alt="Author portrait"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <UserIcon className="w-4 h-4 text-[var(--muted)]" />
+                  )}
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-xs font-semibold text-[var(--ink)]">
+                    {t.upload.authorPhotoOptional}
+                  </span>
+                  <span className="text-[11px] text-[var(--muted)] leading-snug">
+                    {t.upload.authorPhotoHelper}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  ref={authorPhotoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    if (f.size > 15 * 1024 * 1024) return;
+                    setAuthorFileForEditor(f);
+                    setIsAuthorEditorOpen(true);
+                  }}
+                />
+                {authorPhotoResult && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      URL.revokeObjectURL(authorPhotoResult.previewUrl);
+                      setAuthorPhotoResult(null);
+                    }}
+                    className="text-xs text-[var(--danger)] hover:underline font-medium cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'মুছুন' : 'Remove'}
+                  </button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => authorPhotoInputRef.current?.click()}
+                  icon={<Camera className="w-3.5 h-3.5" aria-hidden="true" />}
+                >
+                  {authorPhotoResult
+                    ? lang === 'bn'
+                      ? 'ছবি পরিবর্তন'
+                      : 'Change'
+                    : lang === 'bn'
+                    ? 'ছবি দিন'
+                    : 'Add Photo'}
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Edition / Version Linking */}
+          <div className="p-4 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/40 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <Checkbox
+                label={
+                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[var(--ink)] font-semibold">
+                    <Layers className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                    <span>{t.upload.editionSectionTitle}</span>
+                  </span>
+                }
+                checked={isEditionMode}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  const checked = e.target.checked;
+                  setIsEditionMode(checked);
+                  if (!checked) {
+                    setParentBook(null);
+                    setParentSearchQuery('');
+                    setParentSearchResults([]);
+                  }
+                }}
+              />
+            </div>
+
+            {isEditionMode && (
+              <div className="flex flex-col gap-3 pt-2 border-t border-[var(--line-subtle)] animate-fade-in">
+                {parentBook ? (
+                  <div className="p-3 rounded-lg bg-[var(--surface)] border border-[var(--brand)]/35 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 aspect-[2/3] rounded-r-md overflow-hidden shrink-0 book-cover-depth">
+                        <BookCoverVisual book={parentBook} size="sm" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[11px] font-semibold text-[var(--brand)]">
+                          {t.editions.newEditionFor(parentBook.title)}
+                        </span>
+                        <span className="text-sm font-bold text-[var(--ink)] truncate">
+                          {parentBook.title}
+                        </span>
+                        <span className="text-xs text-[var(--muted)] truncate">
+                          {parentBook.author}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParentBook(null);
+                        setParentSearchQuery('');
+                      }}
+                      className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                    >
+                      {lang === 'bn' ? 'পরিবর্তন' : 'Change'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={parentSearchQuery}
+                        onChange={(e) => setParentSearchQuery(e.target.value)}
+                        placeholder={t.editions.searchParentPlaceholder}
+                        className="w-full min-h-[38px] pl-9 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-xs sm:text-sm text-[var(--ink)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
+                      />
+                    </div>
+                    {parentSearchLoading && (
+                      <span className="text-xs text-[var(--muted)]">{t.states.loading}</span>
+                    )}
+                    {parentSearchResults.length > 0 && (
+                      <div className="flex flex-col divide-y divide-[var(--line-subtle)] border border-[var(--line)] rounded-lg bg-[var(--surface)] overflow-hidden">
+                        {parentSearchResults.map((candidate) => (
+                          <button
+                            key={candidate.id}
+                            type="button"
+                            onClick={() => void selectParentBookForEdition(candidate)}
+                            className="p-2.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 aspect-[2/3] rounded overflow-hidden shrink-0">
+                                <BookCoverVisual book={candidate} size="sm" />
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-xs font-semibold text-[var(--ink)] truncate">
+                                  {candidate.title}
+                                </span>
+                                <span className="text-[11px] text-[var(--muted)] truncate">
+                                  {candidate.author}
+                                  {candidate.published_year ? ` · ${formatNumber(candidate.published_year)}` : ''}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-xs font-semibold text-[var(--brand)] shrink-0">
+                              {lang === 'bn' ? 'নির্বাচন' : 'Select'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label={t.editions.editionNumber}
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={editionNumber}
+                    onChange={(e) => setEditionNumber(e.target.value)}
+                  />
+                  <Input
+                    label={t.editions.editionLabel}
+                    placeholder={t.editions.editionLabelPlaceholder}
+                    value={editionLabel}
+                    onChange={(e) => setEditionLabel(e.target.value)}
+                    maxLength={60}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-col gap-2">
             <button
@@ -1778,6 +2270,19 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             return next;
           });
           setIsCoverEditorOpen(false);
+        }}
+      />
+
+      {/* Optional Author Portrait Crop Modal */}
+      <ImageEditorModal
+        isOpen={isAuthorEditorOpen}
+        mode="avatar"
+        initialImageFile={authorFileForEditor ?? authorPhotoResult?.file ?? null}
+        onClose={() => setIsAuthorEditorOpen(false)}
+        onApply={(r) => {
+          if (authorPhotoResult?.previewUrl) URL.revokeObjectURL(authorPhotoResult.previewUrl);
+          setAuthorPhotoResult(r);
+          setIsAuthorEditorOpen(false);
         }}
       />
     </div>

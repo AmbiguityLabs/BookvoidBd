@@ -113,15 +113,18 @@ function normalizeCollectionRow(raw: any): BookCollection {
       book: (it.book || it.books) as Book,
     }));
 
-  const previewCovers: CollectionPreviewBook[] = Array.isArray(raw.preview_covers)
-    ? raw.preview_covers
-    : sortedItems.slice(0, 4).map((it) => ({
-        book_id: it.book.id,
-        title: it.book.title,
-        author: it.book.author,
-        cover_url: it.book.cover_url,
-        category: it.book.category,
-      }));
+  const previewCovers: CollectionPreviewBook[] =
+    sortedItems.length > 0
+      ? sortedItems.slice(0, 250).map((it) => ({
+          book_id: it.book.id,
+          title: it.book.title,
+          author: it.book.author,
+          cover_url: it.book.cover_url,
+          category: it.book.category,
+        }))
+      : Array.isArray(raw.preview_covers)
+        ? raw.preview_covers
+        : [];
 
   return mergeLocalMeta({
     id: raw.id,
@@ -148,6 +151,51 @@ function normalizeCollectionRow(raw: any): BookCollection {
     preview_covers: previewCovers,
     items: sortedItems.length > 0 ? sortedItems : undefined,
   });
+}
+
+async function hydrateMissingPreviewCovers(collections: BookCollection[]): Promise<BookCollection[]> {
+  const truncatedIds = collections
+    .filter((c) => !c.isSamplePreview && c.book_count > (c.preview_covers?.length || 0))
+    .map((c) => c.id);
+
+  if (truncatedIds.length === 0) return collections;
+
+  try {
+    const { data, error } = await supabase
+      .from('collection_books')
+      .select('collection_id, book_id, position, books(id, title, author, category, cover_url, status)')
+      .in('collection_id', truncatedIds)
+      .order('position', { ascending: true })
+      .limit(2500);
+
+    if (error || !Array.isArray(data) || data.length === 0) return collections;
+
+    const byColl = new Map<string, CollectionPreviewBook[]>();
+    for (const row of data as any[]) {
+      const b = Array.isArray(row.books) ? row.books[0] : row.books;
+      if (!b || (b.status && b.status !== 'approved')) continue;
+      const list = byColl.get(row.collection_id) || [];
+      list.push({
+        book_id: b.id,
+        title: b.title,
+        author: b.author,
+        cover_url: b.cover_url,
+        category: b.category,
+      });
+      byColl.set(row.collection_id, list);
+    }
+
+    return collections.map((c) => {
+      const full = byColl.get(c.id);
+      if (!full || full.length === 0) return c;
+      return {
+        ...c,
+        preview_covers: full,
+      };
+    });
+  } catch {
+    return collections;
+  }
 }
 
 export interface GetPublicCollectionsOptions {
@@ -187,7 +235,8 @@ export async function getPublicCollections(
 
       if (!rpcErr && Array.isArray(rpcData)) {
         getPublicCollectionsRpcAvailable = true;
-        return rpcData.map(normalizeCollectionRow);
+        const normalized = rpcData.map(normalizeCollectionRow);
+        return hydrateMissingPreviewCovers(normalized);
       }
       if (isMissingSchemaError(rpcErr)) {
         getPublicCollectionsRpcAvailable = false;
@@ -687,7 +736,7 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
           save_count: 0,
           created_at: list[0]?.created_at || new Date().toISOString(),
           owner_name: 'e-bookBd লাইব্রেরি',
-          preview_covers: list.slice(0, 4).map((b) => ({
+          preview_covers: list.slice(0, 250).map((b) => ({
             book_id: b.id,
             title: b.title,
             author: b.author,

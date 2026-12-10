@@ -34,6 +34,8 @@ import type {
   Profile,
   BookRequest,
   HistoryItem,
+  AuthorSummary,
+  BookArchiveMetaUpdate,
 } from '../types';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -54,6 +56,7 @@ const BOOK_LIST_COLUMNS = [
   'author',
   'category',
   'category_id',
+  'description',
   'language',
   'cover_url',
   'size_bytes',
@@ -74,6 +77,193 @@ const BOOK_LIST_COLUMNS = [
 
 const BOOK_PENDING_COLUMNS = `${BOOK_LIST_COLUMNS}, sha256`;
 
+const BOOK_META_STORAGE_KEY = 'ebookbd_book_meta_v1';
+const AUTHOR_META_STORAGE_KEY = 'ebookbd_author_meta_v1';
+const ARCHIVE_META_RE = /\n?<!--ebookbd-meta:([\s\S]*?)-->\s*$/;
+
+interface CompactBookMeta {
+  y?: number | null;
+  d?: string | null;
+  en?: number | null;
+  el?: string | null;
+  p?: string | null;
+  w?: string | null;
+  aa?: string | null;
+}
+
+type LocalBookMetaMap = Record<string, BookArchiveMetaUpdate>;
+type LocalAuthorMetaMap = Record<string, { avatar_url?: string | null; bio?: string | null; updated_at?: string }>;
+
+function normalizeAuthorKey(name: string | null | undefined): string {
+  return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function normalizeWorkTitleKey(title: string | null | undefined): string {
+  return (title || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*\((?:[^)]*(?:সংস্করণ|edition|ed\.|ভলিউম|খণ্ড)[^)]*)\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function readLocalBookMeta(): LocalBookMetaMap {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(BOOK_META_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalBookMeta(next: LocalBookMetaMap): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(BOOK_META_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+function readLocalAuthorMeta(): LocalAuthorMetaMap {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(AUTHOR_META_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalAuthorMeta(next: LocalAuthorMetaMap): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(AUTHOR_META_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+export function stripBookArchiveMetaTag(description: string | null | undefined): {
+  cleanDescription: string | null;
+  embeddedMeta: BookArchiveMetaUpdate | null;
+} {
+  if (!description) return { cleanDescription: description ?? null, embeddedMeta: null };
+  const match = description.match(ARCHIVE_META_RE);
+  if (!match) return { cleanDescription: description, embeddedMeta: null };
+
+  const clean = description.replace(ARCHIVE_META_RE, '').trimEnd();
+  try {
+    const parsed = JSON.parse(match[1]) as CompactBookMeta;
+    return {
+      cleanDescription: clean || null,
+      embeddedMeta: {
+        published_year: typeof parsed.y === 'number' ? parsed.y : null,
+        published_date: typeof parsed.d === 'string' ? parsed.d : null,
+        edition_number: typeof parsed.en === 'number' ? parsed.en : null,
+        edition_label: typeof parsed.el === 'string' ? parsed.el : null,
+        parent_book_id: typeof parsed.p === 'string' ? parsed.p : null,
+        work_group_id: typeof parsed.w === 'string' ? parsed.w : null,
+        author_avatar_url: typeof parsed.aa === 'string' ? parsed.aa : null,
+      },
+    };
+  } catch {
+    return { cleanDescription: clean || null, embeddedMeta: null };
+  }
+}
+
+function encodeBookArchiveDescription(
+  baseDescription: string | null | undefined,
+  meta: BookArchiveMetaUpdate
+): string | null {
+  const { cleanDescription } = stripBookArchiveMetaTag(baseDescription);
+  const compact: CompactBookMeta = {};
+  if (meta.published_year != null) compact.y = meta.published_year;
+  if (meta.published_date) compact.d = meta.published_date;
+  if (meta.edition_number != null && meta.edition_number > 1) compact.en = meta.edition_number;
+  if (meta.edition_label) compact.el = meta.edition_label.slice(0, 60);
+  if (meta.parent_book_id) compact.p = meta.parent_book_id;
+  if (meta.work_group_id) compact.w = meta.work_group_id;
+  if (meta.author_avatar_url) compact.aa = meta.author_avatar_url;
+
+  if (Object.keys(compact).length === 0) {
+    return cleanDescription ?? null;
+  }
+
+  const tag = `<!--ebookbd-meta:${JSON.stringify(compact)}-->`;
+  const maxBodyLen = Math.max(0, 995 - tag.length - 1);
+  const body = (cleanDescription || '').slice(0, maxBodyLen).trimEnd();
+  return body ? `${body}\n${tag}` : tag;
+}
+
+export function hydrateBookRecord(raw: Book): Book {
+  if (!raw || !raw.id) return raw;
+  const { cleanDescription, embeddedMeta } = stripBookArchiveMetaTag(raw.description);
+  const localMeta = readLocalBookMeta()[raw.id];
+  const authorMeta = readLocalAuthorMeta()[normalizeAuthorKey(raw.author)];
+
+  const pubYear =
+    raw.published_year ??
+    embeddedMeta?.published_year ??
+    localMeta?.published_year ??
+    null;
+  const pubDate =
+    raw.published_date ??
+    embeddedMeta?.published_date ??
+    localMeta?.published_date ??
+    null;
+  const derivedYear =
+    pubYear ??
+    (pubDate && /^\d{4}/.test(pubDate) ? Number(pubDate.slice(0, 4)) : null);
+
+  return {
+    ...raw,
+    description: cleanDescription,
+    published_year: derivedYear,
+    published_date: pubDate,
+    edition_number:
+      raw.edition_number ??
+      embeddedMeta?.edition_number ??
+      localMeta?.edition_number ??
+      null,
+    edition_label:
+      raw.edition_label ??
+      embeddedMeta?.edition_label ??
+      localMeta?.edition_label ??
+      null,
+    parent_book_id:
+      raw.parent_book_id ??
+      embeddedMeta?.parent_book_id ??
+      localMeta?.parent_book_id ??
+      null,
+    work_group_id:
+      raw.work_group_id ??
+      embeddedMeta?.work_group_id ??
+      localMeta?.work_group_id ??
+      null,
+    author_avatar_url:
+      raw.author_avatar_url ??
+      embeddedMeta?.author_avatar_url ??
+      localMeta?.author_avatar_url ??
+      authorMeta?.avatar_url ??
+      null,
+  };
+}
+
+function hydrateBookList(rows: Book[] | null | undefined): Book[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.map(hydrateBookRecord);
+}
+
+export function getBookPublicationSortTimestamp(book: Pick<Book, 'published_year' | 'published_date' | 'created_at'>): number {
+  if (book.published_date) {
+    const ts = Date.parse(book.published_date);
+    if (!Number.isNaN(ts)) return ts;
+  }
+  if (typeof book.published_year === 'number' && book.published_year > 0) {
+    return Date.UTC(book.published_year, 0, 1);
+  }
+  const createdTs = Date.parse(book.created_at || '');
+  return Number.isNaN(createdTs) ? 0 : createdTs;
+}
+
 function sanitizeFilterQuery(q: string): string {
   return q.trim().replace(/[%,()\\*'"`]/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -85,7 +275,7 @@ export interface SearchOptions {
   categoryIds?: number[];
   language?: string;
   tag?: string;
-  sort?: 'newest' | 'popular' | 'downloads' | 'rating' | 'relevance';
+  sort?: 'newest' | 'popular' | 'downloads' | 'rating' | 'relevance' | 'pub_year_desc' | 'pub_year_asc';
   limit?: number;
   offset?: number;
 }
@@ -115,6 +305,7 @@ let adminStatsRpcAvailable: boolean | null = null;
 let topRequestsRpcAvailable: boolean | null = null;
 let topRequestsAnonAllowed: boolean | null = null;
 let publicProfilesViewAvailable: boolean | null = null;
+let authorsTableAvailable: boolean | null = null;
 
 function isMissingCapabilityError(err: any): boolean {
   if (!err) return false;
@@ -124,6 +315,7 @@ function isMissingCapabilityError(err: any): boolean {
   return (
     status === 404 ||
     code === 'PGRST202' ||
+    code === 'PGRST204' ||
     code === 'PGRST205' ||
     code === '42P01' ||
     code === '42883' ||
@@ -151,6 +343,7 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
   } = options;
 
   try {
+    const isPubYearSort = sort === 'pub_year_desc' || sort === 'pub_year_asc';
     const rpcParams: Record<string, any> = {
       p_q: q.trim() || null,
       p_category: category.trim() || null,
@@ -164,11 +357,11 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       rpcParams.p_category_id = categoryId;
     }
 
-    if (searchBooksV2Available !== false) {
+    if (!isPubYearSort && searchBooksV2Available !== false) {
       const { data: v2Data, error: v2Err } = await supabase.rpc('search_books_v2', rpcParams);
       if (!v2Err && v2Data) {
         searchBooksV2Available = true;
-        return (v2Data as Book[]).filter((b) => !b.is_private);
+        return hydrateBookList((v2Data as Book[]).filter((b) => !b.is_private));
       }
       if (isMissingCapabilityError(v2Err)) {
         searchBooksV2Available = false;
@@ -178,10 +371,10 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     // If a parent category with children was selected and v2 RPC isn't available,
     // use the direct query with .in('category_id', categoryIds) so child categories are included.
     const hasSubtreeIds = Boolean(categoryIds && categoryIds.length > 1);
-    if (!hasSubtreeIds) {
+    if (!isPubYearSort && !hasSubtreeIds) {
       const { data, error } = await supabase.rpc('search_books', rpcParams);
       if (!error && data) {
-        return (data as Book[]).filter((b) => !b.is_private);
+        return hydrateBookList((data as Book[]).filter((b) => !b.is_private));
       }
     }
 
@@ -211,6 +404,21 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       query = query.or(`title.ilike.%${safe}%,author.ilike.%${safe}%`);
     }
 
+    if (isPubYearSort) {
+      const windowLimit = Math.min(800, Math.max(240, offset + limit * 3));
+      const { data: tableData, error: tableErr } = await query
+        .order('created_at', { ascending: false })
+        .range(0, windowLimit - 1);
+      if (tableErr) throw tableErr;
+      const hydrated = hydrateBookList((tableData || []) as unknown as Book[]);
+      hydrated.sort((a, b) => {
+        const tsA = getBookPublicationSortTimestamp(a);
+        const tsB = getBookPublicationSortTimestamp(b);
+        return sort === 'pub_year_desc' ? tsB - tsA : tsA - tsB;
+      });
+      return hydrated.slice(offset, offset + limit);
+    }
+
     switch (sort) {
       case 'popular':
         query = query.order('view_count', { ascending: false });
@@ -230,7 +438,7 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     query = query.range(offset, offset + limit - 1);
     const { data: tableData, error: tableErr } = await query;
     if (tableErr) throw tableErr;
-    return (tableData || []) as unknown as Book[];
+    return hydrateBookList((tableData || []) as unknown as Book[]);
   } catch (err) {
     console.warn('searchBooks query error:', err);
     throw err;
@@ -268,7 +476,7 @@ export function getRecentlyAddedBooks(limit = 6): Promise<Book[]> {
         throw res.error;
       }
 
-      return ((res.data || []) as Book[]).filter((b) => !b.is_private);
+      return hydrateBookList(((res.data || []) as Book[]).filter((b) => !b.is_private));
     },
     { persistL2: true }
   );
@@ -294,7 +502,7 @@ export async function getTopDownloadedBooks(limit = 6): Promise<Book[]> {
           .limit(limit);
 
         if (!error && data) {
-          return data as unknown as Book[];
+          return hydrateBookList(data as unknown as Book[]);
         }
         return searchBooksUncached({ sort: 'downloads', limit, offset: 0 });
       },
@@ -323,7 +531,7 @@ export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
           });
           if (!error && data && data.length > 0) {
             trendingRpcAvailable = true;
-            return (data as Book[]).filter((b) => !b.is_private);
+            return hydrateBookList((data as Book[]).filter((b) => !b.is_private));
           }
           if (isMissingCapabilityError(error)) {
             trendingRpcAvailable = false;
@@ -339,7 +547,7 @@ export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
           .limit(limit);
 
         if (bErr) throw bErr;
-        return (books || []) as unknown as Book[];
+        return hydrateBookList((books || []) as unknown as Book[]);
       },
       { persistL2: true }
     );
@@ -369,7 +577,7 @@ export async function getFeaturedBooks(): Promise<Book[]> {
           .limit(6);
 
         if (error) throw error;
-        if (data && data.length > 0) return data as unknown as Book[];
+        if (data && data.length > 0) return hydrateBookList(data as unknown as Book[]);
 
         const { data: newest, error: newestErr } = await supabase
           .from('books')
@@ -380,7 +588,7 @@ export async function getFeaturedBooks(): Promise<Book[]> {
           .limit(4);
 
         if (newestErr) throw newestErr;
-        return (newest || []) as unknown as Book[];
+        return hydrateBookList((newest || []) as unknown as Book[]);
       },
       { persistL2: true }
     );
@@ -598,7 +806,7 @@ export async function getBookById(id: string): Promise<Book | null> {
           .single();
 
         if (error) throw error;
-        return data as Book;
+        return hydrateBookRecord(data as Book);
       },
       { persistL2: true }
     );
@@ -625,7 +833,7 @@ export async function getRelatedBooks(bookId: string, limit = 4): Promise<Book[]
           });
           if (!error && data) {
             relatedRpcAvailable = true;
-            return (data as Book[]).filter((b) => !b.is_private);
+            return hydrateBookList((data as Book[]).filter((b) => !b.is_private));
           }
           if (isMissingCapabilityError(error)) {
             relatedRpcAvailable = false;
@@ -645,7 +853,7 @@ export async function getRelatedBooks(bookId: string, limit = 4): Promise<Book[]
           .limit(limit);
 
         if (rErr) throw rErr;
-        return (related || []) as unknown as Book[];
+        return hydrateBookList((related || []) as unknown as Book[]);
       },
       { persistL2: true }
     );
@@ -774,7 +982,7 @@ export async function getBookmarks(
       if (error) throw error;
       return (data || []).map((b: any) => ({
         ...b,
-        book: b.book,
+        book: b.book ? hydrateBookRecord(b.book as Book) : b.book,
       })) as Bookmark[];
     });
   } catch (err) {
@@ -872,7 +1080,7 @@ export async function getMyUploads(
         throw res.error;
       }
 
-      return (res.data || []) as unknown as Book[];
+      return hydrateBookList((res.data || []) as unknown as Book[]);
     }
   );
 }
@@ -905,10 +1113,13 @@ export async function getUserHistory(
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
-      return (data || []).map((row: any) => ({
-        ...row,
-        book: Array.isArray(row.book) ? row.book[0] : row.book,
-      })) as HistoryItem[];
+      return (data || []).map((row: any) => {
+        const bookRow = Array.isArray(row.book) ? row.book[0] : row.book;
+        return {
+          ...row,
+          book: bookRow ? hydrateBookRecord(bookRow as Book) : bookRow,
+        };
+      }) as HistoryItem[];
     });
   } catch (err) {
     console.warn('getUserHistory error:', err);
@@ -1998,7 +2209,7 @@ export async function getPublicUploaderBooks(
           .range(offset, offset + limit - 1);
 
         if (error) throw error;
-        return (data || []) as unknown as Book[];
+        return hydrateBookList((data || []) as unknown as Book[]);
       },
       { persistL2: !safeQ }
     );
@@ -2049,7 +2260,9 @@ const prefetchedCoverUrls = new Set<string>();
 /**
  * Warm BookDetail queries & cover image on hover/touch for instant navigation
  */
-export function prefetchBookDetail(book: Pick<Book, 'id' | 'description' | 'uploader_id' | 'cover_url'>): void {
+export function prefetchBookDetail(
+  book: Pick<Book, 'id' | 'description' | 'file_url' | 'uploader_id' | 'cover_url'>
+): void {
   if (!book?.id) return;
 
   if (book.cover_url && typeof Image !== 'undefined' && !prefetchedCoverUrls.has(book.cover_url)) {
@@ -2065,14 +2278,14 @@ export function prefetchBookDetail(book: Pick<Book, 'id' | 'description' | 'uplo
     prefetchedBookIds.clear();
   }
 
-  if (book.description === undefined) {
+  if (book.file_url === undefined || book.description === undefined) {
     prefetch(
       `book:${book.id}`,
       60_000,
       async () => {
         const { data, error } = await supabase.from('books').select('*').eq('id', book.id).single();
         if (error) throw error;
-        return data as Book;
+        return hydrateBookRecord(data as Book);
       },
       { persistL2: true }
     );
@@ -2147,4 +2360,456 @@ export async function adminExportCatalogBackup(): Promise<{
       requests: allRequests,
     },
   };
+}
+
+/**
+ * Persist publication chronology, author portrait, cover reuse, and edition linkage.
+ * Writes native DB columns first, automatically falling back to invisible description metadata + localStorage
+ * if the live Supabase instance hasn't applied sql/authors_editions_upgrade.sql yet.
+ */
+export async function saveBookArchiveMeta(
+  bookId: string,
+  meta: BookArchiveMetaUpdate,
+  options?: { baseDescription?: string | null; authorName?: string | null }
+): Promise<void> {
+  if (!bookId) return;
+
+  const localMap = readLocalBookMeta();
+  localMap[bookId] = {
+    ...(localMap[bookId] || {}),
+    ...meta,
+  };
+  writeLocalBookMeta(localMap);
+
+  if (options?.authorName && meta.author_avatar_url) {
+    const aMap = readLocalAuthorMeta();
+    const key = normalizeAuthorKey(options.authorName);
+    if (key) {
+      aMap[key] = {
+        ...(aMap[key] || {}),
+        avatar_url: meta.author_avatar_url,
+        updated_at: new Date().toISOString(),
+      };
+      writeLocalAuthorMeta(aMap);
+    }
+    saveAuthorPhoto(options.authorName, meta.author_avatar_url).catch(() => {});
+  }
+
+  const nativePayload: Record<string, any> = {};
+  if (meta.cover_url !== undefined) nativePayload.cover_url = meta.cover_url;
+  if (meta.published_year !== undefined) nativePayload.published_year = meta.published_year;
+  if (meta.published_date !== undefined) nativePayload.published_date = meta.published_date;
+  if (meta.edition_number !== undefined) nativePayload.edition_number = meta.edition_number;
+  if (meta.edition_label !== undefined) nativePayload.edition_label = meta.edition_label;
+  if (meta.parent_book_id !== undefined) nativePayload.parent_book_id = meta.parent_book_id;
+  if (meta.work_group_id !== undefined) nativePayload.work_group_id = meta.work_group_id;
+  if (meta.author_avatar_url !== undefined) nativePayload.author_avatar_url = meta.author_avatar_url;
+
+  if (Object.keys(nativePayload).length > 0) {
+    try {
+      const { error } = await supabase
+        .from('books')
+        .update(nativePayload)
+        .eq('id', bookId);
+
+      if (error && isMissingCapabilityError(error)) {
+        let baseDesc = options?.baseDescription;
+        if (baseDesc === undefined) {
+          const { data: existingRow } = await supabase
+            .from('books')
+            .select('description')
+            .eq('id', bookId)
+            .maybeSingle();
+          baseDesc = existingRow?.description ?? null;
+        }
+        const fallbackUpdate: Record<string, any> = {
+          description: encodeBookArchiveDescription(baseDesc, localMap[bookId]),
+        };
+        if (meta.cover_url !== undefined) {
+          fallbackUpdate.cover_url = meta.cover_url;
+        }
+        await supabase.from('books').update(fallbackUpdate).eq('id', bookId);
+      }
+    } catch {
+      // localStorage already updated cleanly
+    }
+  }
+
+  invalidate(`book:${bookId}`);
+  invalidate('authors:');
+  invalidate('editions:');
+  emitBooksChanged();
+}
+
+/**
+ * Save or update an author's optional portrait photo and bio
+ */
+export async function saveAuthorPhoto(
+  authorName: string,
+  avatarUrl: string | null,
+  bio?: string | null
+): Promise<void> {
+  const cleanName = authorName.trim().replace(/\s+/g, ' ');
+  const key = normalizeAuthorKey(cleanName);
+  if (!key) return;
+
+  const map = readLocalAuthorMeta();
+  map[key] = {
+    ...(map[key] || {}),
+    avatar_url: avatarUrl,
+    ...(bio !== undefined ? { bio } : {}),
+    updated_at: new Date().toISOString(),
+  };
+  writeLocalAuthorMeta(map);
+
+  if (authorsTableAvailable !== false) {
+    try {
+      const payload: Record<string, any> = {
+        name: cleanName,
+        avatar_url: avatarUrl,
+        updated_at: new Date().toISOString(),
+      };
+      if (bio !== undefined) payload.bio = bio;
+      const { error } = await supabase
+        .from('authors')
+        .upsert(payload, { onConflict: 'normalized_name' });
+      if (!error) {
+        authorsTableAvailable = true;
+      } else if (isMissingCapabilityError(error)) {
+        authorsTableAvailable = false;
+      }
+    } catch {
+      // gracefully ignore if RLS or table not migrated
+    }
+  }
+
+  invalidate('authors:');
+}
+
+/**
+ * Aggregate approved public books by author with optional author portraits
+ */
+export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
+  return cachedSWR(
+    'authors:directory',
+    60_000,
+    240_000,
+    async () => {
+      const allBooksRaw: Book[] = [];
+      const pageSize = 500;
+      for (let from = 0; from < 2000; from += pageSize) {
+        const { data, error } = await supabase
+          .from('books')
+          .select(BOOK_LIST_COLUMNS)
+          .eq('status', 'approved')
+          .eq('is_private', false)
+          .order('created_at', { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data || []) as unknown as Book[];
+        allBooksRaw.push(...rows);
+        if (rows.length < pageSize) break;
+      }
+
+      const books = hydrateBookList(allBooksRaw);
+
+      // Best-effort fetch of public.authors records
+      const authorTableMap = new Map<string, { avatar_url?: string | null; bio?: string | null }>();
+      if (authorsTableAvailable !== false) {
+        try {
+          const { data: aRows, error: aErr } = await supabase
+            .from('authors')
+            .select('name, avatar_url, bio')
+            .limit(1000);
+          if (!aErr && Array.isArray(aRows)) {
+            authorsTableAvailable = true;
+            for (const row of aRows as any[]) {
+              const k = normalizeAuthorKey(row.name);
+              if (k) authorTableMap.set(k, { avatar_url: row.avatar_url, bio: row.bio });
+            }
+          } else if (isMissingCapabilityError(aErr)) {
+            authorsTableAvailable = false;
+          }
+        } catch {}
+      }
+
+      // Best-effort fetch of creator profile author photo preference (opt-in)
+      const uploaderIds = Array.from(new Set(books.map((b) => b.uploader_id).filter(Boolean))).slice(0, 120);
+      const profileByAuthorName = new Map<string, string>();
+      if (uploaderIds.length > 0) {
+        try {
+          const { data: pRows } = await supabase
+            .from('profiles')
+            .select('id, display_name, username, avatar_url, preferences')
+            .in('id', uploaderIds);
+          if (Array.isArray(pRows)) {
+            for (const p of pRows as any[]) {
+              const prefs = p.preferences || {};
+              const optPhoto = prefs.author_photo_url || (prefs.use_avatar_as_author ? p.avatar_url : null);
+              if (optPhoto && p.display_name) {
+                profileByAuthorName.set(normalizeAuthorKey(p.display_name), optPhoto);
+              }
+              if (optPhoto && p.username) {
+                profileByAuthorName.set(normalizeAuthorKey(p.username), optPhoto);
+              }
+            }
+          }
+        } catch {}
+      }
+
+      const localAuthorMeta = readLocalAuthorMeta();
+      const grouped = new Map<
+        string,
+        {
+          name: string;
+          books: Book[];
+          avatar_url: string | null;
+          bio: string | null;
+          downloads: number;
+          views: number;
+          ratingSum: number;
+          ratingWeight: number;
+          earliestYear: number | null;
+          latestYear: number | null;
+          latestUploadAt: string;
+          categories: Set<string>;
+        }
+      >();
+
+      for (const b of books) {
+        const displayAuthor = (b.author || '').trim().replace(/\s+/g, ' ');
+        if (!displayAuthor) continue;
+        const key = normalizeAuthorKey(displayAuthor);
+
+        let entry = grouped.get(key);
+        if (!entry) {
+          const tableRec = authorTableMap.get(key);
+          const localRec = localAuthorMeta[key];
+          const profPhoto = profileByAuthorName.get(key) || null;
+          entry = {
+            name: displayAuthor,
+            books: [],
+            avatar_url: tableRec?.avatar_url || localRec?.avatar_url || b.author_avatar_url || profPhoto || null,
+            bio: tableRec?.bio || localRec?.bio || null,
+            downloads: 0,
+            views: 0,
+            ratingSum: 0,
+            ratingWeight: 0,
+            earliestYear: null,
+            latestYear: null,
+            latestUploadAt: b.created_at,
+            categories: new Set<string>(),
+          };
+          grouped.set(key, entry);
+        } else if (!entry.avatar_url && b.author_avatar_url) {
+          entry.avatar_url = b.author_avatar_url;
+        }
+
+        entry.books.push(b);
+        entry.downloads += b.download_count || 0;
+        entry.views += b.view_count || 0;
+        if (b.rating_count > 0 && b.rating_avg > 0) {
+          entry.ratingSum += b.rating_avg * b.rating_count;
+          entry.ratingWeight += b.rating_count;
+        }
+        if (typeof b.published_year === 'number' && b.published_year > 0) {
+          entry.earliestYear =
+            entry.earliestYear == null ? b.published_year : Math.min(entry.earliestYear, b.published_year);
+          entry.latestYear =
+            entry.latestYear == null ? b.published_year : Math.max(entry.latestYear, b.published_year);
+        }
+        if (b.created_at > entry.latestUploadAt) {
+          entry.latestUploadAt = b.created_at;
+        }
+        if (b.category) entry.categories.add(b.category);
+      }
+
+      return Array.from(grouped.entries()).map(([key, g]): AuthorSummary => ({
+        name: g.name,
+        slug: encodeURIComponent(g.name),
+        avatar_url: g.avatar_url || localAuthorMeta[key]?.avatar_url || null,
+        bio: g.bio,
+        book_count: g.books.length,
+        total_downloads: g.downloads,
+        total_views: g.views,
+        avg_rating: g.ratingWeight > 0 ? Number((g.ratingSum / g.ratingWeight).toFixed(2)) : 0,
+        earliest_year: g.earliestYear,
+        latest_year: g.latestYear,
+        latest_upload_at: g.latestUploadAt,
+        preview_covers: g.books.slice(0, 6).map((bk) => ({
+          book_id: bk.id,
+          title: bk.title,
+          cover_url: bk.cover_url,
+        })),
+        categories: Array.from(g.categories),
+      }));
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * Fetch all approved public books authored by a specific writer
+ */
+export async function getBooksByAuthor(authorName: string): Promise<{
+  books: Book[];
+  avatar_url: string | null;
+  bio: string | null;
+}> {
+  const cleanName = authorName.trim();
+  const targetKey = normalizeAuthorKey(cleanName);
+  if (!targetKey) return { books: [], avatar_url: null, bio: null };
+
+  return cachedSWR(
+    `authors:books:${targetKey}`,
+    45_000,
+    180_000,
+    async () => {
+      const safe = sanitizeFilterQuery(cleanName);
+      const { data, error } = await supabase
+        .from('books')
+        .select(BOOK_LIST_COLUMNS)
+        .eq('status', 'approved')
+        .eq('is_private', false)
+        .ilike('author', `%${safe}%`)
+        .order('created_at', { ascending: false })
+        .limit(400);
+
+      if (error) throw error;
+      const hydrated = hydrateBookList((data || []) as unknown as Book[]).filter(
+        (b) => normalizeAuthorKey(b.author) === targetKey
+      );
+
+      let avatarUrl: string | null = readLocalAuthorMeta()[targetKey]?.avatar_url || null;
+      let bio: string | null = readLocalAuthorMeta()[targetKey]?.bio || null;
+
+      if (authorsTableAvailable !== false) {
+        try {
+          const { data: aRow, error: aErr } = await supabase
+            .from('authors')
+            .select('avatar_url, bio')
+            .eq('normalized_name', targetKey)
+            .maybeSingle();
+          if (!aErr && aRow) {
+            authorsTableAvailable = true;
+            if (aRow.avatar_url) avatarUrl = aRow.avatar_url;
+            if (aRow.bio) bio = aRow.bio;
+          } else if (isMissingCapabilityError(aErr)) {
+            authorsTableAvailable = false;
+          }
+        } catch {}
+      }
+
+      if (!avatarUrl) {
+        avatarUrl = hydrated.find((b) => b.author_avatar_url)?.author_avatar_url || null;
+      }
+
+      if (!avatarUrl && hydrated.length > 0) {
+        const uploaderIds = Array.from(new Set(hydrated.map((b) => b.uploader_id).filter(Boolean))).slice(0, 20);
+        if (uploaderIds.length > 0) {
+          try {
+            const { data: pRows } = await supabase
+              .from('profiles')
+              .select('display_name, username, avatar_url, preferences')
+              .in('id', uploaderIds);
+            for (const p of (pRows || []) as any[]) {
+              const prefs = p.preferences || {};
+              const optPhoto = prefs.author_photo_url || (prefs.use_avatar_as_author ? p.avatar_url : null);
+              if (
+                optPhoto &&
+                (normalizeAuthorKey(p.display_name) === targetKey ||
+                  normalizeAuthorKey(p.username) === targetKey)
+              ) {
+                avatarUrl = optPhoto;
+                break;
+              }
+            }
+          } catch {}
+        }
+      }
+
+      return { books: hydrated, avatar_url: avatarUrl, bio };
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * Fetch all linked / matching editions of a book
+ */
+export async function getBookEditions(book: Book): Promise<Book[]> {
+  if (!book?.id) return [];
+  return cachedSWR(
+    `editions:${book.id}:${book.work_group_id || ''}:${book.parent_book_id || ''}`,
+    45_000,
+    180_000,
+    async () => {
+      const workTitle = normalizeWorkTitleKey(book.title);
+      const authorKey = normalizeAuthorKey(book.author);
+      const safeTitle = sanitizeFilterQuery(workTitle.split(' ').slice(0, 3).join(' ') || book.title);
+
+      const results = new Map<string, Book>();
+      results.set(book.id, hydrateBookRecord(book));
+
+      const orParts: string[] = [];
+      if (book.parent_book_id) {
+        orParts.push(`id.eq.${book.parent_book_id}`);
+      }
+      if (safeTitle) {
+        orParts.push(`title.ilike.%${safeTitle}%`);
+      }
+
+      try {
+        let query = supabase
+          .from('books')
+          .select(BOOK_LIST_COLUMNS)
+          .eq('status', 'approved')
+          .eq('is_private', false)
+          .limit(60);
+
+        if (orParts.length > 0) {
+          query = query.or(orParts.join(','));
+        } else {
+          query = query.eq('author', book.author);
+        }
+
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) {
+          const hydrated = hydrateBookList(data as unknown as Book[]);
+          for (const candidate of hydrated) {
+            const sameWorkGroup =
+              Boolean(book.work_group_id) &&
+              Boolean(candidate.work_group_id) &&
+              book.work_group_id === candidate.work_group_id;
+            const isDirectLink =
+              candidate.parent_book_id === book.id ||
+              book.parent_book_id === candidate.id ||
+              (book.parent_book_id && candidate.parent_book_id === book.parent_book_id);
+            const sameTitleAndAuthor =
+              normalizeWorkTitleKey(candidate.title) === workTitle &&
+              normalizeAuthorKey(candidate.author) === authorKey;
+
+            if (sameWorkGroup || isDirectLink || sameTitleAndAuthor) {
+              results.set(candidate.id, candidate);
+            }
+          }
+        }
+      } catch {
+        // fallback cleanly to local entries if offline
+      }
+
+      const list = Array.from(results.values());
+      list.sort((a, b) => {
+        const edA = a.edition_number ?? 1;
+        const edB = b.edition_number ?? 1;
+        if (edA !== edB) return edA - edB;
+        const yrA = a.published_year ?? 0;
+        const yrB = b.published_year ?? 0;
+        if (yrA !== yrB) return yrA - yrB;
+        return a.created_at.localeCompare(b.created_at);
+      });
+      return list;
+    },
+    { persistL2: true }
+  );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Download, Info, ListVideo, Search, ShieldCheck, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Download, Info, Layers, ListVideo, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { getPublicProfile, getPublicUploaderBooks, getPublicUploaderStats } from '../../api/supabase';
 import { getPublicCollectionsByOwner } from '../../api/collections';
 import { useI18n } from '../../context/I18nContext';
@@ -439,7 +439,22 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                                 {book.author}
                               </p>
                             )}
-                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)] tabular-nums flex-wrap">
+                              {book.published_year && (
+                                <>
+                                  <span>{formatNumber(book.published_year)}</span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
+                              {book.edition_label && (
+                                <>
+                                  <span className="inline-flex items-center gap-0.5 text-[var(--brand)] font-semibold">
+                                    <Layers className="w-2.5 h-2.5 shrink-0" />
+                                    {book.edition_label}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
                               <span>
                                 {formatNumber(book.download_count || 0)}{' '}
                                 {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
@@ -450,9 +465,23 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                           </div>
                         </div>
 
-                        <span className="text-xs font-semibold text-[var(--brand)] shrink-0">
-                          {lang === 'bn' ? 'পড়ুন' : 'Read'} →
-                        </span>
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <span className="text-xs font-semibold text-[var(--brand)]">
+                            {lang === 'bn' ? 'পড়ুন' : 'Read'} →
+                          </span>
+                          <a
+                            href={`#/upload?editionOf=${encodeURIComponent(book.id)}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onClose();
+                            }}
+                            title={t.profile.uploadNewEdition}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[10px] font-semibold text-[var(--muted)] transition-colors whitespace-nowrap"
+                          >
+                            <Plus className="w-2.5 h-2.5 shrink-0" />
+                            <span>{t.profile.uploadNewEdition}</span>
+                          </a>
+                        </div>
                       </div>
                     ))}
                   </div>

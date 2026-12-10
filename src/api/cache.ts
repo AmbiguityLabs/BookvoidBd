@@ -54,6 +54,8 @@ const CATALOG_INVALIDATE_PREFIXES = [
   'admin:stats',
   'uploader:',
   'collections:',
+  'authors:',
+  'editions:',
 ];
 
 let channel: BroadcastChannel | null = null;

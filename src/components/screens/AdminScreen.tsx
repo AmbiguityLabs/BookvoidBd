@@ -1009,19 +1009,32 @@ export const AdminScreen: React.FC = () => {
                       key={req.id}
                       className="py-4 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/45 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
-                          <span className="font-semibold text-amber-700 dark:text-amber-400">
-                            {lang === 'bn' ? 'ভোট:' : 'Votes:'} {formatNumber(req.vote_count)}
-                          </span>
-                          {req.category_name && <span>· {req.category_name}</span>}
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        {req.cover_url && (
+                          <div className="w-11 aspect-[2/3] rounded-[3px] overflow-hidden bg-[var(--surface-subtle)] border border-[var(--line)] shrink-0">
+                            <img
+                              src={req.cover_url}
+                              alt={req.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="flex flex-col min-w-0 flex-1">
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
+                            <span className="font-semibold text-amber-700 dark:text-amber-400">
+                              {lang === 'bn' ? 'ভোট:' : 'Votes:'} {formatNumber(req.vote_count)}
+                            </span>
+                            {req.category_name && <span>· {req.category_name}</span>}
+                          </div>
+                          <h3 className="text-base font-bold text-[var(--ink)] font-serif">
+                            {req.title}
+                          </h3>
+                          <p className="text-xs text-[var(--muted)] mt-0.5">
+                            {req.author} {req.note && `· (${req.note})`}
+                          </p>
                         </div>
-                        <h3 className="text-base font-bold text-[var(--ink)] font-serif">
-                          {req.title}
-                        </h3>
-                        <p className="text-xs text-[var(--muted)] mt-0.5">
-                          {req.author} {req.note && `· (${req.note})`}
-                        </p>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">

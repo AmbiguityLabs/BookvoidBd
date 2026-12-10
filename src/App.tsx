@@ -106,6 +106,7 @@ function parseInitialRoute(): {
   authorName: string | null;
   uploadEditionOf: string | null;
   uploadAuthor: string | null;
+  uploadTitle: string | null;
   resolvingBookRoute: boolean;
 } {
   if (typeof window === 'undefined') {
@@ -116,6 +117,7 @@ function parseInitialRoute(): {
       authorName: null,
       uploadEditionOf: null,
       uploadAuthor: null,
+      uploadTitle: null,
       resolvingBookRoute: false,
     };
   }
@@ -133,6 +135,7 @@ function parseInitialRoute(): {
         authorName: null,
         uploadEditionOf: null,
         uploadAuthor: null,
+        uploadTitle: null,
         resolvingBookRoute: true,
       };
     }
@@ -148,6 +151,7 @@ function parseInitialRoute(): {
         authorName: null,
         uploadEditionOf: null,
         uploadAuthor: null,
+        uploadTitle: null,
         resolvingBookRoute: false,
       };
     }
@@ -163,6 +167,7 @@ function parseInitialRoute(): {
         authorName: author,
         uploadEditionOf: null,
         uploadAuthor: null,
+        uploadTitle: null,
         resolvingBookRoute: false,
       };
     }
@@ -182,6 +187,7 @@ function parseInitialRoute(): {
       authorName: null,
       uploadEditionOf: null,
       uploadAuthor: null,
+      uploadTitle: null,
       resolvingBookRoute: false,
     };
   }
@@ -189,11 +195,13 @@ function parseInitialRoute(): {
   if (cleanPath === 'upload') {
     let editionOf: string | null = null;
     let prefillAuthor: string | null = null;
+    let prefillTitle: string | null = null;
     if (queryStr) {
       try {
         const sp = new URLSearchParams(queryStr);
         editionOf = sp.get('editionOf');
         prefillAuthor = sp.get('author');
+        prefillTitle = sp.get('title');
       } catch {}
     }
     return {
@@ -203,6 +211,7 @@ function parseInitialRoute(): {
       authorName: null,
       uploadEditionOf: editionOf,
       uploadAuthor: prefillAuthor,
+      uploadTitle: prefillTitle,
       resolvingBookRoute: false,
     };
   }
@@ -215,6 +224,7 @@ function parseInitialRoute(): {
     authorName: null,
     uploadEditionOf: null,
     uploadAuthor: null,
+    uploadTitle: null,
     resolvingBookRoute: false,
   };
 }
@@ -235,6 +245,7 @@ function MainApp() {
   const [activeAuthorName, setActiveAuthorName] = useState<string | null>(initialRoute.authorName);
   const [uploadEditionOf, setUploadEditionOf] = useState<string | null>(initialRoute.uploadEditionOf);
   const [uploadAuthor, setUploadAuthor] = useState<string | null>(initialRoute.uploadAuthor);
+  const [uploadTitle, setUploadTitle] = useState<string | null>(initialRoute.uploadTitle);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
@@ -481,14 +492,17 @@ function MainApp() {
               const sp = new URLSearchParams(queryStr);
               setUploadEditionOf(sp.get('editionOf'));
               setUploadAuthor(sp.get('author'));
+              setUploadTitle(sp.get('title'));
             } catch {}
           } else {
             setUploadEditionOf(null);
             setUploadAuthor(null);
+            setUploadTitle(null);
           }
         } else {
           setUploadEditionOf(null);
           setUploadAuthor(null);
+          setUploadTitle(null);
         }
         setActiveAuthorName(null);
         setActiveCollectionKey(null);
@@ -740,13 +754,21 @@ function MainApp() {
               {currentTab === 'demand' && (
                 <DemandScreen
                   onSelectBook={handleSelectBook}
+                  onFulfillUpload={(req) => {
+                    const params = new URLSearchParams();
+                    if (req.title) params.set('title', req.title);
+                    if (req.author) params.set('author', req.author);
+                    const q = params.toString();
+                    window.location.hash = q ? `#/upload?${q}` : '#/upload';
+                  }}
                 />
               )}
               {currentTab === 'upload' && (
                 <UploadScreen
-                  key={`${uploadEditionOf || ''}:${uploadAuthor || ''}`}
+                  key={`${uploadEditionOf || ''}:${uploadAuthor || ''}:${uploadTitle || ''}`}
                   editionOfBookId={uploadEditionOf}
                   prefillAuthor={uploadAuthor}
+                  prefillTitle={uploadTitle}
                   onUploadSuccess={() => handleTabChange('library')}
                   onViewBook={handleSelectBook}
                 />

@@ -416,6 +416,7 @@ export interface BookRequest {
   category_name?: string | null;
   category?: string | null;
   note?: string | null;
+  cover_url?: string | null;
   status: 'open' | 'fulfilled' | 'rejected';
   fulfilled_book_id?: string | null;
   fulfilled_book?: Book | null;

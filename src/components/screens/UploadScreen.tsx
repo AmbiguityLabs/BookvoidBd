@@ -78,6 +78,7 @@ interface UploadScreenProps {
   onViewBook: (book: Book) => void;
   editionOfBookId?: string | null;
   prefillAuthor?: string | null;
+  prefillTitle?: string | null;
 }
 
 type UploadStep = 'form' | 'uploading' | 'interrupted' | 'completed' | 'duplicate' | 'error';
@@ -88,6 +89,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   onViewBook,
   editionOfBookId,
   prefillAuthor,
+  prefillTitle,
 }) => {
   const { user, token, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatFileSize, formatNumber } = useI18n();
@@ -209,13 +211,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     [lang, formatNumber]
   );
 
-  // Hydrate edition parent or prefilled author from props / URL hash
+  // Hydrate edition parent or prefilled title/author from props / URL hash
   useEffect(() => {
     let cancelled = false;
     let targetEditionId = editionOfBookId || null;
     let targetAuthor = prefillAuthor || null;
+    let targetTitle = prefillTitle || null;
 
-    if (!targetEditionId || !targetAuthor) {
+    if (!targetEditionId || !targetAuthor || !targetTitle) {
       try {
         const rawHash = window.location.hash.replace(/^#\/?/, '');
         const query = rawHash.split('?')[1] || '';
@@ -223,10 +226,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           const sp = new URLSearchParams(query);
           if (!targetEditionId) targetEditionId = sp.get('editionOf');
           if (!targetAuthor) targetAuthor = sp.get('author');
+          if (!targetTitle) targetTitle = sp.get('title');
         }
       } catch {}
     }
 
+    if (targetTitle) {
+      setTitle((prev) => prev || targetTitle || '');
+    }
     if (targetAuthor) {
       setAuthor((prev) => prev || targetAuthor || '');
     }
@@ -244,7 +251,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [editionOfBookId, prefillAuthor, selectParentBookForEdition]);
+  }, [editionOfBookId, prefillAuthor, prefillTitle, selectParentBookForEdition]);
 
   // Search existing catalog books when linking a new edition manually
   useEffect(() => {

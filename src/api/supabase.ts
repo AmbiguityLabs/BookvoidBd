@@ -7,6 +7,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config';
+import { makePortraitCover } from '../utils/image';
 import {
   cached,
   cachedSWR,
@@ -304,6 +305,7 @@ let reviewFeedAvailable: boolean | null = null;
 let adminStatsRpcAvailable: boolean | null = null;
 let topRequestsRpcAvailable: boolean | null = null;
 let topRequestsAnonAllowed: boolean | null = null;
+let bookRequestsCoverColAvailable: boolean | null = null;
 let publicProfilesViewAvailable: boolean | null = null;
 let authorsTableAvailable: boolean | null = null;
 
@@ -1732,6 +1734,89 @@ export function getTopRequestsCacheKey(options: GetTopRequestsOptions = {}): str
   return `requests:${getAuthCacheScope()}:${status}:${sort}:${categoryId ?? 'all'}:${limit}:${offset}`;
 }
 
+const REQUEST_COVER_TAG_RE = /\n?<!--req-cover:(https?:\/\/[^\s>]+|data:image\/[^\s>]+)-->\s*$/i;
+
+function parseRequestNoteAndCover(
+  rawNote: string | null | undefined,
+  rawCoverUrl?: string | null
+): { note: string | null; cover_url: string | null } {
+  const cleanDirectCover = rawCoverUrl?.trim() || null;
+  if (!rawNote) {
+    return { note: null, cover_url: cleanDirectCover };
+  }
+  const match = rawNote.match(REQUEST_COVER_TAG_RE);
+  if (!match) {
+    return { note: rawNote.trim() || null, cover_url: cleanDirectCover };
+  }
+  const cleanNote = rawNote.replace(REQUEST_COVER_TAG_RE, '').trim() || null;
+  return {
+    note: cleanNote,
+    cover_url: cleanDirectCover || match[1] || null,
+  };
+}
+
+function encodeRequestNoteWithCover(
+  rawNote: string | null | undefined,
+  coverUrl: string | null | undefined
+): string | null {
+  const { note } = parseRequestNoteAndCover(rawNote, null);
+  const cleanCover = coverUrl?.trim();
+  if (!cleanCover) return note;
+  const tag = `<!--req-cover:${cleanCover}-->`;
+  return note ? `${note}\n${tag}` : tag;
+}
+
+function normalizeBookRequest(r: any): BookRequest {
+  const { note, cover_url } = parseRequestNoteAndCover(r.note, r.cover_url);
+  return {
+    id: r.id,
+    user_id: r.requester_id ?? r.user_id,
+    title: r.title,
+    author: r.author || '',
+    category_id: r.category_id ?? null,
+    category_name: r.category_name ?? r.categories?.name ?? null,
+    category: r.category ?? r.category_name ?? r.categories?.name ?? null,
+    note,
+    cover_url,
+    status: r.status,
+    fulfilled_book_id: r.fulfilled_book_id ?? null,
+    fulfilled_book: r.fulfilled_book ?? null,
+    reject_reason: r.reject_reason ?? null,
+    vote_count: r.vote_count || 0,
+    i_voted: Boolean(r.i_voted),
+    requester_name: r.requester_name ?? null,
+    created_at: r.created_at,
+  };
+}
+
+export async function uploadRequestCoverImage(userId: string, imageBlob: Blob): Promise<string> {
+  const portrait = await makePortraitCover(imageBlob, 400, 600);
+  const ext = portrait.type === 'image/webp' ? 'webp' : 'jpg';
+  const filePath = `${userId}/request_cover_${Date.now()}.${ext}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from('avatars')
+    .upload(filePath, portrait, {
+      upsert: true,
+      cacheControl: '31536000',
+      contentType: portrait.type,
+    });
+
+  if (!uploadErr) {
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+    if (urlData?.publicUrl) return urlData.publicUrl;
+  }
+
+  // Fallback: compact 180x270 WebP data URL if bucket upload is unavailable
+  const compact = await makePortraitCover(imageBlob, 180, 270);
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(uploadErr || new Error('Cover upload failed'));
+    reader.readAsDataURL(compact);
+  });
+}
+
 export function getTopRequests(options: GetTopRequestsOptions = {}): Promise<BookRequest[]> {
   const {
     status = 'open',
@@ -1760,7 +1845,37 @@ export function getTopRequests(options: GetTopRequestsOptions = {}): Promise<Boo
       if (!rpcErr && rpcData && Array.isArray(rpcData)) {
         topRequestsRpcAvailable = true;
         if (isAnon) topRequestsAnonAllowed = true;
-        return rpcData as BookRequest[];
+
+        const baseRows = rpcData.map(normalizeBookRequest);
+        // Hydrate native cover_url or fulfilled book cover if RPC omits cover_url
+        if (baseRows.length > 0 && bookRequestsCoverColAvailable !== false) {
+          const missingCoverIds = baseRows.filter((r) => !r.cover_url).map((r) => r.id);
+          if (missingCoverIds.length > 0) {
+            try {
+              const { data: covRows, error: covErr } = await supabase
+                .from('book_requests')
+                .select('id, cover_url')
+                .in('id', missingCoverIds);
+              if (covErr) {
+                if (isMissingCapabilityError(covErr)) {
+                  bookRequestsCoverColAvailable = false;
+                }
+              } else {
+                bookRequestsCoverColAvailable = true;
+                const coverMap = new Map<string, string>();
+                for (const cr of covRows || []) {
+                  if (cr.cover_url) coverMap.set(cr.id, cr.cover_url);
+                }
+                for (const row of baseRows) {
+                  if (!row.cover_url && coverMap.has(row.id)) {
+                    row.cover_url = coverMap.get(row.id) || null;
+                  }
+                }
+              }
+            } catch {}
+          }
+        }
+        return baseRows;
       }
       const errStatus = Number((rpcErr as any)?.status || 0);
       const errCode = String((rpcErr as any)?.code || '');
@@ -1772,39 +1887,63 @@ export function getTopRequests(options: GetTopRequestsOptions = {}): Promise<Boo
       }
     }
 
-    let query = supabase
-      .from('book_requests')
-      .select(`
+    const buildSelectColumns = (includeCover: boolean) => `
         id,
         requester_id,
         title,
         author,
         category_id,
         note,
+        ${includeCover ? 'cover_url,' : ''}
         status,
         fulfilled_book_id,
         reject_reason,
         vote_count,
         created_at,
         categories(name)
-      `);
+      `;
 
-    if (status) {
-      query = query.eq('status', status);
-    }
-    if (categoryId) {
-      query = query.eq('category_id', categoryId);
-    }
+    const runQuery = async (includeCover: boolean) => {
+      let query = supabase
+        .from('book_requests')
+        .select(buildSelectColumns(includeCover));
 
-    if (sort === 'votes') {
-      query = query.order('vote_count', { ascending: false });
+      if (status) {
+        query = query.eq('status', status);
+      }
+      if (categoryId) {
+        query = query.eq('category_id', categoryId);
+      }
+
+      if (sort === 'votes') {
+        query = query.order('vote_count', { ascending: false });
+      } else {
+        query = query.order('created_at', { ascending: false });
+      }
+
+      query = query.range(offset, offset + limit - 1);
+      return await query;
+    };
+
+    let rows: any[] | null = null;
+    if (bookRequestsCoverColAvailable !== false) {
+      const { data: withCovData, error: withCovErr } = await runQuery(true);
+      if (!withCovErr) {
+        bookRequestsCoverColAvailable = true;
+        rows = withCovData;
+      } else if (isMissingCapabilityError(withCovErr)) {
+        bookRequestsCoverColAvailable = false;
+        const { data: fallbackData, error: fallbackErr } = await runQuery(false);
+        if (fallbackErr) throw fallbackErr;
+        rows = fallbackData;
+      } else {
+        throw withCovErr;
+      }
     } else {
-      query = query.order('created_at', { ascending: false });
+      const { data: fallbackData, error: fallbackErr } = await runQuery(false);
+      if (fallbackErr) throw fallbackErr;
+      rows = fallbackData;
     }
-
-    query = query.range(offset, offset + limit - 1);
-    const { data: rows, error: qErr } = await query;
-    if (qErr) throw qErr;
 
     const session = (await supabase.auth.getSession()).data.session;
     let myVotedSet = new Set<string>();
@@ -1822,21 +1961,12 @@ export function getTopRequests(options: GetTopRequestsOptions = {}): Promise<Boo
       }
     }
 
-    return (rows || []).map((r: any) => ({
-      id: r.id,
-      user_id: r.requester_id,
-      title: r.title,
-      author: r.author,
-      category_id: r.category_id,
-      category_name: r.categories?.name || null,
-      note: r.note,
-      status: r.status,
-      fulfilled_book_id: r.fulfilled_book_id,
-      reject_reason: r.reject_reason,
-      vote_count: r.vote_count || 0,
-      i_voted: myVotedSet.has(r.id),
-      created_at: r.created_at,
-    }));
+    return (rows || []).map((r: any) =>
+      normalizeBookRequest({
+        ...r,
+        i_voted: myVotedSet.has(r.id),
+      })
+    );
   });
 }
 
@@ -1864,21 +1994,50 @@ export async function createBookRequest(payload: {
   author: string;
   categoryId?: number | null;
   note?: string | null;
+  coverUrl?: string | null;
 }): Promise<BookRequest> {
+  const baseRow = {
+    title: payload.title.trim(),
+    author: payload.author.trim(),
+    category_id: payload.categoryId || null,
+    note: payload.note?.trim() || null,
+  };
+  const cleanCover = payload.coverUrl?.trim() || null;
+
+  if (cleanCover && bookRequestsCoverColAvailable !== false) {
+    const { data, error } = await supabase
+      .from('book_requests')
+      .insert({ ...baseRow, cover_url: cleanCover })
+      .select()
+      .single();
+
+    if (!error && data) {
+      bookRequestsCoverColAvailable = true;
+      emitRequestsChanged();
+      return normalizeBookRequest(data);
+    }
+
+    if (error && !isMissingCapabilityError(error)) {
+      throw error;
+    }
+    if (error && isMissingCapabilityError(error)) {
+      bookRequestsCoverColAvailable = false;
+    }
+  }
+
+  const encodedNote = cleanCover ? encodeRequestNoteWithCover(baseRow.note, cleanCover) : baseRow.note;
   const { data, error } = await supabase
     .from('book_requests')
     .insert({
-      title: payload.title.trim(),
-      author: payload.author.trim(),
-      category_id: payload.categoryId || null,
-      note: payload.note?.trim() || null,
+      ...baseRow,
+      note: encodedNote,
     })
     .select()
     .single();
 
   if (error) throw error;
   emitRequestsChanged();
-  return data as BookRequest;
+  return normalizeBookRequest(data);
 }
 
 export async function fulfillBookRequest(requestId: string, bookId: string): Promise<void> {

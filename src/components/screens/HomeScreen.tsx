@@ -1163,12 +1163,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <a
                       key={req.id}
                       href="#/demand"
-                      className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
+                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
                     >
-                      <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
-                        <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0">
-                          {formatNumber(idx + 1).padStart(2, '0')}
-                        </span>
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {req.cover_url ? (
+                          <div className="w-7 aspect-[2/3] rounded-[2px] overflow-hidden bg-[var(--surface-subtle)] border border-[var(--line)]/70 shrink-0">
+                            <img
+                              src={req.cover_url}
+                              alt={req.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0 w-7 text-center">
+                            {formatNumber(idx + 1).padStart(2, '0')}
+                          </span>
+                        )}
                         <div className="flex flex-col min-w-0">
                           <h4 className="text-sm font-medium text-[var(--ink)] line-clamp-1 group-hover:text-[var(--brand)] transition-colors">
                             {req.title}
@@ -1191,8 +1203,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
 
               <a
-                href="#/demand"
-                className="group w-full min-h-[36px] px-3 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--brand-50)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors flex items-center justify-center gap-1.5"
+                href="#/demand?new=1"
+                className="group w-full min-h-[38px] px-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-semibold text-[var(--ink)] transition-colors flex items-center justify-center gap-1.5"
               >
                 <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                 <span>{t.demand.newRequestBtn}</span>

@@ -720,3 +720,12 @@
 .group:hover .icon-live-sway-hover,    .icon-live-sway-hover:hover    { animation: icon-sway 1.4s ease-in-out infinite; }
 .group:hover .icon-live-pop-hover,     .icon-live-pop-hover:hover     { animation: icon-pop-live 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
+@keyframes hero-slide-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.hero-dot-progress {
+  animation: hero-slide-progress 4s linear forwards;
+}
+

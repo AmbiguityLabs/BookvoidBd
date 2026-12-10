@@ -105,6 +105,8 @@ const RevealSection: React.FC<{
   );
 };
 
+const HERO_AUTO_ADVANCE_MS = 4000;
+
 interface HeroPosterCarouselProps {
   posters: Book[];
   activeIndex: number;
@@ -115,7 +117,11 @@ interface HeroPosterCarouselProps {
 
 const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
   ({ posters, activeIndex, onChangeIndex, onSelectBook, ariaLabel }) => {
-    const [paused, setPaused] = useState<boolean>(false);
+    const [isDragging, setIsDragging] = useState<boolean>(false);
+    const [isCardHovered, setIsCardHovered] = useState<boolean>(false);
+    const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
+      typeof document !== 'undefined' ? document.hidden : false
+    );
     const deckRef = useRef<HTMLDivElement | null>(null);
     const dragStartXRef = useRef<number | null>(null);
     const dragLastDxRef = useRef<number>(0);
@@ -123,6 +129,7 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
 
     const safeIndex = posters.length > 0 ? Math.min(activeIndex, posters.length - 1) : 0;
     const activeBook = posters[safeIndex] || null;
+    const isAutoSlidePaused = isDragging || isCardHovered || isTabHidden;
 
     const step = useCallback(
       (delta: number) => {
@@ -133,12 +140,20 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
     );
 
     useEffect(() => {
-      if (paused || posters.length <= 1) return;
-      const timer = window.setInterval(() => {
+      const handleVisibilityChange = () => {
+        setIsTabHidden(document.hidden);
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }, []);
+
+    useEffect(() => {
+      if (isAutoSlidePaused || posters.length <= 1) return;
+      const timer = window.setTimeout(() => {
         onChangeIndex((safeIndex + 1) % posters.length);
-      }, 5500);
-      return () => window.clearInterval(timer);
-    }, [paused, posters.length, safeIndex, onChangeIndex]);
+      }, HERO_AUTO_ADVANCE_MS);
+      return () => window.clearTimeout(timer);
+    }, [isAutoSlidePaused, posters.length, safeIndex, onChangeIndex]);
 
     const applyDeckDragTransform = (dx: number, dragging: boolean) => {
       const el = deckRef.current;
@@ -149,12 +164,45 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
       el.style.transform = dx ? `translate3d(${Math.round(dx * 0.38)}px, 0, 0)` : 'translate3d(0, 0, 0)';
     };
 
+    const handlePointerEnd = useCallback(() => {
+      if (dragStartXRef.current === null) {
+        setIsDragging(false);
+        return;
+      }
+      const dx = dragLastDxRef.current;
+      dragStartXRef.current = null;
+      dragLastDxRef.current = 0;
+      applyDeckDragTransform(0, false);
+      setIsDragging(false);
+      if (dx <= -40) {
+        step(1);
+      } else if (dx >= 40) {
+        step(-1);
+      }
+      window.setTimeout(() => {
+        dragMovedRef.current = false;
+      }, 60);
+    }, [step]);
+
+    useEffect(() => {
+      if (!isDragging) return;
+      const onWinUp = () => handlePointerEnd();
+      window.addEventListener('pointerup', onWinUp);
+      window.addEventListener('pointercancel', onWinUp);
+      window.addEventListener('blur', onWinUp);
+      return () => {
+        window.removeEventListener('pointerup', onWinUp);
+        window.removeEventListener('pointercancel', onWinUp);
+        window.removeEventListener('blur', onWinUp);
+      };
+    }, [isDragging, handlePointerEnd]);
+
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest('button[data-hero-nav="true"]')) return;
       dragStartXRef.current = e.clientX;
       dragLastDxRef.current = 0;
       dragMovedRef.current = false;
-      setPaused(true);
+      setIsDragging(true);
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -168,35 +216,10 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
       applyDeckDragTransform(clampedDx, true);
     };
 
-    const handlePointerEnd = () => {
-      if (dragStartXRef.current === null) return;
-      const dx = dragLastDxRef.current;
-      dragStartXRef.current = null;
-      dragLastDxRef.current = 0;
-      applyDeckDragTransform(0, false);
-      setPaused(false);
-      if (dx <= -40) {
-        step(1);
-      } else if (dx >= 40) {
-        step(-1);
-      }
-      window.setTimeout(() => {
-        dragMovedRef.current = false;
-      }, 60);
-    };
-
     if (!activeBook) return null;
 
     return (
       <div
-        onMouseEnter={() => {
-          setPaused(true);
-          prefetchBookDetail(activeBook);
-        }}
-        onMouseLeave={() => {
-          setPaused(false);
-          if (dragStartXRef.current !== null) handlePointerEnd();
-        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -260,7 +283,15 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
                 key={posterBook.id}
                 type="button"
                 aria-label={posterBook.title}
-                onMouseEnter={() => prefetchBookDetail(posterBook)}
+                onMouseEnter={() => {
+                  prefetchBookDetail(posterBook);
+                }}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse' && isCenter) setIsCardHovered(true);
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') setIsCardHovered(false);
+                }}
                 onClick={() => {
                   if (dragMovedRef.current) return;
                   if (isCenter) {
@@ -290,6 +321,12 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
             <button
               type="button"
               data-hero-nav="true"
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(true);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(false);
+              }}
               onClick={(e) => {
                 e.stopPropagation();
                 step(-1);
@@ -302,6 +339,12 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
             <button
               type="button"
               data-hero-nav="true"
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(true);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(false);
+              }}
               onClick={(e) => {
                 e.stopPropagation();
                 step(1);
@@ -312,25 +355,46 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
               <ChevronRight className="w-5 h-5" />
             </button>
 
-            {/* Minimal Interactive Slide Dots */}
-            <div className="absolute bottom-1.5 inset-x-0 z-40 flex items-center justify-center gap-1.5 px-4">
-              {posters.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-hero-nav="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChangeIndex(idx);
-                  }}
-                  aria-label={item.title}
-                  className={`h-1.5 rounded-full transition-[width,background-color] duration-200 cursor-pointer ${
-                    idx === safeIndex
-                      ? 'w-6 bg-[var(--brand)]'
-                      : 'w-1.5 bg-[var(--muted)]/40 hover:bg-[var(--muted)]/80'
-                  }`}
-                />
-              ))}
+            {/* Minimal Interactive Slide Dots with Live Auto-Advance Progress */}
+            <div
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(true);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') setIsCardHovered(false);
+              }}
+              className="absolute bottom-1.5 inset-x-0 z-40 flex items-center justify-center gap-1.5 px-4"
+            >
+              {posters.map((item, idx) => {
+                const isActiveDot = idx === safeIndex;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-hero-nav="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChangeIndex(idx);
+                    }}
+                    aria-label={item.title}
+                    aria-current={isActiveDot ? 'true' : undefined}
+                    className={`h-1.5 rounded-full overflow-hidden transition-[width,background-color] duration-200 cursor-pointer ${
+                      isActiveDot
+                        ? 'w-7 bg-[var(--muted)]/25'
+                        : 'w-1.5 bg-[var(--muted)]/40 hover:bg-[var(--muted)]/80'
+                    }`}
+                  >
+                    {isActiveDot && (
+                      <span
+                        key={`progress-${safeIndex}-${isAutoSlidePaused ? 'paused' : 'active'}`}
+                        className={`block h-full w-full origin-left bg-[var(--brand)] rounded-full ${
+                          isAutoSlidePaused ? '' : 'hero-dot-progress'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </>
         )}

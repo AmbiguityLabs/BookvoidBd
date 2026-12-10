@@ -69,6 +69,8 @@ export const en = {
     backToTop: 'Back to top',
     heroTrendingRank: (rank: number | string) => `#${rank} Most Downloaded`,
     heroMoreInfo: 'More Info',
+    continueExpand: 'Expand',
+    continueFold: 'Fold',
   },
   browse: {
     searchPlaceholder: 'Search title, author...',

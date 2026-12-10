@@ -1596,8 +1596,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </p>
               </div>
 
-              <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
-                <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
+              <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/65 flex items-center gap-4 text-left">
+                <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0">
                   <BookCoverVisual
                     book={{
                       title: completedResult.meta?.title || completedResult.name,
@@ -1651,8 +1651,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               </h2>
 
               {duplicateBook && (
-                <div className="w-full max-w-md p-4 folio-slice-sm bg-[var(--surface-subtle)]/75 flex items-center gap-4 text-left">
-                  <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
+                <div className="w-full max-w-md p-4 rounded-xl bg-[var(--surface-subtle)]/65 flex items-center gap-4 text-left">
+                  <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0">
                     <BookCoverVisual book={duplicateBook} size="sm" />
                   </div>
                   <div className="flex flex-col min-w-0">

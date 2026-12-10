@@ -4,12 +4,13 @@ import { Button } from './Button';
 import { useI18n } from '../../context/I18nContext';
 import { CircularLoader, Spinner, type CircularLoaderProps } from './CircularLoader';
 import { BookOpeningLoader } from './BookOpeningLoader';
+import { AnimatedIcon } from './AnimatedIcon';
 
 export { CircularLoader, Spinner, type CircularLoaderProps, BookOpeningLoader };
 
 export const BookCardSkeleton: React.FC<{ withSpinner?: boolean }> = () => (
   <div className="flex flex-col gap-2 w-full">
-    <div className="aspect-[2/3] w-full rounded-r-md rounded-l-[2px] bg-[var(--surface-subtle)] border border-[var(--line)] relative overflow-hidden shimmer-paper" />
+    <div className="aspect-[2/3] w-full rounded-r-md rounded-l-[2px] bg-[var(--surface-subtle)] relative overflow-hidden shimmer-paper" />
     <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-4/5 mt-1 shimmer-paper" />
     <div className="h-3 bg-[var(--surface-subtle)] rounded w-3/5 shimmer-paper" />
   </div>
@@ -88,12 +89,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   const { t } = useI18n();
   const btnLabel = actionLabel || actionText;
   return (
-    <div className="flex flex-col items-center justify-center text-center p-8 rounded-lg border border-[var(--line)] bg-[var(--surface)] my-2">
+    <div className="flex flex-col items-center justify-center text-center py-10 px-4 my-2">
       {icon ? (
         <div className="text-[var(--muted)] mb-2.5">{icon}</div>
       ) : (
-        <div className="w-10 h-10 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] flex items-center justify-center text-[var(--muted)] mb-3">
-          <BookOpen className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+        <div className="text-[var(--muted)] mb-3">
+          <AnimatedIcon icon={BookOpen} motion="flutter" className="w-7 h-7" strokeWidth={1.6} />
         </div>
       )}
       <h3 className="text-base font-display font-bold text-[var(--ink)]">
@@ -128,10 +129,10 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center text-center p-6 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] my-2"
+      className="flex flex-col items-center justify-center text-center p-6 rounded-xl bg-[var(--danger-bg)]/65 my-2"
     >
-      <div className="w-10 h-10 rounded-lg bg-[var(--danger)]/10 text-[var(--danger)] flex items-center justify-center mb-2.5">
-        <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+      <div className="text-[var(--danger)] mb-2.5">
+        <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
       </div>
       <h3 className="text-base font-display font-bold text-[var(--danger)]">
         {t.states.errorTitle}
@@ -145,7 +146,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
             variant="danger"
             size="sm"
             onClick={onRetry}
-            icon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
+            className="group"
+            icon={<AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />}
           >
             {t.states.retry}
           </Button>
@@ -159,7 +161,7 @@ export const OfflineBanner: React.FC = () => {
   const { t } = useI18n();
   return (
     <div className="w-full bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 text-center text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center gap-1.5">
-      <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+      <AnimatedIcon icon={WifiOff} motion="pulse" className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
       <span>{t.states.offlineNotice}</span>
     </div>
   );

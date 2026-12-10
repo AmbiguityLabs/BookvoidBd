@@ -36,7 +36,9 @@ import {
   Upload,
   User as UserIcon,
   XCircle,
+  type LucideIcon,
 } from 'lucide-react';
+import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -673,9 +675,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const renderPreferencesPanel = () => (
     <section
       aria-label={t.profile.preferences}
-      className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
+      className="flex flex-col"
     >
-      <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-2">
+      <div className="pb-3 border-b border-[var(--line-subtle)] flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold font-display text-[var(--ink)]">
           {lang === 'bn' ? 'পঠন ও ইন্টারফেস' : 'Reading & Appearance'}
         </h2>
@@ -683,16 +685,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
       <div className="divide-y divide-[var(--line-subtle)]">
         {/* Language */}
-        <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+        <div className="py-3.5 flex items-center justify-between gap-3">
           <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
             {t.profile.language}
           </span>
 
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium shrink-0">
+          <div className="inline-flex items-center p-1 rounded-full bg-[var(--surface-subtle)]/85 text-xs font-medium shrink-0">
             <button
               type="button"
               onClick={() => setLang('bn')}
-              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 lang === 'bn'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -703,7 +705,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 lang === 'en'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -715,53 +717,53 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         </div>
 
         {/* Theme Mode */}
-        <div className="px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="py-3.5 flex items-center justify-between gap-3 flex-wrap">
           <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
             {t.profile.themeMode}
           </span>
 
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-medium shrink-0 max-w-full">
+          <div className="inline-flex items-center p-1 rounded-full bg-[var(--surface-subtle)]/85 text-xs font-medium shrink-0 max-w-full">
             <button
               type="button"
               onClick={() => setThemeMode('system')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'system'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+              <AnimatedIcon icon={Monitor} motion="pop" hoverOnly className="w-3.5 h-3.5" />
               <span>{t.profile.systemTheme}</span>
             </button>
             <button
               type="button"
               onClick={() => setThemeMode('light')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'light'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+              <AnimatedIcon icon={Sun} motion="pulse" hoverOnly className="w-3.5 h-3.5" />
               <span>{t.profile.lightTheme}</span>
             </button>
             <button
               type="button"
               onClick={() => setThemeMode('dark')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'dark'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+              <AnimatedIcon icon={Moon} motion="sway" hoverOnly className="w-3.5 h-3.5" />
               <span>{t.profile.darkTheme}</span>
             </button>
           </div>
         </div>
 
         {/* Brand Palette */}
-        <div className="px-5 py-4 flex flex-col gap-3">
+        <div className="py-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
               {lang === 'bn' ? 'অ্যাকসেন্ট রঙ' : 'Accent Palette'}
@@ -776,20 +778,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   key={p.id}
                   type="button"
                   onClick={() => setPalette(p.id)}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'border-[var(--brand)] bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
-                      : 'border-[var(--line)] bg-[var(--surface-subtle)]/50 text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]'
+                      ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold ring-1 ring-[var(--brand)]/35'
+                      : 'bg-[var(--surface-subtle)]/70 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-3 h-3 rounded-sm shrink-0 border border-black/15 dark:border-white/20"
+                      className="w-3 h-3 rounded-full shrink-0"
                       style={{ backgroundColor: p.swatch }}
                     />
                     <span className="truncate">{p.label}</span>
                   </span>
-                  {active && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                  {active && <AnimatedIcon icon={Check} motion="pop" className="w-3.5 h-3.5 shrink-0" />}
                 </button>
               );
             })}
@@ -798,7 +800,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
         {/* Bengali Numerals */}
         {lang === 'bn' && (
-          <div className="px-5 py-2">
+          <div className="py-2">
             <Switch
               label={t.profile.bengaliDigits}
               description={lang === 'bn' ? 'সংখ্যা ও তারিখ বাংলা অঙ্কে দেখুন' : 'Display counts and dates in Bengali numerals'}
@@ -814,19 +816,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const channelTabs: Array<{
     id: ChannelTab;
     label: string;
-    icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+    icon: LucideIcon;
+    motion: IconMotion;
     count?: number;
   }> = [
-    { id: 'home', label: t.profile.tabHome, icon: Home },
-    { id: 'books', label: t.profile.tabBooks, icon: BookOpen, count: uploadCount ?? undefined },
+    { id: 'home', label: t.profile.tabHome, icon: Home, motion: 'pop' },
+    { id: 'books', label: t.profile.tabBooks, icon: BookOpen, motion: 'flutter', count: uploadCount ?? undefined },
     {
       id: 'playlists',
       label: t.profile.tabPlaylists,
       icon: ListVideo,
+      motion: 'float',
       count: ownedCollections.length + savedCollections.length || undefined,
     },
-    { id: 'about', label: t.profile.tabAbout, icon: Info },
-    { id: 'settings', label: t.profile.tabSettings, icon: Settings },
+    { id: 'about', label: t.profile.tabAbout, icon: Info, motion: 'pulse' },
+    { id: 'settings', label: t.profile.tabSettings, icon: Settings, motion: 'wiggle' },
   ];
 
   const totalPlaylistCount = ownedCollections.length + savedCollections.length;
@@ -851,11 +855,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <BookOpeningLoader size="md" />
         </div>
       ) : !user ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl mx-auto w-full my-2 min-w-0">
-          <section className="lg:col-span-7 min-w-0 p-7 sm:p-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] flex flex-col items-start text-left gap-5">
-            <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] border border-[var(--brand)]/20 text-[var(--brand)] flex items-center justify-center">
-              <UserIcon className="w-6 h-6" aria-hidden="true" />
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start max-w-4xl mx-auto w-full my-2 min-w-0">
+          <section className="lg:col-span-7 min-w-0 py-4 sm:py-6 flex flex-col items-start text-left gap-5">
+            <AnimatedIcon icon={UserIcon} motion="pop" className="w-8 h-8 text-[var(--brand)]" />
 
             <div className="flex flex-col gap-1.5">
               <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
@@ -885,7 +887,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {/* ================================================================= */}
           {/* 1. YOUTUBE-STYLE ROUNDED CHANNEL BANNER                           */}
           {/* ================================================================= */}
-          <div className="w-full h-32 sm:h-44 lg:h-52 rounded-2xl bg-gradient-to-br from-[#0F5E54] via-[#13544B] to-[#072B26] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-3.5 sm:p-5 flex items-start justify-end overflow-hidden border border-[var(--line)]">
+          <div className="w-full h-32 sm:h-44 lg:h-52 rounded-2xl bg-gradient-to-br from-[#0F5E54] via-[#13544B] to-[#072B26] dark:from-[#06221F] dark:via-[#0B332F] dark:to-[#041513] relative p-3.5 sm:p-5 flex items-start justify-end overflow-hidden">
             {!activeBanner && (
               <div
                 aria-hidden="true"
@@ -921,10 +923,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <button
                 type="button"
                 onClick={() => bannerFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-black/65 hover:bg-black/80 text-white transition-colors border border-white/15 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                className="group inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-xs text-white transition-colors text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
                 title={lang === 'bn' ? 'ব্যানার ছবি পরিবর্তন' : 'Change banner'}
               >
-                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <AnimatedIcon icon={Camera} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">
                   {lang === 'bn' ? 'ব্যানার পরিবর্তন' : 'Change banner'}
                 </span>
@@ -934,24 +936,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={handleRemoveBanner}
-                  className="w-[34px] h-[34px] rounded-full bg-black/65 hover:bg-black/80 text-white/90 hover:text-white transition-colors border border-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+                  className="group w-[34px] h-[34px] rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-xs text-white/90 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
                   title={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset banner'}
                   aria-label={lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset banner'}
                 >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={handleOpenNotifications}
-                className="relative w-[34px] h-[34px] rounded-full bg-black/65 hover:bg-black/80 text-white transition-colors border border-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+                className="group relative w-[34px] h-[34px] rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-xs text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
                 title={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                 aria-label={lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
               >
-                <Bell className="w-4 h-4" aria-hidden="true" />
+                <AnimatedIcon icon={Bell} motion="wiggle" hoverOnly={unreadCount === 0} className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--vote)] text-white text-[10px] font-bold tabular-nums flex items-center justify-center border border-black/25">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--vote)] text-white text-[10px] font-bold tabular-nums flex items-center justify-center">
                     {formatNumber(unreadCount)}
                   </span>
                 )}
@@ -967,7 +969,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             <button
               type="button"
               onClick={() => setIsEditModalOpen(true)}
-              className="relative cursor-pointer group shrink-0 w-20 h-20 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-full border border-[var(--line)] shadow-card bg-[var(--surface-subtle)] overflow-hidden"
+              className="relative cursor-pointer group shrink-0 w-20 h-20 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-full shadow-card bg-[var(--surface-subtle)] overflow-hidden"
               title={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
               aria-label={lang === 'bn' ? 'প্রোফাইল ছবি পরিবর্তন' : 'Change profile photo'}
             >
@@ -985,7 +987,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               )}
 
               <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                <Camera className="w-5 h-5" aria-hidden="true" />
+                <AnimatedIcon icon={Camera} motion="pop" hoverOnly className="w-5 h-5" />
               </div>
             </button>
 
@@ -998,9 +1000,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 {isAdminOrMod && (
                   <span
                     title={roleLabel}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]"
+                    className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]"
                   >
-                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <AnimatedIcon icon={ShieldCheck} motion="pulse" hoverOnly className="w-4 h-4 shrink-0" />
                     <span className="sr-only">{roleLabel}</span>
                   </span>
                 )}
@@ -1056,26 +1058,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(true)}
-                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line)] border border-[var(--line)] text-xs sm:text-sm font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="group min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line-subtle)] text-xs sm:text-sm font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Pencil className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                  <AnimatedIcon icon={Pencil} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
                   <span>{t.profile.customizeChannel}</span>
                 </button>
 
                 <a
                   href="#/upload"
-                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-opacity whitespace-nowrap shrink-0"
+                  className="group min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-opacity whitespace-nowrap shrink-0"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4" />
                   <span>{t.profile.manageBooks}</span>
                 </a>
 
                 {isAdminOrMod && (
                   <a
                     href="#/admin"
-                    className="min-h-[38px] px-4 py-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 tabular-nums"
+                    className="group min-h-[38px] px-4 py-1.5 rounded-full bg-amber-500/12 hover:bg-amber-500/20 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 tabular-nums"
                   >
-                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <AnimatedIcon icon={ShieldCheck} motion="pulse" hoverOnly className="w-3.5 h-3.5" />
                     <span>
                       {lang === 'bn' ? 'মডারেশন' : 'Moderation'} ({formatNumber(pendingBooksCount)})
                     </span>
@@ -1085,9 +1087,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <button
                   type="button"
                   onClick={() => setChannelTab('settings')}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] text-xs sm:text-sm font-medium text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="group min-h-[38px] px-3.5 py-1.5 rounded-full bg-[var(--surface-subtle)]/80 hover:bg-[var(--surface-subtle)] text-xs sm:text-sm font-medium text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Settings className="w-3.5 h-3.5 text-[var(--muted)]" aria-hidden="true" />
+                  <AnimatedIcon icon={Settings} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-[var(--muted)]" />
                   <span>{t.profile.tabSettings}</span>
                 </button>
               </div>
@@ -1112,15 +1114,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           {/* ================================================================= */}
           <nav
             aria-label={lang === 'bn' ? 'চ্যানেল নেভিগেশন' : 'Channel sections'}
-            className="border-b border-[var(--line)] md:sticky md:top-14 z-20 bg-[var(--bg)] -mx-4 px-4 sm:mx-0 sm:px-0 min-w-0"
+            className="border-b border-[var(--line-subtle)] md:sticky md:top-14 z-20 bg-[var(--bg)] -mx-4 px-4 sm:mx-0 sm:px-0 min-w-0"
           >
             <div
               role="tablist"
-              className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar w-full max-w-full min-w-0 py-1"
+              className="flex items-center gap-1 sm:gap-3 overflow-x-auto no-scrollbar w-full max-w-full min-w-0"
             >
               {channelTabs.map((tab) => {
                 const active = channelTab === tab.id;
-                const TabIcon = tab.icon;
                 return (
                   <button
                     key={tab.id}
@@ -1130,32 +1131,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     aria-label={tab.label}
                     title={tab.label}
                     onClick={() => setChannelTab(tab.id)}
-                    className={`relative min-h-[42px] py-2 text-sm whitespace-nowrap shrink-0 inline-flex items-center justify-center rounded-lg transition-colors duration-150 cursor-pointer ${
+                    className={`group relative min-h-[44px] px-2.5 sm:px-3 py-2 text-sm whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                       active
-                        ? 'px-3.5 sm:px-4 text-[var(--ink)] font-semibold bg-[var(--surface-subtle)]/75'
-                        : 'px-2.5 sm:px-3 text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]/40'
+                        ? 'text-[var(--ink)] font-semibold'
+                        : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
                     }`}
                   >
-                    <TabIcon
+                    <AnimatedIcon
+                      icon={tab.icon}
+                      motion={tab.motion}
+                      hoverOnly={!active}
                       className={`w-4 h-4 shrink-0 ${
                         active ? 'text-[var(--brand)]' : ''
                       }`}
-                      aria-hidden={true}
                     />
-                    {active && (
-                      <span className="inline-flex items-center gap-1.5 ml-1.5 whitespace-nowrap animate-fade-in">
-                        <span>{tab.label}</span>
-                        {tab.count !== undefined && tab.count > 0 && (
-                          <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                            {formatNumber(tab.count)}
-                          </span>
-                        )}
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    {tab.count !== undefined && tab.count > 0 && (
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                        {formatNumber(tab.count)}
                       </span>
                     )}
                     {active && (
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-t-full bg-[var(--brand)]"
+                        className="absolute bottom-0 left-1 right-1 h-[2.5px] rounded-t-full bg-[var(--brand)]"
                       />
                     )}
                   </button>
@@ -1176,7 +1175,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <div className="flex flex-col gap-8 min-w-0 animate-fade-in">
                 {/* Channel Spotlight ("Channel Trailer" / Top Book) */}
                 {spotlightBook ? (
-                  <section aria-labelledby="channel-spotlight-heading" className="flex flex-col gap-3 min-w-0">
+                  <section aria-labelledby="channel-spotlight-heading" className="flex flex-col gap-3 min-w-0 pb-6 border-b border-[var(--line-subtle)]">
                     <h2
                       id="channel-spotlight-heading"
                       className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
@@ -1184,11 +1183,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       {t.profile.featuredSpotlight}
                     </h2>
 
-                    <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col sm:flex-row gap-5 sm:gap-6 items-start min-w-0">
+                    <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start min-w-0">
                       <button
                         type="button"
                         onClick={() => onSelectBook?.(spotlightBook)}
-                        className="w-28 sm:w-36 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect border border-[var(--line)] bg-[var(--surface-subtle)] shrink-0 cursor-pointer"
+                        className="w-28 sm:w-36 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] shrink-0 cursor-pointer"
                       >
                         <BookCoverVisual book={spotlightBook} size="md" priority />
                       </button>
@@ -1204,8 +1203,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             {spotlightBook.category && <span aria-hidden="true">·</span>}
                             <span>{formatDate(spotlightBook.created_at)}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink)]">
-                              <Download className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                            <span className="group inline-flex items-center gap-1 font-semibold text-[var(--ink)]">
+                              <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
                               <span>
                                 {formatNumber(spotlightBook.download_count || 0)}{' '}
                                 {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
@@ -1250,7 +1249,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     </div>
                   </section>
                 ) : (
-                  <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <section className="py-4 pb-6 border-b border-[var(--line-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex flex-col gap-1">
                       <h2 className="text-lg font-display font-bold text-[var(--ink)]">
                         {lang === 'bn' ? 'আপনার প্রথম বই শেয়ার করুন' : 'Start your channel library'}
@@ -1263,9 +1262,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     </div>
                     <a
                       href="#/upload"
-                      className="min-h-[40px] px-4 py-2 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"
+                      className="group min-h-[40px] px-4 py-2 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"
                     >
-                      <Upload className="w-4 h-4" aria-hidden="true" />
+                      <AnimatedIcon icon={Upload} motion="float" hoverOnly className="w-4 h-4" />
                       <span>{t.profile.manageBooks}</span>
                     </a>
                   </section>
@@ -1303,7 +1302,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           }}
                           className="group flex flex-col gap-2 cursor-pointer min-w-0"
                         >
-                          <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
+                          <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
                             <BookCoverVisual book={b} size="md" />
                             {b.status !== 'approved' && (
                               <span
@@ -1373,11 +1372,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 min-w-0">
                   <a
                     href="#/library"
-                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
                     <span className="text-xs text-[var(--muted)] flex items-center justify-between">
                       <span>{lang === 'bn' ? 'পড়া চলমান' : 'Reading'}</span>
-                      <BookOpen className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(readingCount)}
@@ -1386,11 +1385,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   <a
                     href="#/library"
-                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
                     <span className="text-xs text-[var(--muted)] flex items-center justify-between">
                       <span>{lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}</span>
-                      <Bookmark className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                      <AnimatedIcon icon={Bookmark} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-amber-500" />
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
@@ -1399,11 +1398,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   <a
                     href="#/demand"
-                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 transition-colors"
+                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
                     <span className="text-xs text-[var(--muted)] flex items-center justify-between">
                       <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}</span>
-                      <Layers className="w-3.5 h-3.5 text-[var(--vote)]" aria-hidden="true" />
+                      <AnimatedIcon icon={Layers} motion="float" hoverOnly className="w-3.5 h-3.5 text-[var(--vote)]" />
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
@@ -1413,11 +1412,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={() => setChannelTab('about')}
-                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col gap-1 text-left transition-colors cursor-pointer"
+                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 text-left transition-colors cursor-pointer"
                   >
                     <span className="text-xs text-[var(--muted)] flex items-center justify-between">
                       <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total Downloads'}</span>
-                      <TrendingUp className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                      <AnimatedIcon icon={TrendingUp} motion="bounce" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(totalChannelDownloads)}
@@ -1442,22 +1441,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <div
                     role="tablist"
                     aria-label={lang === 'bn' ? 'আপলোড ফিল্টার' : 'Filter uploads'}
-                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] w-fit max-w-full min-w-0"
+                    className="inline-flex flex-wrap items-center gap-1.5 w-fit max-w-full min-w-0"
                   >
                     {(
                       [
-                        { id: 'all', label: lang === 'bn' ? 'সব' : 'All', icon: Layers },
-                        { id: 'approved', label: lang === 'bn' ? 'অনুমোদিত' : 'Approved', icon: CheckCircle2 },
-                        { id: 'pending', label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending', icon: Clock },
-                        { id: 'rejected', label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected', icon: XCircle },
+                        { id: 'all', label: lang === 'bn' ? 'সব' : 'All', icon: Layers, motion: 'float' },
+                        { id: 'approved', label: lang === 'bn' ? 'অনুমোদিত' : 'Approved', icon: CheckCircle2, motion: 'pop' },
+                        { id: 'pending', label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending', icon: Clock, motion: 'pulse' },
+                        { id: 'rejected', label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected', icon: XCircle, motion: 'wiggle' },
                       ] as Array<{
                         id: UploadFilter;
                         label: string;
-                        icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                        icon: LucideIcon;
+                        motion: IconMotion;
                       }>
                     ).map((f) => {
                       const active = activeUploadFilter === f.id;
-                      const FilterIcon = f.icon;
                       return (
                         <button
                           key={f.id}
@@ -1467,18 +1466,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           aria-label={f.label}
                           title={f.label}
                           onClick={() => handleFilterChange(f.id)}
-                          className={`min-h-[34px] py-1 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                          className={`group min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                             active
-                              ? 'px-3 bg-[var(--ink)] text-[var(--bg)] shadow-2xs'
-                              : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                              ? 'bg-[var(--ink)] text-[var(--bg)] shadow-2xs'
+                              : 'bg-[var(--surface-subtle)]/75 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                           }`}
                         >
-                          <FilterIcon className="w-3.5 h-3.5 shrink-0" aria-hidden={true} />
-                          {active && (
-                            <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                              {f.label}
-                            </span>
-                          )}
+                          <AnimatedIcon icon={f.icon} motion={f.motion} hoverOnly={!active} className="w-3.5 h-3.5 shrink-0" />
+                          <span className="ml-1.5 whitespace-nowrap">
+                            {f.label}
+                          </span>
                         </button>
                       );
                     })}
@@ -1486,10 +1483,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   {/* Search + Icon-First Sort (Latest / Most Downloaded) */}
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <div className="relative flex-1 sm:w-52 min-w-[160px]">
-                      <Search
+                    <div className="group relative flex-1 sm:w-52 min-w-[160px]">
+                      <AnimatedIcon
+                        icon={Search}
+                        motion="pulse"
+                        hoverOnly
                         className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
                       />
                       <input
                         type="search"
@@ -1497,29 +1496,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         onChange={(e) => setBookSearch(e.target.value)}
                         placeholder={lang === 'bn' ? 'আপলোডে খুঁজুন...' : 'Search channel books...'}
                         aria-label={lang === 'bn' ? 'আপলোডে খুঁজুন' : 'Search channel books'}
-                        className="w-full min-h-[36px] pl-8 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-xs text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)]"
+                        className="w-full min-h-[36px] pl-8 pr-3 rounded-full bg-[var(--surface-subtle)]/85 text-xs text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
                       />
                     </div>
 
-                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs shrink-0">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--surface-subtle)]/85 text-xs shrink-0">
                       <button
                         type="button"
                         onClick={() => setUploadSort('newest')}
                         aria-label={t.browse.sortNewest}
                         title={t.browse.sortNewest}
                         aria-pressed={uploadSort === 'newest'}
-                        className={`min-h-[32px] py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                        className={`group min-h-[30px] px-2.5 py-1 rounded-full font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           uploadSort === 'newest'
-                            ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                            : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                            ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        {uploadSort === 'newest' && (
-                          <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                            {t.browse.sortNewest}
-                          </span>
-                        )}
+                        <AnimatedIcon icon={Clock} motion="pulse" hoverOnly className="w-3.5 h-3.5 shrink-0" />
+                        <span className="ml-1.5 whitespace-nowrap">
+                          {t.browse.sortNewest}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -1527,18 +1524,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         aria-label={t.browse.sortDownloads}
                         title={t.browse.sortDownloads}
                         aria-pressed={uploadSort === 'downloads'}
-                        className={`min-h-[32px] py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                        className={`group min-h-[30px] px-2.5 py-1 rounded-full font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           uploadSort === 'downloads'
-                            ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                            : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                            ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        {uploadSort === 'downloads' && (
-                          <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                            {t.browse.sortDownloads}
-                          </span>
-                        )}
+                        <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5 shrink-0" />
+                        <span className="ml-1.5 whitespace-nowrap">
+                          {t.browse.sortDownloads}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1549,10 +1544,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     <BookOpeningLoader size="md" />
                   </div>
                 ) : displayedUploads.length === 0 ? (
-                  <div className="p-10 rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-center flex flex-col items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] flex items-center justify-center text-[var(--muted)]">
-                      <BookOpen className="w-5 h-5" aria-hidden="true" />
-                    </div>
+                  <div className="py-12 text-center flex flex-col items-center gap-3">
+                    <AnimatedIcon icon={BookOpen} motion="flutter" className="w-8 h-8 text-[var(--muted)]" />
                     <p className="text-sm text-[var(--muted)] max-w-sm">
                       {bookSearch.trim()
                         ? lang === 'bn'
@@ -1569,26 +1562,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     {activeUploadFilter === 'all' && !bookSearch.trim() && (
                       <a
                         href="#/upload"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
+                        className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
                       >
                         <span>{lang === 'bn' ? 'প্রথম বই আপলোড করুন' : 'Upload your first book'}</span>
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
                       </a>
                     )}
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5 min-w-0">
                       {displayedUploads.map((b) => (
                         <article
                           key={b.id}
-                          className="rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-4 flex flex-col justify-between gap-3 transition-colors min-w-0"
+                          className="rounded-xl hover:bg-[var(--surface-subtle)]/45 p-2.5 -m-2.5 flex flex-col justify-between gap-3 transition-colors min-w-0"
                         >
                           <div className="flex items-start gap-3.5 min-w-0">
                             <button
                               type="button"
                               onClick={() => b.status === 'approved' && onSelectBook?.(b)}
-                              className="w-14 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect cursor-pointer"
+                              className="w-14 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden shrink-0 book-cover-depth book-spine-effect cursor-pointer"
                             >
                               <BookCoverVisual book={b} size="sm" />
                             </button>
@@ -1639,13 +1632,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           </div>
 
                           {b.status === 'rejected' && b.reject_reason && (
-                            <div className="px-3 py-2 rounded-lg border border-[var(--danger)]/20 bg-[var(--danger-bg)] text-xs text-[var(--danger)]">
+                            <div className="px-3 py-2 rounded-lg bg-[var(--danger-bg)]/75 text-xs text-[var(--danger)]">
                               <span className="font-semibold">{lang === 'bn' ? 'কারণ: ' : 'Reason: '}</span>
                               <span>{b.reject_reason}</span>
                             </div>
                           )}
 
-                          <div className="pt-2.5 border-t border-[var(--line-subtle)] flex items-center justify-end gap-2">
+                          <div className="pt-2 border-t border-[var(--line-subtle)] flex items-center justify-end gap-2">
                             {b.status === 'approved' && onSelectBook && (
                               <Button variant="primary" size="sm" onClick={() => onSelectBook(b)}>
                                 {lang === 'bn' ? 'বইটি পড়ুন' : 'Open Book'}
@@ -1654,7 +1647,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             {b.status === 'rejected' && (
                               <a
                                 href="#/upload"
-                                className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]"
+                                className="inline-flex items-center justify-center px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line-subtle)] text-[var(--ink)] transition-colors"
                               >
                                 {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
                               </a>
@@ -1701,16 +1694,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                     <a
                       href="#/collections"
-                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold whitespace-nowrap shrink-0"
+                      className="group inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                       <span>{t.collections.newCollection}</span>
                     </a>
                   </div>
 
                   {ownedCollections.length === 0 ? (
-                    <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-8 text-center flex flex-col items-center gap-3">
-                      <ListVideo className="w-7 h-7 text-[var(--muted)]" aria-hidden="true" />
+                    <div className="py-10 text-center flex flex-col items-center gap-3">
+                      <AnimatedIcon icon={ListVideo} motion="float" className="w-8 h-8 text-[var(--muted)]" />
                       <p className="text-sm text-[var(--muted)] max-w-md">
                         {t.collections.emptyPersonalDesc}
                       </p>
@@ -1769,9 +1762,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             {/* TAB: ABOUT (Channel Bio, Stats & Daily Quota)                   */}
             {/* --------------------------------------------------------------- */}
             {channelTab === 'about' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0 animate-fade-in">
-                <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
-                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start min-w-0 animate-fade-in">
+                <div className="lg:col-span-7 min-w-0 flex flex-col gap-7">
+                  <section className="pb-6 border-b border-[var(--line-subtle)] flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-base font-display font-bold text-[var(--ink)]">
                         {lang === 'bn' ? 'চ্যানেল পরিচিতি' : 'Description'}
@@ -1793,7 +1786,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     </p>
                   </section>
 
-                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
+                  <section className="flex flex-col gap-3">
                     <h2 className="text-base font-display font-bold text-[var(--ink)]">
                       {lang === 'bn' ? 'চ্যানেল তথ্য' : 'Channel details'}
                     </h2>
@@ -1809,7 +1802,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       {user.created_at && (
                         <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
                           <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                            <AnimatedIcon icon={Calendar} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                             <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
                           </dt>
                           <dd className="font-medium text-[var(--ink)]">{formatDate(user.created_at)}</dd>
@@ -1817,7 +1810,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       )}
                       <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
                         <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5" />
                           <span>{lang === 'bn' ? 'চ্যানেলে মোট ডাউনলোড' : 'Total channel downloads'}</span>
                         </dt>
                         <dd className="font-semibold text-[var(--ink)]">
@@ -1830,14 +1823,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                 {/* Stats & Quota Column */}
                 <aside className="lg:col-span-5 min-w-0 flex flex-col gap-6">
-                  <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[var(--line)]">
-                      <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                        {t.profile.readingStats}
-                      </h2>
-                    </div>
-                    <div className="grid grid-cols-2 gap-px bg-[var(--line)]">
-                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                  <section className="flex flex-col gap-3">
+                    <h2 className="text-sm font-bold font-display text-[var(--ink)] pb-2 border-b border-[var(--line-subtle)]">
+                      {t.profile.readingStats}
+                    </h2>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 flex flex-col gap-1 tabular-nums">
                         <span className="text-xs text-[var(--muted)]">
                           {lang === 'bn' ? 'আপলোডকৃত বই' : 'Uploaded'}
                         </span>
@@ -1845,7 +1836,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           {statsLoading ? '—' : formatNumber(uploadCount ?? 0)}
                         </span>
                       </div>
-                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                      <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 flex flex-col gap-1 tabular-nums">
                         <span className="text-xs text-[var(--muted)]">
                           {lang === 'bn' ? 'চলমান বই' : 'Reading'}
                         </span>
@@ -1853,7 +1844,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           {statsLoading ? '—' : formatNumber(readingCount)}
                         </span>
                       </div>
-                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                      <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 flex flex-col gap-1 tabular-nums">
                         <span className="text-xs text-[var(--muted)]">
                           {lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}
                         </span>
@@ -1861,7 +1852,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
                         </span>
                       </div>
-                      <div className="p-4 bg-[var(--surface)] flex flex-col gap-1 tabular-nums">
+                      <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 flex flex-col gap-1 tabular-nums">
                         <span className="text-xs text-[var(--muted)]">
                           {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
                         </span>
@@ -1875,9 +1866,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   {quota && (
                     <section
                       aria-label={lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Activity Quota'}
-                      className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
+                      className="flex flex-col gap-3 pt-2"
                     >
-                      <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-2">
+                      <div className="pb-2 border-b border-[var(--line-subtle)] flex items-center justify-between gap-2">
                         <h2 className="text-sm font-bold font-display text-[var(--ink)]">
                           {lang === 'bn' ? 'দৈনিক ব্যবহারের সীমা' : 'Daily Quota'}
                         </h2>
@@ -1888,7 +1879,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         )}
                       </div>
 
-                      <div className="p-5 flex flex-col gap-3.5 text-xs">
+                      <div className="flex flex-col gap-3.5 text-xs">
                         {[
                           {
                             label: lang === 'bn' ? 'ডাউনলোড' : 'Downloads',
@@ -1944,19 +1935,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             {/* TAB: SETTINGS (Preferences, Studio & Account Actions)           */}
             {/* --------------------------------------------------------------- */}
             {channelTab === 'settings' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0 animate-fade-in">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start min-w-0 animate-fade-in">
                 <div className="lg:col-span-7 min-w-0">{renderPreferencesPanel()}</div>
 
                 <aside className="lg:col-span-5 min-w-0 flex flex-col gap-6">
                   {isAdminOrMod && (
                     <a
                       href="#/admin"
-                      className="group px-5 py-4 rounded-xl border border-amber-500/30 bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:border-amber-400/60 transition-colors"
+                      className="group px-5 py-4 rounded-xl bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:opacity-95 transition-opacity"
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-10 h-10 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
-                          <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                        </div>
+                        <AnimatedIcon icon={ShieldCheck} motion="pulse" hoverOnly className="w-6 h-6 text-amber-400 shrink-0" />
                         <div className="flex flex-col min-w-0">
                           <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
                             {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Console'}
@@ -1966,15 +1955,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           </span>
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" aria-hidden="true" />
+                      <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-neutral-400 shrink-0" />
                     </a>
                   )}
 
                   <section
                     aria-label={lang === 'bn' ? 'অ্যাকাউন্ট পরিচালনা' : 'Account Actions'}
-                    className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden"
+                    className="flex flex-col"
                   >
-                    <div className="px-5 py-4 border-b border-[var(--line)]">
+                    <div className="pb-3 border-b border-[var(--line-subtle)]">
                       <h2 className="text-sm font-bold font-display text-[var(--ink)]">
                         {lang === 'bn' ? 'অ্যাকাউন্ট' : 'Account'}
                       </h2>
@@ -1989,10 +1978,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       <button
                         type="button"
                         onClick={handleOpenNotifications}
-                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
+                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <Bell className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                          <AnimatedIcon icon={Bell} motion="wiggle" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                           <span>{lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}</span>
                         </span>
                         <span className="flex items-center gap-2 tabular-nums">
@@ -2001,29 +1990,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               {formatNumber(unreadCount)} {lang === 'bn' ? 'নতুন' : 'unread'}
                             </span>
                           )}
-                          <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                          <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                         </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setIsEditModalOpen(true)}
-                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
+                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <SlidersHorizontal className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                          <AnimatedIcon icon={SlidersHorizontal} motion="pop" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                           <span>{t.profile.customizeChannel}</span>
                         </span>
-                        <ChevronRight className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+                        <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                       </button>
 
                       <button
                         type="button"
                         onClick={signOut}
-                        className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--danger-bg)] transition-colors text-[var(--danger)] cursor-pointer"
+                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--danger-bg)]/65 transition-colors text-[var(--danger)] cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
-                          <LogOut className="w-4 h-4" aria-hidden="true" />
+                          <AnimatedIcon icon={LogOut} motion="bounce" hoverOnly className="w-4 h-4" />
                           <span>{t.profile.logout}</span>
                         </span>
                       </button>

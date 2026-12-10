@@ -4,7 +4,6 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
-import { BookOpen, Search, Flame, Upload, Globe } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider, useI18n } from './context/I18nContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -141,7 +140,7 @@ function parseInitialRoute(): {
 
 function MainApp() {
   const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
-  const { t, lang, toggleLang } = useI18n();
+  const { t, lang } = useI18n();
 
   const initialRoute = useRef(parseInitialRoute()).current;
 
@@ -606,55 +605,6 @@ function MainApp() {
           )}
         </Suspense>
       </main>
-
-      {/* Compact Footer */}
-      <footer className="border-t border-[var(--line)]/65 bg-[var(--surface)]/70 pb-20 md:pb-6 pt-5 px-4 sm:px-6 text-xs text-[var(--muted)]">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[var(--ink)]">
-              <BookOpen className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />
-              {t.app.name}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="text-xs text-[var(--text-muted)]">{t.app.tagline}</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <button
-              type="button"
-              onClick={() => handleTabChange('browse')}
-              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" aria-hidden="true" />
-              {t.nav.browse}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabChange('demand')}
-              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Flame className="w-3.5 h-3.5" aria-hidden="true" />
-              {t.nav.demand}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabChange('upload')}
-              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              {t.nav.upload}
-            </button>
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="inline-flex items-center gap-1 hover:text-[var(--ink)] transition-colors font-medium cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              {lang === 'bn' ? t.profile.languageEn : t.profile.languageBn}
-            </button>
-          </div>
-        </div>
-      </footer>
 
       {/* Mobile Bottom Navigation */}
       <BottomNav

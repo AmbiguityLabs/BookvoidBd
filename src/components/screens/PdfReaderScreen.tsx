@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bookmark,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +28,6 @@ import {
   LogIn,
   Maximize2,
   Minimize2,
-  Play,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -1408,7 +1408,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     >
                       <span className="w-5 text-[11px] font-mono tabular-nums pt-0.5 shrink-0 font-semibold">
                         {isCur ? (
-                          <Play className="w-3.5 h-3.5 fill-current inline" aria-hidden="true" />
+                          <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5 inline" />
                         ) : (
                           String(idx + 1).padStart(2, '0')
                         )}

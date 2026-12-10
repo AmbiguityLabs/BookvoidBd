@@ -49,7 +49,6 @@ import {
   FolderPlus,
   ArrowLeft,
   ListVideo,
-  Play,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
@@ -650,13 +649,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       )}
 
       {/* Compact Top Navigation & Report Row */}
-      <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
+      <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
         <button
           type="button"
           onClick={onBack}
           className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full touch-press cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4 transition-transform duration-150 group-hover:-translate-x-0.5" aria-hidden="true" />
+          <AnimatedIcon icon={ArrowLeft} motion="bounce" hoverOnly className="w-4 h-4" />
           <span>{t.book.back}</span>
         </button>
 
@@ -668,9 +667,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           }}
           title={t.book.report}
           aria-label={t.book.report}
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer py-1 px-2 rounded-full"
+          className="group inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer py-1 px-2 rounded-full"
         >
-          <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+          <AnimatedIcon icon={Flag} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">{t.book.report}</span>
         </button>
       </div>
@@ -688,7 +687,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         {/* Top Row on Mobile (Cover + Title side-by-side) / Left Column on Desktop */}
         <div className="flex items-start gap-3.5 sm:gap-5 md:col-span-4 lg:col-span-3 md:flex-col md:items-stretch">
           <div className="w-[104px] sm:w-[136px] md:w-full md:max-w-[235px] shrink-0 flex flex-col">
-            <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]/80 relative group">
+            <div className="aspect-[2/3] w-full rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] relative group">
               <BookCoverVisual
                 book={{ ...book, cover_url: currentCoverUrl }}
                 size="lg"
@@ -729,9 +728,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   disabled={isUpdatingCover}
                   onClick={() => coverFileInputRef.current?.click()}
                   title={lang === 'bn' ? 'কভার বদলান' : 'Change Cover'}
-                  className="flex-1 min-h-[30px] py-1 px-2 bg-[var(--surface)]/90 hover:bg-[var(--surface-subtle)] border border-[var(--line)]/80 text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                  className="group flex-1 min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <Camera className="w-3 h-3 text-[var(--brand)]" />
+                  <AnimatedIcon icon={Camera} motion="pop" hoverOnly className="w-3 h-3 text-[var(--brand)]" />
                   <span className="hidden md:inline">
                     {lang === 'bn' ? 'কভার' : 'Cover'}
                   </span>
@@ -744,10 +743,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       setCoverFileForEditor(null);
                       setIsCoverEditorOpen(true);
                     }}
-                    className="min-h-[30px] py-1 px-2 bg-[var(--surface)]/90 border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                     title={lang === 'bn' ? 'ক্রপ' : 'Crop'}
                   >
-                    <Crop className="w-3 h-3" />
+                    <AnimatedIcon icon={Crop} motion="pop" hoverOnly className="w-3 h-3" />
                   </button>
                 )}
               </div>
@@ -758,7 +757,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           <div className="md:hidden flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
             {book.category && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] truncate">
-                <Tag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
                 <span className="truncate">{book.category}</span>
               </span>
             )}
@@ -766,7 +765,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               {book.title}
             </h1>
             <p className="inline-flex items-center gap-1 text-xs sm:text-sm text-[var(--muted)] truncate">
-              <PenLine className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3 h-3 shrink-0" />
               <span className="font-semibold text-[var(--ink)] truncate">{book.author || t.book.unknownAuthor}</span>
             </p>
 
@@ -774,20 +773,20 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[var(--muted)] tabular-nums">
               {book.pages ? (
                 <span className="inline-flex items-center gap-1" title={t.book.pages}>
-                  <FileText className="w-3 h-3" aria-hidden="true" />
+                  <AnimatedIcon icon={FileText} motion="flutter" hoverOnly className="w-3 h-3" />
                   <strong className="text-[var(--ink)]">{formatNumber(book.pages)}</strong>
                 </span>
               ) : null}
               <span className="inline-flex items-center gap-1" title={t.book.size}>
-                <HardDrive className="w-3 h-3" aria-hidden="true" />
+                <AnimatedIcon icon={HardDrive} motion="pulse" hoverOnly className="w-3 h-3" />
                 <strong className="text-[var(--ink)]">{formatFileSize(book.size_bytes)}</strong>
               </span>
               <span className="inline-flex items-center gap-1" title={t.book.downloads}>
-                <Download className="w-3 h-3" aria-hidden="true" />
+                <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3 h-3" />
                 <strong className="text-[var(--ink)]">{formatNumber(book.download_count)}</strong>
               </span>
-              <span className="inline-flex items-center gap-1" title={t.book.rating}>
-                <Star className="w-3 h-3 text-amber-500 fill-amber-500" aria-hidden="true" />
+              <span className="group inline-flex items-center gap-1" title={t.book.rating}>
+                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
                 <strong className="text-[var(--ink)]">{book.rating_avg.toFixed(1)}</strong>
                 <span className="text-[var(--text-muted)]">({formatNumber(book.rating_count)})</span>
               </span>
@@ -797,16 +796,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setIsUploaderModalOpen(true)}
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brand)] hover:underline pt-0.5 w-fit cursor-pointer"
+                className="group inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brand)] hover:underline pt-0.5 w-fit cursor-pointer"
               >
                 {uploaderProfile?.avatar_url ? (
                   <img
                     src={uploaderProfile.avatar_url}
                     alt={uploaderProfile.display_name || ''}
-                    className="w-4 h-4 rounded-full object-cover border border-[var(--line)]"
+                    className="w-4 h-4 rounded-full object-cover"
                   />
                 ) : (
-                  <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <AnimatedIcon icon={User} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
                 )}
                 <span className="truncate max-w-[160px]">{uploaderProfile?.display_name || t.book.contributor}</span>
               </button>
@@ -820,7 +819,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           <div className="hidden md:flex flex-col gap-1.5">
             {book.category && (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
-                <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                 <span>{book.category}</span>
               </span>
             )}
@@ -829,7 +828,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </h1>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
                 <span className="font-semibold text-[var(--ink)]">{book.author || t.book.unknownAuthor}</span>
               </span>
               {book.uploader_id && (
@@ -842,10 +841,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     <img
                       src={uploaderProfile.avatar_url}
                       alt={uploaderProfile.display_name || ''}
-                      className="w-4 h-4 rounded-full object-cover border border-[var(--line)]"
+                      className="w-4 h-4 rounded-full object-cover"
                     />
                   ) : (
-                    <User className="w-3.5 h-3.5" aria-hidden="true" />
+                    <AnimatedIcon icon={User} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                   )}
                   <span>{uploaderProfile?.display_name || t.book.contributor}</span>
                   <span className="text-[10px] text-[var(--muted)] group-hover:translate-x-0.5 transition-transform" aria-hidden="true">↗</span>
@@ -854,22 +853,22 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             </div>
 
             {/* Desktop Inline Icon Stat Strip */}
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2.5 mt-1 border-t border-[var(--line)] text-xs sm:text-sm tabular-nums">
-              <div className="inline-flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2.5 mt-1 border-t border-[var(--line-subtle)] text-xs sm:text-sm tabular-nums">
+              <div className="group inline-flex items-center gap-1.5">
+                <AnimatedIcon icon={FileText} motion="flutter" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                 <span className="font-semibold text-[var(--ink)]">
                   {book.pages ? formatNumber(book.pages) : '—'}
                 </span>
                 <span className="text-[var(--text-muted)] text-xs">{t.book.pages}</span>
               </div>
-              <div className="inline-flex items-center gap-1.5">
-                <HardDrive className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+              <div className="group inline-flex items-center gap-1.5">
+                <AnimatedIcon icon={HardDrive} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                 <span className="font-semibold text-[var(--ink)]">
                   {formatFileSize(book.size_bytes)}
                 </span>
               </div>
-              <div className="inline-flex items-center gap-1.5">
-                <Download className="w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+              <div className="group inline-flex items-center gap-1.5">
+                <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                 <span className="font-semibold text-[var(--ink)]">
                   {formatNumber(book.download_count)}
                 </span>
@@ -936,10 +935,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 aria-label={bookmarked ? t.book.bookmarked : t.book.bookmark}
                 title={bookmarked ? t.book.bookmarked : t.book.bookmark}
                 aria-pressed={bookmarked}
-                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
                   bookmarked
-                    ? 'px-3.5 bg-amber-500/12 border-amber-500/45 text-amber-700 dark:text-amber-300'
-                    : 'px-3 bg-[var(--surface)] border-[var(--line)]/80 text-[var(--ink)] hover:border-[var(--brand)]'
+                    ? 'px-3.5 bg-amber-500/14 text-amber-700 dark:text-amber-300'
+                    : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
                 <AnimatedIcon
@@ -963,13 +962,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 aria-label={t.collections.addToCollection}
                 title={t.collections.addToCollection}
                 aria-pressed={isAddToCollectionOpen}
-                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
                   isAddToCollectionOpen
-                    ? 'px-3.5 bg-[var(--brand)]/10 border-[var(--brand)] text-[var(--brand)]'
-                    : 'px-3 border-[var(--line)]/80 bg-[var(--surface)] hover:border-[var(--brand)] text-[var(--ink)]'
+                    ? 'px-3.5 bg-[var(--brand)]/12 text-[var(--brand)]'
+                    : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
-                <FolderPlus className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
+                <AnimatedIcon icon={FolderPlus} motion="pop" hoverOnly className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
                 {isAddToCollectionOpen && (
                   <span className="ml-1.5 whitespace-nowrap animate-fade-in">
                     {t.collections.addToCollection}
@@ -983,10 +982,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 aria-label={`${liked ? t.book.liked : t.book.like} (${formatNumber(likeCount)})`}
                 title={`${liked ? t.book.liked : t.book.like} (${formatNumber(likeCount)})`}
                 aria-pressed={liked}
-                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press tabular-nums whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press tabular-nums whitespace-nowrap ${
                   liked
-                    ? 'px-3.5 bg-rose-500/12 border-rose-500/45 text-rose-600 dark:text-rose-400'
-                    : 'px-3 bg-[var(--surface)] border-[var(--line)]/80 text-[var(--ink)] hover:border-rose-400/60'
+                    ? 'px-3.5 bg-rose-500/14 text-rose-600 dark:text-rose-400'
+                    : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
                 <AnimatedIcon
@@ -1010,10 +1009,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 aria-label={t.book.share}
                 title={t.book.share}
                 aria-pressed={isShareOpen}
-                className={`group min-h-[40px] py-1.5 rounded-full border text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
+                className={`group min-h-[40px] py-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center transition-colors duration-150 cursor-pointer touch-press whitespace-nowrap ${
                   isShareOpen
-                    ? 'px-3.5 bg-[var(--brand)]/10 border-[var(--brand)] text-[var(--brand)]'
-                    : 'px-3 border-[var(--line)]/80 bg-[var(--surface)] hover:border-[var(--brand)] text-[var(--ink)]'
+                    ? 'px-3.5 bg-[var(--brand)]/12 text-[var(--brand)]'
+                    : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
                 <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
@@ -1053,16 +1052,16 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
           {/* Included in Booklists & Franchises */}
           {bookCollections.length > 0 && (
-            <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line)]">
+            <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line-subtle)]">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-                <ListVideo className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />
+                <AnimatedIcon icon={ListVideo} motion="float" className="w-4 h-4 text-[var(--brand)]" />
                 <span>{t.collections.includedInBooklists}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {bookCollections.map((coll) => (
                   <div
                     key={coll.id}
-                    className="p-3.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-3"
+                    className="p-3 -mx-3 sm:mx-0 rounded-xl bg-[var(--surface-subtle)]/45 hover:bg-[var(--surface-subtle)]/85 transition-colors flex items-center justify-between gap-3"
                   >
                     <a
                       href={`#/collection/${encodeURIComponent(coll.slug || coll.id)}`}
@@ -1080,13 +1079,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                         type="button"
                         disabled={openingPlaylistId === coll.id}
                         onClick={() => handleOpenBookInPlaylist(coll)}
-                        className="min-h-[34px] px-3 rounded-lg bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
+                        className="group min-h-[34px] px-3 rounded-full bg-[var(--surface)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                         title={t.collections.startPlaylist}
                       >
                         {openingPlaylistId === coll.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
                         )}
                         <span>{t.collections.startPlaylist}</span>
                       </button>
@@ -1100,7 +1099,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       </div>
 
       {/* Reader Reviews Section */}
-      <section className="flex flex-col gap-6 pt-8 border-t border-[var(--line)]">
+      <section className="flex flex-col gap-6 pt-8 border-t border-[var(--line-subtle)]">
         <div className="flex items-baseline justify-between">
           <h2 className="text-xl sm:text-2xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.reviews}
@@ -1111,7 +1110,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         </div>
 
         {/* Review Submission Form */}
-        <form onSubmit={handleReviewSubmit} className="p-5 sm:p-6 folio-leaf folio-blend border border-[var(--line)]/70 flex flex-col gap-4">
+        <form onSubmit={handleReviewSubmit} className="pb-6 border-b border-[var(--line-subtle)] flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold text-[var(--ink)]">{t.book.yourRating}:</span>
             <Rating value={reviewRating} onChange={setReviewRating} size="md" />
@@ -1146,15 +1145,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           </p>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="folio-slice folio-blend divide-y divide-[var(--line)]/65 overflow-hidden">
+            <div className="divide-y divide-[var(--line-subtle)]">
               {reviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="p-4 sm:p-5 flex flex-col gap-2"
+                  className="py-4 flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-[10px] flex items-center justify-center">
+                      <div className="w-6 h-6 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold text-[10px] flex items-center justify-center">
                         {rev.author_name?.charAt(0) || 'R'}
                       </div>
                       <span className="font-semibold text-[var(--ink)]">{rev.author_name}</span>

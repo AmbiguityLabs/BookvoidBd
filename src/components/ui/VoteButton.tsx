@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronUp } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
+import { AnimatedIcon } from './AnimatedIcon';
 
 interface VoteButtonProps {
   count: number;
@@ -28,13 +29,19 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
       disabled={disabled}
       aria-pressed={iVoted}
       title={title || (iVoted ? t.demand.unvoteBtn : t.demand.voteBtn)}
-      className={`w-[52px] h-[56px] rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-colors select-none focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+      className={`group w-[48px] h-[52px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors select-none focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
         iVoted
-          ? 'bg-[var(--vote-bg)] border-[var(--vote)]/40 text-[var(--vote)] font-bold'
-          : 'bg-[var(--surface)] border-[var(--line)] text-[var(--muted)] hover:border-[var(--vote)]/50 hover:text-[var(--ink)]'
+          ? 'bg-[var(--vote-bg)] text-[var(--vote)] font-bold'
+          : 'bg-[var(--surface-subtle)]/75 text-[var(--muted)] hover:bg-[var(--vote-bg)] hover:text-[var(--vote)]'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      <ChevronUp className="w-4 h-4" strokeWidth={iVoted ? 2.5 : 2} aria-hidden="true" />
+      <AnimatedIcon
+        icon={ChevronUp}
+        motion={iVoted ? 'bounce' : 'float'}
+        hoverOnly={!iVoted}
+        strokeWidth={iVoted ? 2.5 : 2}
+        className="w-4 h-4"
+      />
       <span className="text-xs font-semibold tabular-nums leading-none">
         {formatNumber(count, bengaliDigits)}
       </span>

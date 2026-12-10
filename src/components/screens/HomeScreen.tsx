@@ -6,8 +6,10 @@ import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Play,
+  BookOpen,
   Info,
 } from 'lucide-react';
 import type { Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
@@ -30,6 +32,7 @@ import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { CollectionCard } from '../ui/CollectionCard';
 import { BookCardSkeleton } from '../ui/States';
+import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -146,6 +149,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Scroll affordances (subtle scroll-to-top)
   const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
+
+  // Folded Continue Reading strip (collapsed by default so everything fits under eye)
+  const [continueExpanded, setContinueExpanded] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ebookbd:continue_expanded') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleContinueExpanded = useCallback(() => {
+    setContinueExpanded((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ebookbd:continue_expanded', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -484,144 +505,84 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const activeHeroBook = trendingBooks[heroIndex] || trendingBooks[0] || null;
   const isHeroSwapped = heroIndex % 2 === 1;
 
+  const firstContinueItem = continueItems[0] || null;
+  const firstContinuePct =
+    firstContinueItem && firstContinueItem.pages && firstContinueItem.pages > 0
+      ? Math.min(100, Math.max(4, Math.round((firstContinueItem.last_page / firstContinueItem.pages) * 100)))
+      : null;
+
   return (
     <div className="w-full min-w-0 bg-[var(--bg)] text-[var(--ink)]">
-      <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-7 pb-24 sm:pb-16 flex flex-col gap-10">
+      <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 pb-20 sm:pb-12 flex flex-col gap-6 sm:gap-7">
 
         {/* ═════════════════════════════════════════════════════════════
-            1. SWIPEABLE AMBIENT HERO (Dynamic Alternating L/R Position Swap)
+            1. BLENDED HERO SPOTLIGHT + FRAMELESS TOP 10 TRENDING SHELF
            ═════════════════════════════════════════════════════════════ */}
-        <section aria-labelledby="section-trending-hero" className="flex flex-col gap-3 min-w-0">
+        <section aria-labelledby="section-trending-hero" className="min-w-0">
           <h1 id="section-trending-hero" className="sr-only">
             {t.home.trendingHeroTitle}
           </h1>
 
           {trendingLoading ? (
-            <div className="w-full h-[360px] sm:h-[430px] rounded-2xl border border-[var(--line)] bg-[var(--surface-subtle)] shimmer-paper" />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start min-w-0">
+              <div className="lg:col-span-5 h-[168px] sm:h-[188px] rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
+              <div className="lg:col-span-7 h-[168px] sm:h-[188px] rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
+            </div>
           ) : trendingError ? (
-            <div className="py-12 border border-[var(--line)] rounded-2xl bg-[var(--surface)] flex flex-col items-center justify-center text-center gap-2.5">
+            <div className="py-6 flex flex-col items-center justify-center text-center gap-2.5">
               <p className="text-sm text-[var(--danger)]">{t.home.errLatest}</p>
               <button
                 type="button"
                 onClick={loadTrending}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
                 {t.states.retry}
               </button>
             </div>
           ) : !activeHeroBook ? (
-            <div className="py-12 border border-[var(--line)] rounded-2xl bg-[var(--surface)] text-center">
+            <div className="py-6 text-center">
               <p className="text-sm text-[var(--muted)]">{t.home.emptyBooks}</p>
             </div>
           ) : (
-            <div
-              onMouseEnter={() => {
-                setHeroPaused(true);
-                prefetchBookDetail(activeHeroBook);
-              }}
-              onMouseLeave={() => setHeroPaused(false)}
-              onTouchStart={handleHeroTouchStart}
-              onTouchMove={handleHeroTouchMove}
-              onTouchEnd={handleHeroTouchEnd}
-              onTouchCancel={handleHeroTouchEnd}
-              style={{ touchAction: 'pan-y' }}
-              className="relative w-full min-w-0 max-w-full rounded-2xl overflow-hidden bg-[#080B0A] text-white border border-black/15 dark:border-white/10 shadow-card select-none"
-            >
-              {/* Lightweight Zero-Blur Atmospheric Backdrop + Adaptive Directional Scrims */}
-              <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
-                {activeHeroBook.cover_url ? (
-                  <img
-                    key={`bg-${activeHeroBook.id}`}
-                    src={activeHeroBook.cover_url}
-                    alt=""
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center opacity-[0.16]"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#0F5E54] via-[#0B2B26] to-[#060908] opacity-90" />
-                )}
-
-                {/* Scrim shifts direction dynamically with the alternating hero layout */}
-                <div
-                  className={`absolute inset-0 ${
-                    isHeroSwapped
-                      ? 'bg-gradient-to-l from-[#070A09] via-[#070A09]/90 to-[#070A09]/55'
-                      : 'bg-gradient-to-r from-[#070A09] via-[#070A09]/90 to-[#070A09]/55'
-                  }`}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#070A09] via-[#070A09]/40 to-black/30" />
-
-                {/* Zero-blur soft radial aura gliding via compositor transform */}
-                <div
-                  className={`hidden sm:block absolute -top-16 right-0 w-96 h-96 rounded-full opacity-35 transition-transform duration-300 ease-out ${
-                    isHeroSwapped ? '-translate-x-[140%]' : 'translate-x-0'
-                  }`}
-                  style={{ background: 'radial-gradient(circle, var(--brand) 0%, transparent 68%)' }}
-                />
-              </div>
-
-              {/* Minimal Top Controls inside Hero (No label clutter) */}
-              {trendingBooks.length > 1 && (
-                <div className="relative z-10 flex items-center justify-end gap-1.5 px-4 sm:px-8 pt-3.5 sm:pt-5">
-                  <span className="text-[11px] font-mono text-white/65 tabular-nums mr-1">
-                    {formatNumber(heroIndex + 1).padStart(2, '0')} / {formatNumber(trendingBooks.length).padStart(2, '0')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroPaused(true);
-                      goPrevHero();
-                    }}
-                    aria-label={lang === 'bn' ? 'আগের বই' : 'Previous featured book'}
-                    className="w-8 h-8 rounded-full bg-white/12 hover:bg-white/22 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroPaused(true);
-                      goNextHero();
-                    }}
-                    aria-label={lang === 'bn' ? 'পরের বই' : 'Next featured book'}
-                    className="w-8 h-8 rounded-full bg-white/12 hover:bg-white/22 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-
-              {/* Main Swipeable Hero Stage with Dynamic Alternating Left/Right Position Swap */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start min-w-0">
+              {/* Frameless Ambient Hero Spotlight (Blends directly into page background) */}
               <div
-                ref={heroStageRef}
-                key={`stage-${activeHeroBook.id}-${heroIndex}`}
-                className={`relative z-10 px-4 sm:px-8 ${trendingBooks.length > 1 ? 'pt-3' : 'pt-6'} pb-5 sm:py-8 grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-8 items-center min-w-0 ${
-                  slideDir === 'next' ? 'animate-hero-next' : 'animate-hero-prev'
-                }`}
+                onMouseEnter={() => {
+                  setHeroPaused(true);
+                  prefetchBookDetail(activeHeroBook);
+                }}
+                onMouseLeave={() => setHeroPaused(false)}
+                onTouchStart={handleHeroTouchStart}
+                onTouchMove={handleHeroTouchMove}
+                onTouchEnd={handleHeroTouchEnd}
+                onTouchCancel={handleHeroTouchEnd}
+                style={{ touchAction: 'pan-y' }}
+                className="lg:col-span-5 relative w-full min-w-0 select-none flex flex-col justify-between gap-2.5 py-1"
               >
-                {/* Editorial Info Block (Swaps Left <-> Right dynamically on odd slides) */}
+                {/* Soft radial ambient glow fading completely into --bg (zero rectangular edges) */}
                 <div
-                  className={`md:col-span-7 lg:col-span-8 min-w-0 flex flex-col gap-3 sm:gap-4 order-2 ${
-                    isHeroSwapped ? 'md:order-2 md:items-end md:text-right' : 'md:order-1'
-                  }`}
-                >
-                  <div
-                    className={`flex items-center gap-2 text-xs font-semibold tabular-nums flex-wrap ${
-                      isHeroSwapped ? 'md:justify-end' : ''
-                    }`}
-                  >
-                    <span className="text-amber-400">
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-x-6 -inset-y-4 opacity-50 dark:opacity-35"
+                  style={{
+                    background:
+                      'radial-gradient(closest-side at 28% 54%, var(--brand-100) 0%, transparent 100%)',
+                  }}
+                />
+
+                {/* Minimal Top Meta + Borderless Prev/Next Controls */}
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold tabular-nums min-w-0 truncate">
+                    <span className="text-[var(--vote)] shrink-0">
                       {t.home.heroTrendingRank(formatNumber(heroIndex + 1))}
                     </span>
                     {activeHeroBook.category && (
                       <>
-                        <span className="text-white/40" aria-hidden="true">·</span>
+                        <span className="text-[var(--muted)]/50" aria-hidden="true">·</span>
                         <button
                           type="button"
                           onClick={() => onNavigateToCategory(activeHeroBook.category)}
-                          className="text-white/90 hover:text-white hover:underline cursor-pointer"
+                          className="text-[var(--muted)] hover:text-[var(--ink)] hover:underline truncate cursor-pointer"
                         >
                           {activeHeroBook.category}
                         </button>
@@ -629,304 +590,385 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     )}
                     {activeHeroBook.rating_avg > 0 && (
                       <>
-                        <span className="text-white/40" aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-amber-300">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-                          <span>{activeHeroBook.rating_avg.toFixed(1)}</span>
-                        </span>
-                      </>
-                    )}
-                    {activeHeroBook.pages ? (
-                      <>
-                        <span className="text-white/40" aria-hidden="true">·</span>
-                        <span className="text-white/75">
-                          {formatNumber(activeHeroBook.pages)} {t.book.pages}
-                        </span>
-                      </>
-                    ) : null}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onSelectBook(activeHeroBook)}
-                    className={`group cursor-pointer ${isHeroSwapped ? 'md:text-right text-left' : 'text-left'}`}
-                  >
-                    <h2 className="text-2xl sm:text-4xl lg:text-[40px] font-display font-bold text-white tracking-tight leading-[1.1] line-clamp-2 drop-shadow-xs group-hover:text-white/90 transition-colors">
-                      {activeHeroBook.title}
-                    </h2>
-                  </button>
-
-                  <div
-                    className={`flex items-center gap-2.5 text-xs sm:text-sm text-white/80 tabular-nums flex-wrap ${
-                      isHeroSwapped ? 'md:justify-end' : ''
-                    }`}
-                  >
-                    <span className="font-medium text-white/95">
-                      {activeHeroBook.author || t.book.unknownAuthor}
-                    </span>
-                    <span className="text-white/40" aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {t.home.downloadsCountLabel(formatNumber(activeHeroBook.download_count || 0))}
+                        <span className="text-[var(--muted)]/50 shrink-0" aria-hidden="true">·</span>
+                      <span className="group inline-flex items-center gap-0.5 text-[var(--ink)] shrink-0">
+                        <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
+                        <span>{activeHeroBook.rating_avg.toFixed(1)}</span>
                       </span>
-                    </span>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-white/75 leading-relaxed line-clamp-2 sm:line-clamp-3 max-w-2xl">
-                    {activeHeroBook.description?.trim()
-                      ? activeHeroBook.description.trim()
-                      : lang === 'bn'
-                      ? `${activeHeroBook.category || 'উন্মুক্ত পাঠাগার'} বিভাগের পাঠকদের মধ্যে সর্বাধিক ডাউনলোডকৃত জনপ্রিয় ই-বুক। সরাসরি অনলাইনে পড়ুন বা বিনামূল্যে পিডিএফ সংরক্ষণ করুন।`
-                      : `Top community-downloaded open-access title in ${activeHeroBook.category || 'our digital library'}. Start reading instantly online or save the PDF.`}
-                  </p>
-
-                  {/* Minimalistic Hero Action Buttons */}
-                  <div
-                    className={`flex flex-wrap items-center gap-2.5 pt-1 ${
-                      isHeroSwapped ? 'md:justify-end' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onQuickRead ? onQuickRead(activeHeroBook) : onSelectBook(activeHeroBook)
-                      }
-                      className="min-h-[44px] px-5 sm:px-6 py-2.5 rounded-full bg-white text-zinc-950 hover:bg-white/90 text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98]"
-                    >
-                      <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-                      <span>{t.home.readNow}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectBook(activeHeroBook)}
-                      aria-label={t.home.heroMoreInfo}
-                      title={t.home.heroMoreInfo}
-                      className="w-11 h-11 rounded-full bg-white/14 hover:bg-white/24 border border-white/20 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    </button>
-                  </div>
+                    </>
+                  )}
                 </div>
 
-                {/* Elevated 3D Cover Spotlight (Swaps Right <-> Left dynamically on odd slides) */}
+                {trendingBooks.length > 1 && (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] tabular-nums mr-1">
+                      {formatNumber(heroIndex + 1).padStart(2, '0')}/{formatNumber(trendingBooks.length).padStart(2, '0')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeroPaused(true);
+                        goPrevHero();
+                      }}
+                      aria-label={lang === 'bn' ? 'আগের বই' : 'Previous featured book'}
+                      className="group w-7 h-7 rounded-full hover:bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <AnimatedIcon icon={ChevronLeft} motion="bounce" hoverOnly className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeroPaused(true);
+                        goNextHero();
+                      }}
+                      aria-label={lang === 'bn' ? 'পরের বই' : 'Next featured book'}
+                      className="group w-7 h-7 rounded-full hover:bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                </div>
+
+                {/* Blended Spotlight Content */}
                 <div
-                  className={`md:col-span-5 lg:col-span-4 flex items-center justify-center order-1 ${
-                    isHeroSwapped ? 'md:order-1 md:justify-start' : 'md:order-2 md:justify-end'
+                  ref={heroStageRef}
+                  key={`stage-${activeHeroBook.id}-${heroIndex}`}
+                  className={`relative z-10 flex items-center gap-3.5 sm:gap-4 min-w-0 ${
+                    slideDir === 'next' ? 'animate-hero-next' : 'animate-hero-prev'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => onSelectBook(activeHeroBook)}
                     aria-label={activeHeroBook.title}
-                    className={`group relative w-32 sm:w-44 lg:w-52 aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden border border-white/25 shadow-lg bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-[1.02] ${
-                      isHeroSwapped ? 'md:-rotate-2 hover:rotate-0' : 'md:rotate-2 hover:rotate-0'
-                    }`}
+                    className="group relative w-20 sm:w-24 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] shrink-0 cursor-pointer transition-transform duration-200 hover:scale-[1.03]"
                   >
-                    <BookCoverVisual book={activeHeroBook} size="lg" priority />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/15 pointer-events-none"
-                    />
+                    <BookCoverVisual book={activeHeroBook} size="md" priority />
                   </button>
+
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectBook(activeHeroBook)}
+                      className="group text-left cursor-pointer"
+                    >
+                      <h2 className="text-base sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight leading-snug line-clamp-2 group-hover:text-[var(--brand)] transition-colors">
+                        {activeHeroBook.title}
+                      </h2>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[var(--muted)] tabular-nums flex-wrap">
+                      <span className="font-medium text-[var(--ink)]/90 truncate max-w-[160px]">
+                        {activeHeroBook.author || t.book.unknownAuthor}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-[var(--brand)] font-semibold shrink-0">
+                        <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3 h-3" />
+                        <span>
+                          {t.home.downloadsCountLabel(formatNumber(activeHeroBook.download_count || 0))}
+                        </span>
+                      </span>
+                      {activeHeroBook.pages ? (
+                        <>
+                          <span className="hidden sm:inline" aria-hidden="true">·</span>
+                          <span className="hidden sm:inline text-[var(--text-muted)] shrink-0">
+                            {formatNumber(activeHeroBook.pages)} {t.book.pages}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    <p className="text-xs text-[var(--muted)] leading-snug line-clamp-1">
+                      {activeHeroBook.description?.trim()
+                        ? activeHeroBook.description.trim()
+                        : lang === 'bn'
+                        ? `${activeHeroBook.category || 'উন্মুক্ত পাঠাগার'} বিভাগের সর্বাধিক ডাউনলোডকৃত জনপ্রিয় ই-বুক।`
+                        : `Top community-downloaded title in ${activeHeroBook.category || 'our digital library'}.`}
+                    </p>
+
+                    {/* Read CTA + Unboxed Info Action + Inline Dots */}
+                    <div className="flex items-center justify-between gap-2 pt-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickRead ? onQuickRead(activeHeroBook) : onSelectBook(activeHeroBook)
+                          }
+                          className="group min-h-[34px] px-4 py-1.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+                        >
+                          <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t.home.readNow}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onSelectBook(activeHeroBook)}
+                          aria-label={t.home.heroMoreInfo}
+                          title={t.home.heroMoreInfo}
+                          className="group min-h-[34px] px-2.5 rounded-full hover:bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <AnimatedIcon icon={Info} motion="pop" hoverOnly className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">{t.home.heroMoreInfo}</span>
+                        </button>
+                      </div>
+
+                      {trendingBooks.length > 1 && (
+                        <div className="hidden sm:flex items-center gap-1">
+                          {trendingBooks.map((item, idx) => {
+                            const active = idx === heroIndex;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setHeroPaused(true);
+                                  setSlideDir(idx >= heroIndex ? 'next' : 'prev');
+                                  setHeroIndex(idx);
+                                }}
+                                aria-label={`${t.home.heroTrendingRank(idx + 1)}: ${item.title}`}
+                                className={`h-1 rounded-full transition-all duration-200 cursor-pointer ${
+                                  active
+                                    ? 'w-4 bg-[var(--brand)]'
+                                    : 'w-1.5 bg-[var(--muted)]/30 hover:bg-[var(--muted)]/55'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Clean Minimal Indicator Dots (Zero cramped text clutter) */}
-              {trendingBooks.length > 1 && (
-                <div className="relative z-10 pb-4 px-4 sm:px-8 flex items-center justify-center gap-1.5">
-                  {trendingBooks.map((item, idx) => {
-                    const active = idx === heroIndex;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setHeroPaused(true);
-                          setSlideDir(idx >= heroIndex ? 'next' : 'prev');
-                          setHeroIndex(idx);
-                        }}
-                        aria-label={`${t.home.heroTrendingRank(idx + 1)}: ${item.title}`}
-                        className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                          active ? 'w-7 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
-                        }`}
-                      />
-                    );
-                  })}
+              {/* Frameless Top-10 Trending Shelf Beside Hero (Pure background, zero box) */}
+              <div
+                aria-labelledby="section-top-10"
+                className="lg:col-span-7 min-w-0 flex flex-col justify-between gap-2.5 py-1"
+              >
+                <div className="flex items-baseline justify-between gap-2 border-b border-[var(--line-subtle)] pb-1.5">
+                  <h2
+                    id="section-top-10"
+                    className="text-sm sm:text-base font-display font-bold text-[var(--ink)] tracking-tight truncate"
+                  >
+                    {t.home.trendingHeroTitle}
+                  </h2>
+                  <a
+                    href="#/browse?sort=downloads"
+                    className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+                  >
+                    {t.home.viewAll} →
+                  </a>
                 </div>
-              )}
+
+                <div className="flex gap-3 sm:gap-3.5 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar items-start">
+                  {trendingBooks.map((book, idx) => (
+                    <article
+                      key={book.id}
+                      onMouseEnter={() => prefetchBookDetail(book)}
+                      className="w-[82px] sm:w-[92px] shrink-0 snap-start flex flex-col gap-1 group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectBook(book)}
+                        className="relative w-full aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] cursor-pointer text-left"
+                        aria-label={book.title}
+                      >
+                        <BookCoverVisual book={book} size="md" priority={idx < 5} />
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none"
+                        />
+                        <span className="absolute bottom-1 left-2 font-display font-bold text-xl sm:text-2xl leading-none text-white drop-shadow-md tabular-nums">
+                          {formatNumber(idx + 1).padStart(2, '0')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectBook(book)}
+                        className="text-left text-[11px] sm:text-xs font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-1 leading-tight cursor-pointer"
+                      >
+                        {book.title}
+                      </button>
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[var(--text-muted)] tabular-nums truncate">
+                        <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-2.5 h-2.5 shrink-0" />
+                        <span>{formatNumber(book.download_count || 0)}</span>
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </section>
 
         {/* ═════════════════════════════════════════════════════════════
-            2. BOLD TOP-10 TRENDING POSTER SHELF (Calculated by Downloads)
-           ═════════════════════════════════════════════════════════════ */}
-        {!trendingLoading && !trendingError && trendingBooks.length > 0 && (
-          <section aria-labelledby="section-top-10" className="flex flex-col gap-4 min-w-0">
-            <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <h2
-                  id="section-top-10"
-                  className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
-                >
-                  {t.home.trendingHeroTitle}
-                </h2>
-                <p className="text-xs text-[var(--muted)]">{t.home.trendingHeroSubtitle}</p>
-              </div>
-              <a
-                href="#/browse?sort=downloads"
-                className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
-              >
-                {t.home.viewAll} →
-              </a>
-            </div>
-
-            <div className="flex gap-4 sm:gap-5 overflow-x-auto snap-x snap-mandatory pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
-              {trendingBooks.map((book, idx) => (
-                <article
-                  key={book.id}
-                  className="w-[152px] sm:w-[186px] lg:w-[202px] shrink-0 snap-start flex flex-col gap-2.5 group"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectBook(book)}
-                    className="relative w-full aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect border border-[var(--line)] bg-[var(--surface-subtle)] cursor-pointer text-left"
-                    aria-label={book.title}
-                  >
-                    <BookCoverVisual book={book} size="lg" priority={idx < 4} />
-
-                    {/* Editorial Bottom Rank Number */}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none"
-                    />
-                    <span className="absolute bottom-2 left-3 font-display font-bold text-3xl sm:text-4xl leading-none text-white drop-shadow-md tabular-nums">
-                      {formatNumber(idx + 1).padStart(2, '0')}
-                    </span>
-                  </button>
-
-                  <div className="flex flex-col gap-0.5 min-w-0 px-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onSelectBook(book)}
-                      className="text-left text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-2 leading-snug cursor-pointer"
-                    >
-                      {book.title}
-                    </button>
-                    <div className="flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums min-w-0">
-                      <span className="truncate">{book.author || t.book.unknownAuthor}</span>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] tabular-nums">
-                      <Download className="w-3 h-3" aria-hidden="true" />
-                      <span>{t.home.downloadsCountLabel(formatNumber(book.download_count || 0))}</span>
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ═════════════════════════════════════════════════════════════
-            2. MIDDLE SECTION (Between Hero & Newly Added): FINISH MY READING
+            2. FOLDABLE FINISH MY READING STRIP (Frameless Hairline Row)
            ═════════════════════════════════════════════════════════════ */}
         {continueItems.length > 0 && (
           <section
             aria-labelledby="section-finish-reading"
-            className="flex flex-col gap-4 min-w-0"
+            className="border-y border-[var(--line-subtle)] py-2 flex flex-col min-w-0"
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line)] pb-2.5">
-              <div className="flex flex-col gap-0.5 min-w-0">
+            <div className="flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <AnimatedIcon icon={Clock} motion="sway" className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-finish-reading"
-                  className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight inline-flex items-center gap-2"
+                  className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] tracking-tight whitespace-nowrap shrink-0"
                 >
-                  <Clock className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
-                  <span>{t.home.finishReadingTitle}</span>
+                  {t.home.finishReadingTitle}
                 </h2>
-                <p className="text-xs text-[var(--muted)]">{t.home.finishReadingSubtitle}</p>
+                <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                  ({formatNumber(continueItems.length)})
+                </span>
+
+                {!continueExpanded && firstContinueItem && (
+                  <>
+                    <span className="text-[var(--line)] hidden sm:inline" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => handleResumeContinueItem(firstContinueItem)}
+                      className="hidden sm:inline-flex items-center gap-2 min-w-0 text-left hover:text-[var(--brand)] transition-colors cursor-pointer group"
+                    >
+                      <span className="w-5 aspect-[2/3] rounded-[2px] overflow-hidden bg-[var(--surface-subtle)] shrink-0 inline-block">
+                        <BookCoverVisual
+                          book={{
+                            title: firstContinueItem.title,
+                            author: firstContinueItem.author,
+                            category: firstContinueItem.category,
+                            cover_url: firstContinueItem.cover_url,
+                            language: 'bn',
+                            pages: firstContinueItem.pages,
+                          }}
+                          size="sm"
+                        />
+                      </span>
+                      <span className="text-xs font-medium text-[var(--ink)] group-hover:text-[var(--brand)] truncate max-w-[200px] md:max-w-[280px]">
+                        {firstContinueItem.title}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap shrink-0">
+                        {t.reader.jumpToPage} {formatNumber(firstContinueItem.last_page)}
+                        {firstContinueItem.pages ? `/${formatNumber(firstContinueItem.pages)}` : ''}
+                        {firstContinuePct !== null ? ` (${formatNumber(firstContinuePct)}%)` : ''}
+                      </span>
+                      <span className="text-xs font-semibold text-[var(--brand)] whitespace-nowrap shrink-0">
+                        {t.home.readNow} →
+                      </span>
+                    </button>
+                  </>
+                )}
               </div>
-              <a
-                href="#/library"
-                className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href="#/library"
+                  className="hidden md:inline text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
+                >
+                  {t.nav.library} →
+                </a>
+
+                <button
+                  type="button"
+                  onClick={toggleContinueExpanded}
+                  aria-expanded={continueExpanded}
+                  className="group min-h-[30px] px-2 rounded-md hover:bg-[var(--surface-subtle)] text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{continueExpanded ? t.home.continueFold : t.home.continueExpand}</span>
+                  {continueExpanded ? (
+                    <AnimatedIcon icon={ChevronUp} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
+                  ) : (
+                    <AnimatedIcon icon={ChevronDown} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {!continueExpanded && firstContinueItem && (
+              <button
+                type="button"
+                onClick={() => handleResumeContinueItem(firstContinueItem)}
+                className="sm:hidden mt-1.5 pt-1.5 border-t border-[var(--line-subtle)]/70 flex items-center justify-between gap-2 text-left min-w-0 cursor-pointer"
               >
-                {t.nav.library} →
-              </a>
-            </div>
+                <span className="text-xs font-medium text-[var(--ink)] truncate">
+                  {firstContinueItem.title}
+                </span>
+                <span className="text-[11px] font-semibold text-[var(--brand)] tabular-nums whitespace-nowrap shrink-0">
+                  {t.reader.jumpToPage} {formatNumber(firstContinueItem.last_page)} · {t.home.readNow} →
+                </span>
+              </button>
+            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
-              {continueItems.map((item) => {
-                const progressPct =
-                  item.pages && item.pages > 0
-                    ? Math.min(100, Math.max(4, Math.round((item.last_page / item.pages) * 100)))
-                    : null;
+            {continueExpanded && (
+              <div className="mt-2.5 pt-2.5 border-t border-[var(--line-subtle)]/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 min-w-0">
+                {continueItems.map((item) => {
+                  const progressPct =
+                    item.pages && item.pages > 0
+                      ? Math.min(100, Math.max(4, Math.round((item.last_page / item.pages) * 100)))
+                      : null;
 
-                return (
-                  <button
-                    key={item.book_id}
-                    type="button"
-                    onClick={() => handleResumeContinueItem(item)}
-                    className="group w-full min-w-0 text-left rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] p-3.5 flex items-center gap-3.5 transition-colors cursor-pointer"
-                  >
-                    <div className="w-12 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] bg-[var(--surface-subtle)] shrink-0">
-                      <BookCoverVisual
-                        book={{
-                          title: item.title,
-                          author: item.author,
-                          category: item.category,
-                          cover_url: item.cover_url,
-                          language: 'bn',
-                          pages: item.pages,
-                        }}
-                        size="sm"
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                      <h3 className="text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] truncate transition-colors">
-                        {item.title}
-                      </h3>
-                      <p className="text-xs text-[var(--muted)] truncate">
-                        {item.author || t.book.unknownAuthor}
-                      </p>
-
-                      {progressPct !== null && (
-                        <div className="w-full h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                          <div
-                            className="h-full bg-[var(--brand)] rounded-full transition-all"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                        <span className="text-[var(--text-muted)]">
-                          {t.reader.jumpToPage} {formatNumber(item.last_page)}
-                          {item.pages ? ` / ${formatNumber(item.pages)}` : ''}
-                        </span>
-                        <span className="font-semibold text-[var(--brand)] shrink-0">
-                          {t.home.readNow} →
-                        </span>
+                  return (
+                    <button
+                      key={item.book_id}
+                      type="button"
+                      onClick={() => handleResumeContinueItem(item)}
+                      className="group w-full min-w-0 text-left rounded-lg hover:bg-[var(--surface-subtle)]/70 p-1.5 -m-1.5 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <div className="w-9 aspect-[2/3] rounded-r-sm rounded-l-[2px] overflow-hidden bg-[var(--surface-subtle)] shrink-0">
+                        <BookCoverVisual
+                          book={{
+                            title: item.title,
+                            author: item.author,
+                            category: item.category,
+                            cover_url: item.cover_url,
+                            language: 'bn',
+                            pages: item.pages,
+                          }}
+                          size="sm"
+                        />
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+
+                      <div className="flex-1 min-w-0 flex flex-col gap-1">
+                        <h3 className="text-xs font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] truncate transition-colors">
+                          {item.title}
+                        </h3>
+                        {progressPct !== null && (
+                          <div className="w-full h-1 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                            <div
+                              className="h-full bg-[var(--brand)] rounded-full transition-all"
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+                          <span className="text-[var(--text-muted)]">
+                            {t.reader.jumpToPage} {formatNumber(item.last_page)}
+                            {item.pages ? ` / ${formatNumber(item.pages)}` : ''}
+                          </span>
+                          <span className="font-semibold text-[var(--brand)] shrink-0">
+                            {t.home.readNow} →
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
         {/* ═════════════════════════════════════════════════════════════
-            3. NEWLY ADDED BOOKS & QUIET COMMUNITY SIDE RAIL
+            3. NEWLY ADDED BOOKS & FRAMELESS COMMUNITY SIDE RAIL
            ═════════════════════════════════════════════════════════════ */}
-        <RevealSection className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start min-w-0">
-          <div aria-labelledby="section-newest" className="lg:col-span-8 min-w-0 w-full flex flex-col gap-5">
-            <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start min-w-0">
+          <div aria-labelledby="section-newest" className="lg:col-span-8 min-w-0 w-full flex flex-col gap-3.5">
+            <div className="flex items-baseline justify-between border-b border-[var(--line-subtle)] pb-2">
               <h2
                 id="section-newest"
-                className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight"
               >
                 {t.home.newlyAddedTitle}
               </h2>
@@ -939,29 +981,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {latestLoading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                   <BookCardSkeleton key={i} />
                 ))}
               </div>
             ) : latestError ? (
-              <div className="py-10 border border-[var(--line)] rounded-lg bg-[var(--surface)] flex flex-col items-center justify-center text-center gap-2.5">
+              <div className="py-8 flex flex-col items-center justify-center text-center gap-2.5">
                 <p className="text-sm text-[var(--danger)]">{t.home.errLatest}</p>
                 <button
                   type="button"
                   onClick={loadLatestBooks}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
                   {t.states.retry}
                 </button>
               </div>
             ) : latestBooks.length === 0 ? (
-              <div className="py-10 border border-[var(--line)] rounded-lg bg-[var(--surface)] text-center">
+              <div className="py-8 text-center">
                 <p className="text-sm text-[var(--muted)]">{t.home.emptyBooks}</p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 items-start">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4 items-start">
                 {latestBooks.map((book, index) => (
                   <BookCard
                     key={book.id}
@@ -975,10 +1017,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
           </div>
 
-          {/* Side Rail: Top Requests & Contribute */}
-          <aside className="lg:col-span-4 min-w-0 w-full flex flex-col gap-6">
-            <div className="border border-[var(--line)] rounded-lg bg-[var(--surface)] p-5 flex flex-col gap-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+          {/* Frameless Side Rail: Top Requests & Contribute */}
+          <aside className="lg:col-span-4 min-w-0 w-full flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between border-b border-[var(--line-subtle)] pb-2">
                 <h3 className="text-base font-display font-bold text-[var(--ink)]">
                   {t.demand.title}
                 </h3>
@@ -991,22 +1033,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
 
               {requestsLoading ? (
-                <div className="flex flex-col gap-3 py-1">
+                <div className="flex flex-col gap-2.5 py-1">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-9 rounded bg-[var(--surface-subtle)] shimmer-paper" />
+                    <div key={i} className="h-8 rounded bg-[var(--surface-subtle)]/70 shimmer-paper" />
                   ))}
                 </div>
               ) : requestsError ? (
                 <p className="text-xs text-[var(--danger)]">{t.home.errRequests}</p>
               ) : requests.length === 0 ? (
-                <p className="text-xs text-[var(--muted)] py-2">{t.demand.emptyTitle}</p>
+                <p className="text-xs text-[var(--muted)] py-1">{t.demand.emptyTitle}</p>
               ) : (
                 <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                   {requests.map((req, idx) => (
                     <a
                       key={req.id}
                       href="#/demand"
-                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
+                      className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
                     >
                       <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
                         <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0">
@@ -1034,7 +1076,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               <a
                 href="#/demand"
-                className="w-full min-h-[38px] px-4 rounded-lg text-xs font-semibold border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors flex items-center justify-center"
+                className="w-full min-h-[36px] px-3 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--brand-50)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors flex items-center justify-center"
               >
                 {t.demand.newRequestBtn}
               </a>
@@ -1042,7 +1084,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <a
               href="#/upload"
-              className="border border-[var(--line)] rounded-lg bg-[var(--surface)] hover:border-[var(--brand)] px-5 py-4 flex items-center justify-between gap-3 transition-colors group"
+              className="pt-3 border-t border-[var(--line-subtle)] flex items-center justify-between gap-3 transition-colors group"
             >
               <div className="flex flex-col gap-0.5 min-w-0">
                 <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
@@ -1057,20 +1099,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </span>
             </a>
           </aside>
-        </RevealSection>
+        </section>
 
         {/* ═════════════════════════════════════════════════════════════
-            4. COMPREHENSIVE CATEGORIES DIRECTORY (Structured Subject Grid)
+            4. FRAMELESS CATEGORIES DIRECTORY (Clean Typography on Background)
            ═════════════════════════════════════════════════════════════ */}
         <RevealSection
           ariaLabelledBy="section-categories-directory"
-          className="flex flex-col gap-5 min-w-0 pt-2"
+          className="flex flex-col gap-4 min-w-0"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line)] pb-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-subtle)] pb-2">
             <div className="flex flex-col gap-0.5 min-w-0">
               <h2
                 id="section-categories-directory"
-                className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight"
               >
                 {t.home.categoriesDirectoryTitle}
               </h2>
@@ -1086,74 +1128,78 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {catsLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="h-28 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] shimmer-paper"
+                  className="h-20 rounded-lg bg-[var(--surface-subtle)]/70 shimmer-paper"
                 />
               ))}
             </div>
           ) : catsError ? (
-            <div className="py-8 border border-[var(--line)] rounded-xl bg-[var(--surface)] flex flex-col items-center justify-center text-center gap-2.5">
+            <div className="py-6 flex flex-col items-center justify-center text-center gap-2.5">
               <p className="text-sm text-[var(--danger)]">{t.home.errCategories}</p>
               <button
                 type="button"
                 onClick={loadCategories}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
+                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
                 {t.states.retry}
               </button>
             </div>
           ) : (
             <div className="flex flex-col gap-5 min-w-0">
-              {/* Parent Categories with Nested Subcategories */}
+              {/* Parent Categories with Inline Subcategories (Zero rectangular frames) */}
               {categoryDirectory.groups.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-5 min-w-0">
                   {categoryDirectory.groups.map(({ root, children, totalCount }) => (
                     <div
                       key={root.id ?? root.slug ?? root.name}
-                      className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5 flex flex-col gap-3 min-w-0"
+                      className="flex flex-col gap-1.5 min-w-0"
                     >
                       <button
                         type="button"
                         onClick={() => onNavigateToCategory(root.slug || root.name)}
-                        className="flex items-baseline justify-between gap-2 text-left group cursor-pointer w-full min-w-0"
+                        className="flex items-baseline justify-between gap-2 text-left group cursor-pointer w-full min-w-0 pb-1 border-b border-[var(--line-subtle)]"
                       >
-                        <span className="text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
+                        <span className="text-sm sm:text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
                           {root.name}
                         </span>
                         <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                           {totalCount > 0 && <span>{formatNumber(totalCount)}</span>}
-                          <ChevronRight className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                          <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
                         </span>
                       </button>
 
                       {root.description && (
-                        <p className="text-xs text-[var(--muted)] line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-[var(--muted)] line-clamp-1 leading-relaxed">
                           {root.description}
                         </p>
                       )}
 
                       {children.length > 0 && (
-                        <div className="pt-2.5 border-t border-[var(--line-subtle)] flex flex-wrap gap-1.5">
-                          {children.map((child) => {
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
+                          {children.map((child, childIdx) => {
                             const count = child.total_book_count ?? child.book_count ?? 0;
                             return (
-                              <button
-                                key={child.id ?? child.slug ?? child.name}
-                                type="button"
-                                onClick={() => onNavigateToCategory(child.slug || child.name)}
-                                className="min-h-[30px] px-2.5 py-1 rounded-md border border-[var(--line)] bg-[var(--surface-subtle)]/70 hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs text-[var(--ink)] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <span>{child.name}</span>
-                                {count > 0 && (
-                                  <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                                    {formatNumber(count)}
-                                  </span>
+                              <React.Fragment key={child.id ?? child.slug ?? child.name}>
+                                {childIdx > 0 && (
+                                  <span className="text-[var(--line)]" aria-hidden="true">·</span>
                                 )}
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigateToCategory(child.slug || child.name)}
+                                  className="text-[var(--muted)] hover:text-[var(--brand)] hover:underline transition-colors inline-flex items-baseline gap-1 cursor-pointer"
+                                >
+                                  <span>{child.name}</span>
+                                  {count > 0 && (
+                                    <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                                      ({formatNumber(count)})
+                                    </span>
+                                  )}
+                                </button>
+                              </React.Fragment>
                             );
                           })}
                         </div>
@@ -1163,9 +1209,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               )}
 
-              {/* Standalone & Custom Reader-Created Categories */}
+              {/* Standalone & Custom Reader-Created Categories (Clean unboxed directory rows) */}
               {categoryDirectory.standalone.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 min-w-0">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-1 min-w-0">
                   {categoryDirectory.standalone.map((cat) => {
                     const count = cat.total_book_count ?? cat.book_count ?? 0;
                     return (
@@ -1173,7 +1219,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         key={cat.id ?? cat.slug ?? cat.name}
                         type="button"
                         onClick={() => onNavigateToCategory(cat.slug || cat.name)}
-                        className="rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] px-3.5 py-3 flex items-center justify-between gap-2 text-left transition-colors group cursor-pointer min-w-0"
+                        className="py-2 border-b border-[var(--line-subtle)]/70 flex items-center justify-between gap-2 text-left transition-colors group cursor-pointer min-w-0"
                       >
                         <span className="text-sm font-medium text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
                           {cat.name}
@@ -1191,17 +1237,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </RevealSection>
 
         {/* ═════════════════════════════════════════════════════════════
-            5. FEATURED BOOKLISTS & FRANCHISES
+            5. FEATURED BOOKLISTS & FRANCHISES (Frameless Playlist Shelf)
            ═════════════════════════════════════════════════════════════ */}
         {featuredCollections.length > 0 && (
           <RevealSection
             ariaLabelledBy="section-somogro"
-            className="flex flex-col gap-5 pt-2 min-w-0"
+            className="flex flex-col gap-4 min-w-0"
           >
-            <div className="flex items-baseline justify-between border-b border-[var(--line)] pb-2.5">
+            <div className="flex items-baseline justify-between border-b border-[var(--line-subtle)] pb-2">
               <h2
                 id="section-somogro"
-                className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight"
               >
                 {t.collections.homeSectionTitle}
               </h2>
@@ -1218,6 +1264,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <CollectionCard
                   key={coll.id}
                   collection={coll}
+                  frameless
                   onSelect={(c) => {
                     window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
                   }}
@@ -1236,9 +1283,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label={t.home.backToTop}
           title={t.home.backToTop}
-          className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:text-[var(--brand)] hover:border-[var(--brand)] shadow-elevated flex items-center justify-center transition-colors animate-scale-in cursor-pointer"
+          className="group fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 rounded-full bg-[var(--surface-elevated)]/95 text-[var(--ink)] hover:text-[var(--brand)] shadow-elevated flex items-center justify-center transition-colors animate-scale-in cursor-pointer"
         >
-          <ArrowUp className="w-4 h-4" aria-hidden="true" />
+          <AnimatedIcon icon={ArrowUp} motion="float" hoverOnly className="w-4 h-4" />
         </button>
       )}
     </div>

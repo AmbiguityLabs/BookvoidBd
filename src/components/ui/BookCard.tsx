@@ -3,6 +3,7 @@ import { BookOpen, Clock, Star } from 'lucide-react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 import { prefetchBookDetail } from '../../api/supabase';
+import { AnimatedIcon } from './AnimatedIcon';
 
 const BOOK_EDITIONS = [
   { bg: 'bg-[#1B332F]', border: 'border-[#335A53]', text: 'text-[#ECF4F2]', muted: 'text-[#A8CBC4]', rule: 'bg-[#4E8077]' },
@@ -132,12 +133,12 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
       }}
       className="group flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg select-none"
     >
-      <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] border border-[var(--line)]">
+      <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
         <BookCoverVisual book={book} size="md" priority={priority} />
 
         {book.status === 'pending' && (
           <div className="absolute top-2 left-3 bg-amber-800/90 text-white text-[10px] font-medium px-2 py-0.5 rounded z-20 inline-flex items-center gap-1">
-            <Clock className="w-3 h-3" aria-hidden="true" />
+            <AnimatedIcon icon={Clock} motion="sway" className="w-3 h-3" />
             <span>{t.book.pendingWarning}</span>
           </div>
         )}
@@ -151,9 +152,9 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
             }}
             title={t.book.readOnline}
             aria-label={`${t.book.readOnline}: ${book.title}`}
-            className="absolute bottom-2 right-2 z-20 w-8 h-8 rounded-lg bg-[var(--surface)]/95 text-[var(--ink)] border border-[var(--line)] shadow-sm flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 hover:text-[var(--brand)] hover:border-[var(--brand)] cursor-pointer"
+            className="absolute bottom-2 right-2 z-20 w-8 h-8 rounded-full bg-[var(--surface)]/92 backdrop-blur-xs text-[var(--ink)] shadow-sm flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 hover:text-[var(--brand)] cursor-pointer"
           >
-            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -171,7 +172,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
             {book.rating_avg > 0 && (
               <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium shrink-0">
-                <Star className="w-3 h-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
                 <span>{book.rating_avg.toFixed(1)}</span>
               </span>
             )}

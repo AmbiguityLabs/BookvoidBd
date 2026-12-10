@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Plus, Flame, CheckCircle2 } from 'lucide-react';
 import type { BookRequest, Category, Book } from '../../types';
 import {
   getTopRequests,
@@ -20,6 +21,7 @@ import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
+import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 
@@ -303,7 +305,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       )}
 
       {/* Screen Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line-subtle)] pb-4">
         <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
           {t.demand.title}
         </h1>
@@ -311,49 +313,59 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         <Button
           variant="primary"
           size="md"
+          className="group"
           onClick={() => {
             if (!user) openAuthModal('signin');
             else setModalOpen(true);
           }}
-          icon={
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 4v16m8-8H4" />
-            </svg>
-          }
+          icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4" />}
         >
           {t.demand.newRequestBtn}
         </Button>
       </div>
 
-      {/* Filtering & Sorting Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Status Filter Segmented Control */}
-        <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg">
+      {/* Filtering & Sorting Controls Bar (YouTube-style underline tabs + soft borderless selects) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-subtle)] pb-2">
+        <div className="flex items-center gap-4">
           <button
+            type="button"
             onClick={() => {
               setStatusFilter('open');
               setCurrentPage(1);
             }}
-            className={`min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            className={`group relative pb-2.5 -mb-[9px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
               statusFilter === 'open'
-                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                ? 'text-[var(--ink)] border-b-2 border-[var(--brand)]'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {t.demand.activeDemands}
+            <AnimatedIcon
+              icon={Flame}
+              motion="pulse"
+              hoverOnly={statusFilter !== 'open'}
+              className={`w-3.5 h-3.5 ${statusFilter === 'open' ? 'text-[var(--brand)]' : ''}`}
+            />
+            <span>{t.demand.activeDemands}</span>
           </button>
           <button
+            type="button"
             onClick={() => {
               setStatusFilter('fulfilled');
               setCurrentPage(1);
             }}
-            className={`min-h-[36px] px-3.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            className={`group relative pb-2.5 -mb-[9px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
               statusFilter === 'fulfilled'
-                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                ? 'text-[var(--ink)] border-b-2 border-[var(--brand)]'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {t.demand.fulfilledDemands}
+            <AnimatedIcon
+              icon={CheckCircle2}
+              motion="pop"
+              hoverOnly={statusFilter !== 'fulfilled'}
+              className={`w-3.5 h-3.5 ${statusFilter === 'fulfilled' ? 'text-[var(--brand)]' : ''}`}
+            />
+            <span>{t.demand.fulfilledDemands}</span>
           </button>
         </div>
 
@@ -367,7 +379,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
                 setCurrentPage(1);
               }}
               aria-label="Category filter"
-              className="min-h-[38px] px-3.5 py-1 text-xs rounded-lg bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
+              className="min-h-[34px] px-3.5 py-1 text-xs rounded-full bg-[var(--surface-subtle)]/85 text-[var(--ink)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 font-medium cursor-pointer"
             >
               <option value="">{t.demand.allCategories}</option>
               {categories.map((c) => (
@@ -385,7 +397,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
               setCurrentPage(1);
             }}
             aria-label="Sort order"
-            className="min-h-[38px] px-3.5 py-1 text-xs rounded-lg bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand)] font-medium"
+            className="min-h-[34px] px-3.5 py-1 text-xs rounded-full bg-[var(--surface-subtle)]/85 text-[var(--ink)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 font-medium cursor-pointer"
           >
             <option value="votes">{t.demand.sortByVotes}</option>
             <option value="new">{t.demand.sortByNew}</option>
@@ -393,17 +405,17 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         </div>
       </div>
 
-      {/* Main Demands List */}
+      {/* Main Demands List (Frameless directly on --bg) */}
       {loading ? (
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] animate-fade-in" aria-hidden="true">
+        <div className="flex flex-col divide-y divide-[var(--line-subtle)] animate-fade-in" aria-hidden="true">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="p-4 sm:p-5 flex items-center justify-between gap-4">
+            <div key={i} className="py-4 sm:py-5 flex items-center justify-between gap-4">
               <div className="flex flex-col gap-2 flex-1">
                 <div className="h-3 bg-[var(--surface-subtle)] rounded w-24 shimmer-paper" />
                 <div className="h-5 bg-[var(--surface-subtle)] rounded w-2/3 shimmer-paper" />
                 <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-1/3 shimmer-paper" />
               </div>
-              <div className="w-[52px] h-[64px] bg-[var(--surface-subtle)] rounded-lg shrink-0 shimmer-paper" />
+              <div className="w-[48px] h-[52px] bg-[var(--surface-subtle)] rounded-xl shrink-0 shimmer-paper" />
             </div>
           ))}
         </div>
@@ -421,13 +433,13 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
         />
       ) : (
         <div className="flex flex-col gap-5">
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+          <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
             {requests.map((req, idx) => {
               const isTop = idx === 0 && currentPage === 1 && statusFilter === 'open' && req.vote_count > 0;
               return (
                 <div
                   key={req.id}
-                  className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/50 transition-colors"
+                  className="py-4 sm:py-5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/45 transition-colors"
                 >
                   {/* Left: Metadata */}
                   <div className="flex flex-col min-w-0 flex-1 pr-2">

@@ -5,6 +5,8 @@ import {
   History,
   ListVideo,
   Upload,
+  Plus,
+  type LucideIcon,
 } from 'lucide-react';
 import type {
   Bookmark,
@@ -33,6 +35,7 @@ import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 
@@ -223,7 +226,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       )}
 
       {/* Screen Title */}
-      <div className="border-b border-[var(--line)] pb-4">
+      <div className="border-b border-[var(--line-subtle)] pb-4">
         <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
           {t.library.title}
         </h1>
@@ -232,11 +235,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {authLoading && !user ? (
         <BookListSkeleton count={4} />
       ) : !user ? (
-        <div className="p-8 sm:p-10 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
-          <div className="w-12 h-12 rounded-xl bg-[var(--brand-50)] text-[var(--brand)] flex items-center justify-center">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-            </svg>
+        <div className="py-12 px-4 text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
+          <div className="text-[var(--brand)]">
+            <AnimatedIcon icon={BookmarkIcon} motion="pop" className="w-8 h-8" />
           </div>
           <h3 className="text-lg font-display font-bold text-[var(--ink)]">
             {lang === 'bn' ? 'লাইব্রেরি দেখতে লগইন করুন' : 'Sign in to access your library'}
@@ -247,11 +248,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-6">
-          {/* Icon-First Adaptive Segmented Shelves / Tabs */}
+          {/* YouTube-Style Underline Tabs with Living Animated Icons */}
           <div
             role="tablist"
             aria-label={t.library.title}
-            className="inline-flex items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full overflow-x-auto no-scrollbar"
+            className="flex items-center gap-2 sm:gap-4 border-b border-[var(--line-subtle)] w-full max-w-full overflow-x-auto no-scrollbar"
           >
             {(
               [
@@ -260,38 +261,43 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   label: t.library.bookmarks,
                   count: counts.bookmarks,
                   icon: BookmarkIcon,
+                  motion: 'pop' as IconMotion,
                 },
                 {
                   id: 'reading',
                   label: t.library.continueReading,
                   icon: BookOpen,
+                  motion: 'flutter' as IconMotion,
                 },
                 {
                   id: 'collections',
                   label: t.library.collections,
                   icon: ListVideo,
+                  motion: 'float' as IconMotion,
                 },
                 {
                   id: 'uploads',
                   label: lang === 'bn' ? 'আমার অবদান' : 'My Contributions',
                   count: counts.uploads,
                   icon: Upload,
+                  motion: 'float' as IconMotion,
                 },
                 {
                   id: 'history',
                   label: t.library.history,
                   count: counts.history,
                   icon: History,
+                  motion: 'sway' as IconMotion,
                 },
               ] as Array<{
                 id: LibraryTab;
                 label: string;
                 count?: number;
-                icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                icon: LucideIcon;
+                motion: IconMotion;
               }>
             ).map((tab) => {
               const active = activeTab === tab.id;
-              const TabIcon = tab.icon;
               return (
                 <button
                   key={tab.id}
@@ -301,24 +307,24 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   aria-label={tab.label}
                   title={tab.label}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[36px] py-1.5 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
+                  className={`group relative min-h-[42px] py-2.5 text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
                     active
-                      ? 'px-3.5 bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'px-2 text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
+                      : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <TabIcon
+                  <AnimatedIcon
+                    icon={tab.icon}
+                    motion={tab.motion}
+                    hoverOnly={!active}
                     className={`w-4 h-4 shrink-0 ${
                       active ? 'text-[var(--brand)]' : ''
                     }`}
-                    aria-hidden={true}
                   />
-                  {active && (
-                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                      {tab.label}
-                      {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
-                    </span>
-                  )}
+                  <span className="ml-1.5 whitespace-nowrap">
+                    {tab.label}
+                    {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
+                  </span>
                 </button>
               );
             })}
@@ -337,7 +343,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                   {readingItems.map((item) => {
                     const bookProxy: Book = {
                       id: item.book_id,
@@ -367,14 +373,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     return (
                       <div
                         key={item.book_id}
-                        className="p-3.5 sm:px-4 flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/50 transition-colors"
+                        className="py-3.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/45 transition-colors"
                       >
                         <button
                           type="button"
                           onClick={() => onSelectBook(bookProxy)}
                           className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer group"
                         >
-                          <div className="w-10 h-14 rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0">
+                          <div className="w-10 h-14 rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth shrink-0">
                             <BookCoverVisual
                               book={{
                                 title: item.title,
@@ -405,9 +411,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => (onQuickRead ? onQuickRead(bookProxy) : onSelectBook(bookProxy))}
-                          className="min-h-[34px] px-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--brand)] shrink-0 cursor-pointer"
+                          className="group min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
                         >
-                          {t.home.readNow} →
+                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
+                          <span>{t.home.readNow}</span>
                         </button>
                       </div>
                     );
@@ -430,9 +437,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Button
                   size="sm"
                   variant="primary"
+                  className="group"
                   onClick={() => setIsCollectionFormOpen(true)}
+                  icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />}
                 >
-                  + {t.library.createCollection}
+                  {t.library.createCollection}
                 </Button>
               </div>
 
@@ -554,7 +563,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                  <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                     {historyItems.map((item) => {
                       const bk = item.book;
                       if (!bk) return null;
@@ -566,9 +575,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         <div
                           key={item.id}
                           onClick={() => onSelectBook(bk)}
-                          className="group flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
+                          className="group flex items-center gap-4 py-3.5 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/45 transition-colors cursor-pointer"
                         >
-                          <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
+                          <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
                             <BookCoverVisual book={bk} size="sm" />
                           </div>
                           <div className="flex flex-col flex-1 min-w-0">
@@ -621,9 +630,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Button
                   size="sm"
                   variant="primary"
+                  className="group"
                   onClick={() => { window.location.hash = '#/upload'; }}
+                  icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />}
                 >
-                  + {t.upload.title}
+                  {t.upload.title}
                 </Button>
               </div>
 
@@ -637,7 +648,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                  <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                     {myUploads.map((b) => {
                       const statusConfig = {
                         pending: {
@@ -664,11 +675,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                       return (
                         <div
                           key={b.id}
-                          className="p-4 sm:p-5 flex flex-col gap-3"
+                          className="py-4 px-2 -mx-2 rounded-xl flex flex-col gap-3 hover:bg-[var(--surface-subtle)]/35 transition-colors"
                         >
                           <div className="flex items-start justify-between gap-4">
                             <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                              <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden border border-[var(--line)]/80 book-spine-effect shrink-0">
+                              <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0">
                                 <BookCoverVisual book={b} size="sm" />
                               </div>
                               <div className="flex flex-col min-w-0">
@@ -700,7 +711,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           </div>
 
                           {b.reject_reason && (
-                            <div className="p-3.5 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-bg)] text-[var(--danger)] text-xs">
+                            <div className="p-3.5 rounded-lg bg-[var(--danger-bg)]/80 text-[var(--danger)] text-xs">
                               <span className="font-semibold">{lang === 'bn' ? 'কারণ:' : 'Reason:'}</span> {b.reject_reason}
                             </div>
                           )}

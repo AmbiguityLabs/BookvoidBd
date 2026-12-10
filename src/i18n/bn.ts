@@ -71,6 +71,8 @@ export const bn: TranslationDict = {
     backToTop: 'উপরে ফিরুন',
     heroTrendingRank: (rank: number | string) => `#${rank} সর্বাধিক ডাউনলোড`,
     heroMoreInfo: 'বিস্তারিত',
+    continueExpand: 'সব দেখুন',
+    continueFold: 'ভাঁজ করুন',
   },
   browse: {
     searchPlaceholder: 'বই বা লেখক খুঁজুন...',

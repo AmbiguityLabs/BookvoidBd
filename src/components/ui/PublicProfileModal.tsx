@@ -7,6 +7,7 @@ import { BookCoverVisual } from './BookCard';
 import { CollectionCard } from './CollectionCard';
 import { CircularLoader } from './CircularLoader';
 import { Pagination } from './Pagination';
+import { AnimatedIcon } from './AnimatedIcon';
 import type { Book, BookCollection } from '../../types';
 
 interface PublicProfileModalProps {
@@ -215,16 +216,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t.states.close}
-            className="relative z-10 w-9 h-9 rounded-full bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors border border-white/15 cursor-pointer"
+            className="group relative z-10 w-9 h-9 rounded-full bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            <AnimatedIcon icon={X} motion="pop" hoverOnly className="w-4 h-4" />
           </button>
         </div>
 
         {/* Channel Header Row */}
-        <div className="px-4 sm:px-7 pt-4 pb-0 border-b border-[var(--line)] shrink-0 min-w-0">
+        <div className="px-4 sm:px-7 pt-4 pb-0 border-b border-[var(--line-subtle)] shrink-0 min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-start gap-3.5 sm:gap-5 min-w-0">
-            <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-full border border-[var(--line)] shadow-card bg-[var(--surface-subtle)] overflow-hidden shrink-0">
+            <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-full shadow-card bg-[var(--surface-subtle)] overflow-hidden shrink-0">
               {profile?.avatar_url && !avatarFailed ? (
                 <img
                   src={profile.avatar_url}
@@ -240,16 +241,18 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
             </div>
 
             <div className="flex flex-col min-w-0 flex-1 gap-1">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="group flex items-center gap-2 flex-wrap">
                 <h3
                   id="channel-profile-title"
                   className="text-lg sm:text-2xl font-bold font-display text-[var(--ink)] tracking-tight truncate"
                 >
                   {displayName}
                 </h3>
-                <ShieldCheck
+                <AnimatedIcon
+                  icon={ShieldCheck}
+                  motion="pulse"
+                  hoverOnly
                   className="w-4 h-4 text-[var(--brand)] shrink-0"
-                  aria-label={lang === 'bn' ? 'যাচাইকৃত কন্ট্রিবিউটর' : 'Verified Contributor'}
                 />
               </div>
 
@@ -342,17 +345,19 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
           {activeTab === 'uploads' && (
             <>
               {(stats.totalBooks > 4 || searchQuery) && (
-                <div className="relative w-full sm:w-64">
-                  <Search
+                <div className="group relative w-full sm:w-64">
+                  <AnimatedIcon
+                    icon={Search}
+                    motion="pulse"
+                    hoverOnly
                     className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
                   />
                   <input
                     type="search"
                     placeholder={lang === 'bn' ? 'চ্যানেলের বই খুঁজুন...' : 'Search channel books...'}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full min-h-[36px] pl-8 pr-3 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--ink)] focus:outline-hidden focus:border-[var(--brand)]"
+                    className="w-full min-h-[36px] pl-8 pr-3 rounded-full bg-[var(--surface-subtle)]/85 text-xs text-[var(--ink)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
                   />
                 </div>
               )}
@@ -362,7 +367,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   <CircularLoader size="md" />
                 </div>
               ) : error ? (
-                <div className="p-6 rounded-lg border border-red-500/20 bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
+                <div className="p-6 rounded-xl bg-red-500/10 text-center text-xs sm:text-sm text-red-700 dark:text-red-300">
                   <p>{error}</p>
                   <button
                     type="button"
@@ -376,7 +381,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   </button>
                 </div>
               ) : books.length === 0 ? (
-                <div className="p-10 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)]">
+                <div className="py-10 text-center text-xs sm:text-sm text-[var(--muted)]">
                   {searchQuery
                     ? lang === 'bn'
                       ? 'কোনো বই পাওয়া যায়নি।'
@@ -395,10 +400,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                           onClose();
                           onSelectBook(book);
                         }}
-                        className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface)] border border-[var(--line)]/60 hover:border-[var(--brand)]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group min-w-0"
+                        className="p-2.5 rounded-xl hover:bg-[var(--surface-subtle)]/65 flex items-center justify-between gap-3.5 cursor-pointer transition-colors group min-w-0"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 border border-[var(--line)] book-spine-effect">
+                          <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden shrink-0 book-cover-depth book-spine-effect">
                             <BookCoverVisual book={book} size="sm" />
                           </div>
 
@@ -456,8 +461,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   <CircularLoader size="md" />
                 </div>
               ) : collections.length === 0 ? (
-                <div className="p-10 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/50 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
-                  <ListVideo className="w-7 h-7 text-[var(--muted)] opacity-65" aria-hidden="true" />
+                <div className="py-10 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
+                  <AnimatedIcon icon={ListVideo} motion="float" className="w-7 h-7 text-[var(--muted)] opacity-65" />
                   <p>
                     {lang === 'bn'
                       ? 'এই চ্যানেলে এখনো কোনো পাবলিক বুকলিস্ট নেই।'
@@ -483,7 +488,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
 
           {activeTab === 'about' && (
             <div className="flex flex-col gap-5 min-w-0">
-              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/40 p-4 sm:p-5 flex flex-col gap-2">
+              <div className="pb-4 border-b border-[var(--line-subtle)] flex flex-col gap-2">
                 <h4 className="text-sm font-display font-bold text-[var(--ink)]">
                   {lang === 'bn' ? 'চ্যানেল পরিচিতি' : 'Description'}
                 </h4>
@@ -496,7 +501,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                 </p>
               </div>
 
-              <dl className="rounded-xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line-subtle)] text-xs sm:text-sm px-4 sm:px-5">
+              <dl className="divide-y divide-[var(--line-subtle)] text-xs sm:text-sm">
                 <div className="py-3 flex items-center justify-between gap-3">
                   <dt className="text-[var(--muted)]">{lang === 'bn' ? 'হ্যান্ডেল' : 'Handle'}</dt>
                   <dd className="font-mono font-semibold text-[var(--ink)]">
@@ -508,16 +513,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                   <dd className="font-semibold text-[var(--ink)]">{formatNumber(displayBookCount)}</dd>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
-                  <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <dt className="group text-[var(--muted)] inline-flex items-center gap-1.5">
+                    <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total downloads'}</span>
                   </dt>
                   <dd className="font-semibold text-[var(--ink)]">{formatNumber(stats.totalDownloads)}</dd>
                 </div>
                 {profile?.created_at && (
                   <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
-                    <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                    <dt className="group text-[var(--muted)] inline-flex items-center gap-1.5">
+                      <AnimatedIcon icon={Calendar} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                       <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
                     </dt>
                     <dd className="font-medium text-[var(--ink)]">{formatDate(profile.created_at)}</dd>

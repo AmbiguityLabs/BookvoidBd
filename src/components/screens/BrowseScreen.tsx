@@ -18,6 +18,7 @@ import { BookCardSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
 import { toUserFriendlyError } from '../../utils/errorMessage';
+import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 interface BrowseScreenProps {
   initialCategory?: string;
@@ -498,12 +499,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 type="button"
                 onClick={() => node.id != null && handleToggleExpand(node.id)}
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
-                className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
+                className="group p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
               >
                 {isExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={ChevronDown} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
                 ) : (
-                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
                 )}
               </button>
             ) : (
@@ -569,12 +570,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         </div>
       </div>
 
-      {/* Language Segmented Control */}
+      {/* Language Segmented Control (Frameless soft surface) */}
       <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-display font-bold text-[var(--ink)] pb-2 border-b border-[var(--line)]">
+        <h2 className="text-sm font-display font-bold text-[var(--ink)] pb-2 border-b border-[var(--line-subtle)]">
           {t.profile.language}
         </h2>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)]/80">
           {[
             { value: '', label: t.browse.languageAll },
             { value: 'bn', label: t.browse.languageBn },
@@ -589,7 +590,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSelectedLanguage(opt.value);
                   setCurrentPage(1);
                 }}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium truncate transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 rounded-lg text-xs font-medium truncate transition-colors cursor-pointer ${
                   active
                     ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs font-semibold'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -702,10 +703,12 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           )}
         </div>
 
-        <div className="relative w-full md:w-[340px] shrink-0">
-          <Search
+        <div className="group relative w-full md:w-[340px] shrink-0">
+          <AnimatedIcon
+            icon={Search}
+            motion="pop"
+            hoverOnly
             className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
           />
           <input
             type="search"
@@ -713,13 +716,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.browse.searchPlaceholder}
             aria-label={t.browse.searchPlaceholder}
-            className="w-full min-h-[42px] pl-10 pr-9 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:border-[var(--brand)] text-sm transition-colors"
+            className="w-full min-h-[42px] pl-10 pr-9 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 text-sm transition-colors"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded flex items-center justify-center cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)] p-1.5 rounded-full flex items-center justify-center cursor-pointer"
               aria-label="Clear search"
             >
               <X className="w-4 h-4" />
@@ -728,19 +731,19 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         </div>
       </div>
 
-      {/* Mobile Filter Trigger & Compact Category Tabs (< lg) */}
+      {/* Mobile Filter Trigger & Compact Category Tabs (< lg) — Borderless YouTube-style Chips */}
       <div className="flex flex-col gap-2 lg:hidden w-full min-w-0">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 shrink-0 border transition-colors cursor-pointer ${
+            className={`group min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
               activeFilterCount > 0
-                ? 'bg-[var(--brand-50)] border-[var(--brand)] text-[var(--brand)] font-semibold'
-                : 'bg-[var(--surface)] border-[var(--line)] text-[var(--ink)]'
+                ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
+                : 'bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--line)]/45'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <AnimatedIcon icon={SlidersHorizontal} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
             <span>{t.browse.filters}</span>
             {activeFilterCount > 0 && (
               <span className="text-[11px] tabular-nums">
@@ -752,10 +755,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
           <button
             type="button"
             onClick={() => handleSelectCategory('')}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
               selectedCategory === ''
                 ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
-                : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--line)]/45'
             }`}
           >
             {t.browse.allCategories}
@@ -770,10 +773,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 key={cat.id ?? cat.slug}
                 type="button"
                 onClick={() => handleSelectCategory(cat.slug || cat.name)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   isActive
                     ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
-                    : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--line)] hover:text-[var(--ink)]'
+                    : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--line)]/45'
                 }`}
               >
                 {cat.name}
@@ -828,8 +831,8 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         </aside>
 
         <div className="lg:col-span-9 flex flex-col gap-5 min-w-0">
-          {/* Toolbar: Count, View Switcher & Sort */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+          {/* Toolbar: Count, Frameless View Switcher & Sort */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line-subtle)]">
             <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums min-h-[20px] flex items-center gap-3">
               {loading ? (
                 <span className="inline-block h-3.5 w-20 rounded bg-[var(--surface-subtle)] shimmer-paper" aria-hidden="true" />
@@ -850,11 +853,11 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <div
                 role="group"
                 aria-label="View mode"
-                className="inline-flex items-center rounded-lg border border-[var(--line)] bg-[var(--surface)] p-0.5"
+                className="inline-flex items-center rounded-full bg-[var(--surface-subtle)]/80 p-0.5"
               >
                 <button
                   type="button"
@@ -862,13 +865,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   title={t.browse.viewGrid}
                   aria-label={t.browse.viewGrid}
                   aria-pressed={viewMode === 'grid'}
-                  className={`min-h-[30px] px-2.5 rounded-md inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`group min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     viewMode === 'grid'
-                      ? 'bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={LayoutGrid} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t.browse.viewGrid}</span>
                 </button>
                 <button
@@ -877,13 +880,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   title={t.browse.viewList}
                   aria-label={t.browse.viewList}
                   aria-pressed={viewMode === 'list'}
-                  className={`min-h-[30px] px-2.5 rounded-md inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`group min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     viewMode === 'list'
-                      ? 'bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <List className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AnimatedIcon icon={List} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t.browse.viewList}</span>
                 </button>
               </div>
@@ -898,7 +901,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   setSortBy(e.target.value as SortOption);
                   setCurrentPage(1);
                 }}
-                className="min-h-[34px] px-3 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:border-[var(--brand)] cursor-pointer"
+                className="min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--surface-subtle)]/85 text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 cursor-pointer"
               >
                 <option value="newest">{t.browse.sortNewest}</option>
                 <option value="popular">{t.browse.sortPopular}</option>
@@ -918,9 +921,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="flex flex-col divide-y divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
+              <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="p-3.5 flex items-center gap-3.5">
+                  <div key={i} className="py-3.5 flex items-center gap-3.5">
                     <div className="w-11 h-16 rounded bg-[var(--surface-subtle)] shimmer-paper shrink-0" />
                     <div className="flex-1 flex flex-col gap-2">
                       <div className="h-4 w-2/3 rounded bg-[var(--surface-subtle)] shimmer-paper" />
@@ -954,7 +957,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
+                <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                   {books.map((book, index) => (
                     <div
                       key={book.id}
@@ -967,9 +970,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                           onSelectBook(book);
                         }
                       }}
-                      className="group flex items-center gap-3.5 sm:gap-4 p-3 sm:px-4 hover:bg-[var(--surface-subtle)]/60 transition-colors cursor-pointer"
+                      className="group flex items-center gap-3.5 sm:gap-4 py-3 sm:px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/50 transition-colors cursor-pointer"
                     >
-                      <div className="w-11 h-16 rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] bg-[var(--surface-subtle)] shrink-0">
+                      <div className="w-11 h-16 rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth bg-[var(--surface-subtle)] shrink-0">
                         <BookCoverVisual book={book} size="sm" priority={index < 6} />
                       </div>
 
@@ -1011,7 +1014,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                             <>
                               {(book.pages || book.size_bytes > 0) && <span aria-hidden="true">·</span>}
                               <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium">
-                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+                                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
                                 <span>{book.rating_avg.toFixed(1)}</span>
                               </span>
                             </>
@@ -1034,9 +1037,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                             e.stopPropagation();
                             onQuickRead(book);
                           }}
-                          className="min-h-[34px] px-3 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
                         >
-                          <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">{t.book.readOnline}</span>
                         </button>
                       )}

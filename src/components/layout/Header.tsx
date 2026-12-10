@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../context/I18nContext';
+import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 
 interface HeaderProps {
   currentTab: string;
@@ -68,13 +69,13 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
-  const navItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
-    { id: 'home', label: t.nav.home, icon: Home },
-    { id: 'browse', label: t.nav.browse, icon: Compass },
-    { id: 'collections', label: t.nav.collections, icon: Layers },
-    { id: 'demand', label: t.nav.demand, icon: Flame },
-    { id: 'library', label: t.nav.library, icon: Library },
-    ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck }] : []),
+  const navItems: Array<{ id: string; label: string; icon: LucideIcon; motion: IconMotion }> = [
+    { id: 'home', label: t.nav.home, icon: Home, motion: 'bounce' },
+    { id: 'browse', label: t.nav.browse, icon: Compass, motion: 'sway' },
+    { id: 'collections', label: t.nav.collections, icon: Layers, motion: 'float' },
+    { id: 'demand', label: t.nav.demand, icon: Flame, motion: 'pulse' },
+    { id: 'library', label: t.nav.library, icon: Library, motion: 'flutter' },
+    ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck, motion: 'pop' as IconMotion }] : []),
   ];
 
   const isUploadActive = currentTab === 'upload';
@@ -164,18 +165,20 @@ export const Header: React.FC<HeaderProps> = ({
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     title={item.label}
-                    className={`min-h-[38px] rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
+                    className={`group min-h-[38px] rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
                       isActive
-                        ? 'px-3.5 bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold border border-[var(--line)]'
+                        ? 'px-3.5 bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
                         : 'w-[38px] px-0 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]/70'
                     }`}
                   >
-                    <Icon
+                    <AnimatedIcon
+                      icon={Icon}
+                      motion={isActive ? 'pop' : item.motion}
+                      hoverOnly={!isActive}
                       strokeWidth={isActive ? 2.15 : 1.75}
                       className={`w-[17px] h-[17px] shrink-0 ${
                         isActive ? 'text-[var(--brand)]' : ''
                       }`}
-                      aria-hidden="true"
                     />
                     {isActive && (
                       <span className="text-xs whitespace-nowrap ml-1.5 animate-fade-in">
@@ -187,26 +190,26 @@ export const Header: React.FC<HeaderProps> = ({
               })}
             </nav>
 
-            {/* Zone 3: Icon-Only Utilities + Search Trigger */}
+            {/* Zone 3: Animated Icon Utilities + Search Trigger */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
               <button
                 type="button"
                 onClick={() => setIsSearchOpen(true)}
                 aria-label={t.home.heroSearchPlaceholder}
                 title={t.home.heroSearchPlaceholder}
-                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
-                <Search className="w-[17px] h-[17px]" aria-hidden="true" />
+                <AnimatedIcon icon={Search} motion="pop" hoverOnly className="w-[17px] h-[17px]" />
               </button>
 
               <button
                 type="button"
                 onClick={toggleLang}
-                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 title={lang === 'en' ? t.profile.languageBn : t.profile.languageEn}
                 aria-label={t.profile.language}
               >
-                <Globe className="w-[17px] h-[17px]" aria-hidden="true" />
+                <AnimatedIcon icon={Globe} motion="sway" hoverOnly className="w-[17px] h-[17px]" />
               </button>
 
               <button
@@ -214,12 +217,12 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={toggleTheme}
                 aria-label={isDark ? t.profile.lightTheme : t.profile.darkTheme}
                 title={isDark ? t.profile.lightTheme : t.profile.darkTheme}
-                className="w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 {isDark ? (
-                  <Sun className="w-[17px] h-[17px] text-amber-400" aria-hidden="true" />
+                  <AnimatedIcon icon={Sun} motion="sway" hoverOnly className="w-[17px] h-[17px] text-amber-400" />
                 ) : (
-                  <Moon className="w-[17px] h-[17px]" aria-hidden="true" />
+                  <AnimatedIcon icon={Moon} motion="sway" hoverOnly className="w-[17px] h-[17px]" />
                 )}
               </button>
 
@@ -228,11 +231,11 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onNavigate('upload')}
                 aria-label={t.nav.upload}
                 title={t.nav.upload}
-                className={`min-h-[36px] rounded-full inline-flex items-center justify-center bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 cursor-pointer ${
+                className={`group min-h-[36px] rounded-full inline-flex items-center justify-center bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 cursor-pointer ${
                   isUploadActive ? 'px-3.5' : 'w-9 px-0'
                 }`}
               >
-                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <AnimatedIcon icon={Upload} motion="float" hoverOnly className="w-4 h-4 shrink-0" />
                 {isUploadActive && (
                   <span className="text-xs font-semibold whitespace-nowrap ml-1.5 animate-fade-in">
                     {t.nav.upload}
@@ -248,7 +251,7 @@ export const Header: React.FC<HeaderProps> = ({
                   aria-label={user.display_name}
                   className={`ml-0.5 rounded-full inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                     currentTab === 'profile'
-                      ? 'pl-1 pr-2.5 py-0.5 bg-[var(--surface-subtle)] border border-[var(--brand)]'
+                      ? 'pl-1 pr-2.5 py-0.5 bg-[var(--surface-subtle)]'
                       : 'p-0.5 hover:opacity-90'
                   }`}
                 >
@@ -257,10 +260,10 @@ export const Header: React.FC<HeaderProps> = ({
                       src={user.avatar_url}
                       alt={user.display_name}
                       referrerPolicy="no-referrer"
-                      className="w-7 h-7 rounded-full object-cover border border-[var(--line)] shrink-0"
+                      className="w-7 h-7 rounded-full object-cover shrink-0"
                     />
                   ) : (
-                    <div className="w-7 h-7 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--ink)] font-semibold text-xs flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold text-xs flex items-center justify-center shrink-0">
                       {user.display_name?.charAt(0) || user.username?.charAt(0) || <User className="w-3.5 h-3.5" />}
                     </div>
                   )}
@@ -276,9 +279,9 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => openAuthModal('signin')}
                   aria-label={t.profile.login}
                   title={t.profile.login}
-                  className="w-9 h-9 rounded-full text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="group w-9 h-9 rounded-full text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
-                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <AnimatedIcon icon={LogIn} motion="bounce" hoverOnly className="w-4 h-4" />
                 </button>
               )}
             </div>

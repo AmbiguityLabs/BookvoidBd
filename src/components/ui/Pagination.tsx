@@ -5,7 +5,9 @@
  */
 
 import React from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
+import { AnimatedIcon } from './AnimatedIcon';
 
 interface PaginationProps {
   currentPage: number;
@@ -58,7 +60,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   return (
     <nav
       aria-label={lang === 'bn' ? 'পৃষ্ঠা নেভিগেশন' : 'Pagination Navigation'}
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-6 pb-2 border-t border-[var(--line)]/60 ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-5 pb-2 border-t border-[var(--line-subtle)] ${className}`}
     >
       {/* Information text */}
       <div className="text-xs sm:text-sm text-[var(--muted)] tabular-nums">
@@ -93,15 +95,13 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasPrevPage}
           onClick={() => hasPrevPage && onPageChange(currentPage - 1)}
           aria-label={lang === 'bn' ? 'আগের পাতা' : 'Previous page'}
-          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`group min-h-[36px] px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
             hasPrevPage
-              ? 'bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--brand)] cursor-pointer'
-              : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-50'
+              ? 'bg-[var(--surface-subtle)] hover:bg-[var(--line)]/50 text-[var(--ink)] cursor-pointer'
+              : 'bg-[var(--surface-subtle)]/60 text-[var(--text-muted)] cursor-not-allowed opacity-50'
           }`}
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
-          </svg>
+          <AnimatedIcon icon={ChevronLeft} motion="bounce" hoverOnly className="w-4 h-4" />
           <span>{lang === 'bn' ? 'আগের পাতা' : 'Previous'}</span>
         </button>
 
@@ -113,7 +113,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 return (
                   <span
                     key={`ellipsis-${idx}`}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center text-xs text-[var(--muted)] tabular-nums select-none"
+                    className="min-w-[34px] min-h-[34px] flex items-center justify-center text-xs text-[var(--muted)] tabular-nums select-none"
                   >
                     ...
                   </span>
@@ -129,7 +129,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => onPageChange(pageNum)}
-                  className={`min-w-[38px] min-h-[38px] px-2 rounded-lg text-xs sm:text-sm tabular-nums font-semibold transition-colors cursor-pointer ${
+                  className={`min-w-[36px] min-h-[36px] px-2 rounded-full text-xs sm:text-sm tabular-nums font-semibold transition-colors cursor-pointer ${
                     isActive
                       ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
                       : 'bg-transparent hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
@@ -148,16 +148,14 @@ export const Pagination: React.FC<PaginationProps> = ({
           disabled={!hasNextPage}
           onClick={() => hasNextPage && onPageChange(currentPage + 1)}
           aria-label={lang === 'bn' ? 'পরের পাতা' : 'Next page'}
-          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`group min-h-[36px] px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
             hasNextPage
               ? 'bg-[var(--brand)] hover:opacity-90 text-[var(--brand-ink)] cursor-pointer'
-              : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-50'
+              : 'bg-[var(--surface-subtle)]/60 text-[var(--text-muted)] cursor-not-allowed opacity-50'
           }`}
         >
           <span>{lang === 'bn' ? 'পরের পাতা' : 'Next'}</span>
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-          </svg>
+          <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4" />
         </button>
       </div>
     </nav>

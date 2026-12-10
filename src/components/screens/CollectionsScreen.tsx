@@ -13,12 +13,12 @@ import {
   Layers,
   LayoutGrid,
   ListVideo,
-  Play,
   Plus,
   Search,
   Share2,
   Trash2,
   User,
+  type LucideIcon,
 } from 'lucide-react';
 import type {
   Book,
@@ -59,6 +59,7 @@ import {
 } from '../ui/CollectionCard';
 import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
+import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 
 interface CollectionsScreenProps {
   initialCollectionIdOrSlug?: string | null;
@@ -564,13 +565,13 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         )}
 
         {/* Top Back Bar */}
-        <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
+        <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-3">
           <button
             type="button"
             onClick={backToDirectory}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+            className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <AnimatedIcon icon={ArrowLeft} motion="bounce" hoverOnly className="w-4 h-4" />
             <span>{t.collections.backToCollections}</span>
           </button>
 
@@ -578,9 +579,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             <button
               type="button"
               onClick={handleShareCollection}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
+              className="group inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer"
             >
-              <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
               <span>{t.book.share}</span>
             </button>
           )}
@@ -604,7 +605,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         ) : (
           <>
             {activeCollection.isSamplePreview && (
-              <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3 text-xs text-[var(--muted)] flex items-center justify-between gap-3 flex-wrap">
+              <div className="rounded-xl bg-[var(--surface-subtle)]/65 px-4 py-3 text-xs text-[var(--muted)] flex items-center justify-between gap-3 flex-wrap">
                 <span>{t.collections.samplePreviewNote}</span>
                 <button
                   type="button"
@@ -622,23 +623,24 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               </div>
             )}
 
-            {/* Video-Playlist Inspired 2-Column Split: Left Sticky Playlist Card + Right Episode Queue */}
+            {/* YouTube-Style Frameless 2-Column Playlist Split */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start min-w-0">
-              {/* Left Sticky Playlist Summary Hub */}
-              <aside className="lg:col-span-4 min-w-0 w-full lg:sticky lg:top-20 rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden flex flex-col">
-                <div className="bg-[var(--surface-subtle)] border-b border-[var(--line)]">
+              {/* Left Sticky Playlist Summary (Blended cleanly on --bg) */}
+              <aside className="lg:col-span-4 min-w-0 w-full lg:sticky lg:top-20 flex flex-col gap-4">
+                <div className="rounded-xl overflow-hidden bg-[var(--surface-subtle)]">
                   <CollectionSpineStack
                     collection={activeCollection}
                     size="lg"
                     showPlaylistOverlay={false}
+                    borderless
                   />
                 </div>
 
-                <div className="p-5 flex flex-col gap-4">
+                <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-2 text-xs text-[var(--muted)] flex-wrap">
                       <span className="font-semibold text-[var(--brand)] inline-flex items-center gap-1">
-                        <ListVideo className="w-3.5 h-3.5" aria-hidden="true" />
+                        <AnimatedIcon icon={ListVideo} motion="float" className="w-3.5 h-3.5" />
                         <span>{getCollectionKindLabel(activeCollection.kind, t)}</span>
                       </span>
                       {activeCollection.author_focus && (
@@ -695,15 +697,16 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     </div>
                   </dl>
 
-                  {/* Primary Playlist Play & Save Actions */}
+                  {/* Primary Playlist Read & Save Actions */}
                   <div className="flex flex-col gap-2 pt-2 border-t border-[var(--line-subtle)]">
                     {primaryBook && (
                       <Button
                         variant="primary"
                         size="md"
                         fullWidth
+                        className="group !rounded-full"
                         onClick={() => handlePlayBook(primaryBook, primaryIdx)}
-                        icon={<Play className="w-4 h-4 fill-current" />}
+                        icon={<AnimatedIcon icon={BookOpen} motion="flutter" className="w-4 h-4" />}
                       >
                         {isResuming
                           ? t.collections.continuePart(formatNumber(primaryIdx + 1))
@@ -716,8 +719,17 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         variant="secondary"
                         size="sm"
                         fullWidth
+                        className="group !rounded-full"
                         onClick={handleToggleSave}
-                        icon={<Bookmark className={`w-4 h-4 ${activeCollection.i_saved ? 'fill-current text-[var(--brand)]' : ''}`} />}
+                        icon={
+                          <AnimatedIcon
+                            icon={Bookmark}
+                            motion={activeCollection.i_saved ? 'pop' : 'wiggle'}
+                            hoverOnly={!activeCollection.i_saved}
+                            fill={activeCollection.i_saved ? 'currentColor' : 'none'}
+                            className={`w-4 h-4 ${activeCollection.i_saved ? 'text-[var(--brand)]' : ''}`}
+                          />
+                        }
                       >
                         {activeCollection.i_saved
                           ? t.collections.savedCollection
@@ -732,8 +744,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="group"
                         onClick={() => setIsAddBookOpen(true)}
-                        icon={<Plus className="w-3.5 h-3.5" />}
+                        icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />}
                       >
                         {t.collections.addBookBtn}
                       </Button>
@@ -754,11 +767,12 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="group"
                         onClick={() => {
                           setEditingCollection(activeCollection);
                           setIsFormOpen(true);
                         }}
-                        icon={<Edit3 className="w-3.5 h-3.5" />}
+                        icon={<AnimatedIcon icon={Edit3} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />}
                       >
                         {t.collections.editCollection}
                       </Button>
@@ -766,8 +780,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="group"
                         onClick={() => setIsDeleteModalOpen(true)}
-                        icon={<Trash2 className="w-3.5 h-3.5 text-[var(--danger)]" />}
+                        icon={<AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-[var(--danger)]" />}
                       >
                         {t.collections.deleteCollection}
                       </Button>
@@ -776,9 +791,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 </div>
               </aside>
 
-              {/* Right Column: Numbered Playlist Queue */}
+              {/* Right Column: Numbered Playlist Queue (Frameless directly on --bg) */}
               <section className="lg:col-span-8 min-w-0 w-full flex flex-col gap-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line-subtle)] pb-3">
                   <div className="flex items-baseline gap-2.5">
                     <h2 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)]">
                       {t.collections.playlistQueue}
@@ -789,10 +804,12 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   </div>
 
                   {items.length > 4 && (
-                    <div className="relative w-full sm:w-56">
-                      <Search
+                    <div className="group relative w-full sm:w-56">
+                      <AnimatedIcon
+                        icon={Search}
+                        motion="pop"
+                        hoverOnly
                         className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
                       />
                       <input
                         type="search"
@@ -800,7 +817,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         onChange={(e) => setPlaylistFilter(e.target.value)}
                         placeholder={t.collections.searchInPlaylist}
                         aria-label={t.collections.searchInPlaylist}
-                        className="w-full min-h-[36px] pl-8 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-xs focus:outline-hidden focus:border-[var(--brand)]"
+                        className="w-full min-h-[36px] pl-8 pr-3 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-xs focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
                       />
                     </div>
                   )}
@@ -820,7 +837,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     onAction={() => setPlaylistFilter('')}
                   />
                 ) : (
-                  <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] divide-y divide-[var(--line)] overflow-hidden">
+                  <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
                     {filteredPlaylistItems.map(({ item, idx }) => {
                       const bk = item.book;
                       if (!bk) return null;
@@ -831,10 +848,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       return (
                         <div
                           key={item.book_id}
-                          className={`p-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 transition-colors ${
+                          className={`py-3.5 px-2 -mx-2 rounded-xl flex flex-col gap-3 transition-colors ${
                             isActivePart
-                              ? 'bg-[var(--brand)]/[0.04]'
-                              : 'hover:bg-[var(--surface-subtle)]/40'
+                              ? 'bg-[var(--brand)]/[0.05]'
+                              : 'hover:bg-[var(--surface-subtle)]/45'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-3 sm:gap-4">
@@ -850,7 +867,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handlePlayBook(bk, idx)}
-                                className="w-11 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden border border-[var(--line)] shrink-0 cursor-pointer group relative"
+                                className="w-11 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth shrink-0 cursor-pointer group relative"
                                 aria-label={`${t.home.readNow}: ${bk.title}`}
                               >
                                 <BookCoverVisual book={bk} size="sm" />
@@ -918,13 +935,13 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                     }
                                     aria-label={t.collections.editItemMeta}
                                     title={t.collections.editItemMeta}
-                                    className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+                                    className={`group w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                                       isEditingThis
-                                        ? 'border-[var(--brand)] bg-[var(--brand)]/10 text-[var(--brand)]'
-                                        : 'border-[var(--line)] text-[var(--ink)] hover:border-[var(--brand)]'
+                                        ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
+                                        : 'bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
                                     }`}
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <AnimatedIcon icon={Edit3} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
                                   </button>
                                   {!playlistFilter.trim() && (
                                     <>
@@ -934,9 +951,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                         onClick={() => handleMoveBook(idx, -1)}
                                         aria-label={t.collections.moveUp}
                                         title={t.collections.moveUp}
-                                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                        className="group w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink)] hover:text-[var(--brand)] disabled:opacity-35 cursor-pointer"
                                       >
-                                        <ArrowUp className="w-3.5 h-3.5" />
+                                        <AnimatedIcon icon={ArrowUp} motion="float" hoverOnly className="w-3.5 h-3.5" />
                                       </button>
                                       <button
                                         type="button"
@@ -944,9 +961,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                         onClick={() => handleMoveBook(idx, 1)}
                                         aria-label={t.collections.moveDown}
                                         title={t.collections.moveDown}
-                                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                        className="group w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink)] hover:text-[var(--brand)] disabled:opacity-35 cursor-pointer"
                                       >
-                                        <ArrowDown className="w-3.5 h-3.5" />
+                                        <AnimatedIcon icon={ArrowDown} motion="drop" hoverOnly className="w-3.5 h-3.5" />
                                       </button>
                                     </>
                                   )}
@@ -955,9 +972,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                     onClick={() => handleRemoveBook(item)}
                                     aria-label={t.collections.removeBook}
                                     title={t.collections.removeBook}
-                                    className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
+                                    className="group w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
                                   </button>
                                 </>
                               ) : (
@@ -966,16 +983,16 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handlePlayBook(bk, idx)}
-                                      className="min-h-[34px] px-3 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+                                      className="group min-h-[34px] px-3.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
                                     >
-                                      <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
                                       <span>{t.home.readNow}</span>
                                     </button>
                                   )}
                                   <button
                                     type="button"
                                     onClick={() => onSelectBook(bk)}
-                                    className="hidden sm:inline-flex items-center min-h-[34px] px-3 rounded-lg border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer"
+                                    className="hidden sm:inline-flex items-center min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line)]/50 text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer transition-colors"
                                   >
                                     {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
                                   </button>
@@ -1020,7 +1037,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                   variant="primary"
                                   loading={savingItemMeta}
                                   onClick={() => handleSaveItemMeta(item)}
-                                  icon={<Check className="w-3.5 h-3.5" />}
+                                  icon={<AnimatedIcon icon={Check} motion="pop" className="w-3.5 h-3.5" />}
                                 >
                                   {t.states.save}
                                 </Button>
@@ -1094,8 +1111,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         </div>
       )}
 
-      {/* Editorial Playlist Directory Header */}
-      <section className="flex flex-col gap-5 pb-6 border-b border-[var(--line)] min-w-0">
+      {/* Editorial Playlist Directory Header (Frameless on --bg) */}
+      <section className="flex flex-col gap-5 pb-5 border-b border-[var(--line-subtle)] min-w-0">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 min-w-0">
           <div className="flex flex-col gap-1 max-w-2xl min-w-0">
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)] [text-wrap:balance]">
@@ -1105,10 +1122,12 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto min-w-0">
-            <div className="relative flex-1 min-w-[160px] md:w-[260px]">
-              <Search
+            <div className="group relative flex-1 min-w-[160px] md:w-[260px]">
+              <AnimatedIcon
+                icon={Search}
+                motion="pop"
+                hoverOnly
                 className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
               />
               <input
                 type="search"
@@ -1116,7 +1135,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.collections.searchPlaceholder}
                 aria-label={t.collections.searchPlaceholder}
-                className="w-full min-h-[40px] pl-10 pr-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden focus:border-[var(--brand)]"
+                className="w-full min-h-[40px] pl-10 pr-3 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 transition-colors"
               />
             </div>
 
@@ -1132,27 +1151,26 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 setEditingCollection(null);
                 setIsFormOpen(true);
               }}
-              icon={<Plus className="w-4 h-4" />}
-              className="shrink-0 whitespace-nowrap !min-h-[40px]"
+              icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4" />}
+              className="group shrink-0 whitespace-nowrap !min-h-[40px] !rounded-full"
             >
               {t.collections.newCollection}
             </Button>
           </div>
         </div>
 
-        {/* Icon-First Scope + Playlist Type Filter + Sort */}
+        {/* Borderless Soft Pill Controls + Animated Icons */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 w-full min-w-0">
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
             {/* Scope Toggle: Explore All vs My Booklists */}
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
               {(
                 [
-                  { id: 'public', label: t.collections.scopePublic, icon: Globe },
-                  { id: 'mine', label: t.collections.scopeMine, icon: User },
+                  { id: 'public', label: t.collections.scopePublic, icon: Globe, motion: 'sway' as IconMotion },
+                  { id: 'mine', label: t.collections.scopeMine, icon: User, motion: 'pop' as IconMotion },
                 ] as const
               ).map((sc) => {
                 const active = dirScope === sc.id;
-                const ScopeIcon = sc.icon;
                 return (
                   <button
                     key={sc.id}
@@ -1161,13 +1179,13 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     title={sc.label}
                     aria-pressed={active}
                     onClick={() => setDirScope(sc.id)}
-                    className={`min-h-[34px] py-1 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                    className={`group min-h-[34px] py-1 text-xs font-semibold rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                       active
-                        ? 'px-3 bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
-                        : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'px-3.5 bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
+                        : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    <ScopeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <AnimatedIcon icon={sc.icon} motion={sc.motion} hoverOnly={!active} className="w-3.5 h-3.5 shrink-0" />
                     {active && (
                       <span className="ml-1.5 whitespace-nowrap animate-fade-in">
                         {sc.label}
@@ -1178,22 +1196,22 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               })}
             </div>
 
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
               {(
                 [
-                  { id: 'all', label: t.collections.allKinds, icon: LayoutGrid },
-                  { id: 'series', label: t.collections.kindSeries, icon: Layers },
-                  { id: 'curated', label: t.collections.kindCurated, icon: ListVideo },
-                  { id: 'somogro', label: t.collections.kindSomogro, icon: BookMarked },
-                  { id: 'reading_list', label: t.collections.kindReadingList, icon: Clock },
+                  { id: 'all', label: t.collections.allKinds, icon: LayoutGrid, motion: 'pop' as IconMotion },
+                  { id: 'series', label: t.collections.kindSeries, icon: Layers, motion: 'float' as IconMotion },
+                  { id: 'curated', label: t.collections.kindCurated, icon: ListVideo, motion: 'bounce' as IconMotion },
+                  { id: 'somogro', label: t.collections.kindSomogro, icon: BookMarked, motion: 'flutter' as IconMotion },
+                  { id: 'reading_list', label: t.collections.kindReadingList, icon: Clock, motion: 'sway' as IconMotion },
                 ] as Array<{
                   id: CollectionKind | 'all';
                   label: string;
-                  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                  icon: LucideIcon;
+                  motion: IconMotion;
                 }>
               ).map((tab) => {
                 const active = kindFilter === tab.id;
-                const KindIcon = tab.icon;
                 return (
                   <button
                     key={tab.id}
@@ -1202,15 +1220,17 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     title={tab.label}
                     aria-pressed={active}
                     onClick={() => setKindFilter(tab.id)}
-                    className={`min-h-[34px] py-1 text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                    className={`group min-h-[34px] py-1 text-xs font-semibold rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                       active
-                        ? 'px-3 bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                        : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'px-3.5 bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
+                        : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    <KindIcon
+                    <AnimatedIcon
+                      icon={tab.icon}
+                      motion={tab.motion}
+                      hoverOnly={!active}
                       className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`}
-                      aria-hidden={true}
                     />
                     {active && (
                       <span className="ml-1.5 whitespace-nowrap animate-fade-in">
@@ -1223,20 +1243,20 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg w-fit max-w-full min-w-0">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
             {(
               [
-                { id: 'popular', label: t.collections.sortPopular, icon: Bookmark },
-                { id: 'newest', label: t.collections.sortNewest, icon: Clock },
-                { id: 'books', label: t.collections.sortBooks, icon: BookOpen },
+                { id: 'popular', label: t.collections.sortPopular, icon: Bookmark, motion: 'pop' as IconMotion },
+                { id: 'newest', label: t.collections.sortNewest, icon: Clock, motion: 'sway' as IconMotion },
+                { id: 'books', label: t.collections.sortBooks, icon: BookOpen, motion: 'flutter' as IconMotion },
               ] as Array<{
                 id: 'popular' | 'newest' | 'books';
                 label: string;
-                icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+                icon: LucideIcon;
+                motion: IconMotion;
               }>
             ).map((s) => {
               const active = sortBy === s.id;
-              const SortIcon = s.icon;
               return (
                 <button
                   key={s.id}
@@ -1245,15 +1265,17 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   title={s.label}
                   aria-pressed={active}
                   onClick={() => setSortBy(s.id)}
-                  className={`min-h-[32px] py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                  className={`group min-h-[32px] py-1 text-xs font-medium rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                     active
-                      ? 'px-2.5 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                      : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'px-3 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <SortIcon
+                  <AnimatedIcon
+                    icon={s.icon}
+                    motion={s.motion}
+                    hoverOnly={!active}
                     className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`}
-                    aria-hidden={true}
                   />
                   {active && (
                     <span className="ml-1.5 whitespace-nowrap animate-fade-in">
@@ -1268,7 +1290,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       </section>
 
       {isSampleMode && (
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3 text-xs text-[var(--muted)] flex items-center justify-between gap-3 flex-wrap">
+        <div className="rounded-xl bg-[var(--surface-subtle)]/75 px-4 py-3 text-xs text-[var(--muted)] flex items-center justify-between gap-3 flex-wrap">
           <span>{t.collections.samplePreviewNote}</span>
           <button
             type="button"
@@ -1296,7 +1318,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       ) : loadingDir ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="h-72 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] shimmer-paper" />
+            <div key={n} className="h-64 rounded-xl bg-[var(--surface-subtle)] shimmer-paper" />
           ))}
         </div>
       ) : dirError ? (
@@ -1316,7 +1338,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         />
       ) : (
         <div className="flex flex-col gap-8">
-          {/* Featured Playlist Exhibition Card */}
+          {/* Featured Playlist Exhibition (Frameless YouTube-style blend) */}
           {featuredLead && (
             <section
               onClick={() => openCollection(featuredLead)}
@@ -1328,17 +1350,18 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   openCollection(featuredLead);
                 }
               }}
-              className="group grid grid-cols-1 md:grid-cols-12 items-stretch rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--brand)] transition-colors overflow-hidden cursor-pointer min-w-0"
+              className="group grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-7 items-center cursor-pointer min-w-0"
             >
-              <div className="md:col-span-5 min-w-0 bg-[var(--surface-subtle)] border-b md:border-b-0 md:border-r border-[var(--line)] flex items-center justify-center">
+              <div className="md:col-span-5 min-w-0 rounded-xl overflow-hidden bg-[var(--surface-subtle)] flex items-center justify-center">
                 <CollectionSpineStack
                   collection={featuredLead}
                   size="lg"
                   showPlaylistOverlay
+                  borderless
                 />
               </div>
 
-              <div className="md:col-span-7 min-w-0 p-6 sm:p-8 flex flex-col justify-between gap-4">
+              <div className="md:col-span-7 min-w-0 flex flex-col justify-between gap-4 py-1">
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums flex-wrap">
                     <span className="font-semibold text-[var(--brand)]">
@@ -1367,7 +1390,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-[var(--line-subtle)] flex items-center justify-between gap-4 text-xs tabular-nums">
+                <div className="pt-3 border-t border-[var(--line-subtle)] flex items-center justify-between gap-4 text-xs tabular-nums">
                   <div className="flex items-center gap-3 text-[var(--muted)]">
                     <span className="font-semibold text-[var(--ink)]">
                       {t.collections.booksCount(formatNumber(featuredLead.book_count))}
@@ -1391,6 +1414,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 <CollectionCard
                   key={coll.id}
                   collection={coll}
+                  frameless
                   onSelect={openCollection}
                 />
               ))}

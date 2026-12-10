@@ -2,8 +2,11 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Bookmark as BookmarkIcon,
   BookOpen,
+  Globe,
   History,
   ListVideo,
+  Lock,
+  Trash2,
   Upload,
   Plus,
   type LucideIcon,
@@ -25,6 +28,7 @@ import {
   clearUserHistory,
   getUserLibraryCounts,
 } from '../../api/supabase';
+import { setBookVisibility, deleteOwnBook } from '../../api/worker';
 import { getMyCollections, createCollection } from '../../api/collections';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -38,6 +42,7 @@ import { Modal } from '../ui/Modal';
 import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
+import { clearPdfCacheForBook } from '../../utils/pdfCache';
 
 interface LibraryScreenProps {
   onSelectBook: (book: Book) => void;
@@ -54,7 +59,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onQuickRead,
   onNavigateToBrowse,
 }) => {
-  const { user, isLoading: authLoading, openAuthModal } = useAuth();
+  const { user, token, isLoading: authLoading, openAuthModal } = useAuth();
   const { t, formatNumber, formatFileSize, formatDate, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('bookmarks');
@@ -68,6 +73,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [myUploads, setMyUploads] = useState<Book[]>([]);
   const [uploadsPage, setUploadsPage] = useState(1);
   const [uploadsHasMore, setUploadsHasMore] = useState(false);
+  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
+  const [deletingUpload, setDeletingUpload] = useState<Book | null>(null);
+  const [deleteInProgress, setDeleteInProgress] = useState(false);
 
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
@@ -206,11 +214,78 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     }
   };
 
+  const handleToggleUploadVisibility = async (book: Book) => {
+    if (!token || visibilityUpdatingId) return;
+    const nextPrivate = !book.is_private;
+    setVisibilityUpdatingId(book.id);
+    try {
+      const res = await setBookVisibility(book.id, nextPrivate, token);
+      const resolvedPrivate = typeof res?.is_private === 'boolean' ? res.is_private : nextPrivate;
+      setMyUploads((prev) =>
+        prev.map((item) => (item.id === book.id ? { ...item, is_private: resolvedPrivate } : item))
+      );
+      showToast(
+        resolvedPrivate
+          ? lang === 'bn'
+            ? `"${book.title}" ব্যক্তিগত করা হয়েছে।`
+            : `"${book.title}" is now private.`
+          : lang === 'bn'
+          ? `"${book.title}" সবার জন্য উন্মুক্ত করা হয়েছে।`
+          : `"${book.title}" is now public.`
+      );
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'দৃশ্যমানতা পরিবর্তন করা যায়নি।' : 'Could not update visibility.'
+        ),
+        4000
+      );
+    } finally {
+      setVisibilityUpdatingId(null);
+    }
+  };
+
+  const handleConfirmDeleteUpload = async () => {
+    if (!token || !deletingUpload || deleteInProgress) return;
+    const target = deletingUpload;
+    setDeleteInProgress(true);
+    try {
+      const res = await deleteOwnBook(target.id, token);
+      if (res && res.deleted === false) {
+        throw new Error('Delete did not complete.');
+      }
+      setMyUploads((prev) => prev.filter((item) => item.id !== target.id));
+      setCounts((prev) => ({ ...prev, uploads: Math.max(0, prev.uploads - 1) }));
+      await clearPdfCacheForBook(target.id, target.sha256);
+      setDeletingUpload(null);
+      showToast(
+        lang === 'bn'
+          ? `"${target.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
+          : `"${target.title}" was permanently deleted.`
+      );
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'বইটি স্থায়ীভাবে মোছা যায়নি।' : 'Could not permanently delete book.'
+        ),
+        4000
+      );
+    } finally {
+      setDeleteInProgress(false);
+    }
+  };
+
   const handlePageChange = (tab: LibraryTab, nextPage: number) => {
     if (tab === 'bookmarks') setBookmarksPage(nextPage);
     else if (tab === 'uploads') setUploadsPage(nextPage);
     else setHistoryPage(nextPage);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   return (
@@ -219,7 +294,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-toast-in"
         >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
@@ -687,6 +762,15 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                                   <span>{b.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
                                   <span aria-hidden="true">·</span>
                                   <span className={`font-semibold ${statusConfig.tone}`}>{statusConfig.label}</span>
+                                  {b.is_private && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        <span>{t.book.privateBadge}</span>
+                                      </span>
+                                    </>
+                                  )}
                                   <span aria-hidden="true">·</span>
                                   <span>{formatFileSize(b.size_bytes)}</span>
                                 </div>
@@ -699,15 +783,49 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                               </div>
                             </div>
 
-                            {b.status === 'approved' && (
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                loading={visibilityUpdatingId === b.id}
+                                disabled={Boolean(visibilityUpdatingId)}
+                                onClick={() => handleToggleUploadVisibility(b)}
+                                icon={
+                                  b.is_private ? (
+                                    <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  )
+                                }
+                              >
+                                {b.is_private
+                                  ? lang === 'bn'
+                                    ? 'পাবলিক'
+                                    : 'Make Public'
+                                  : lang === 'bn'
+                                  ? 'ব্যক্তিগত'
+                                  : 'Make Private'}
+                              </Button>
                               <button
                                 type="button"
-                                onClick={() => onSelectBook(b)}
-                                className="text-xs font-semibold text-[var(--brand)] hover:underline shrink-0 whitespace-nowrap cursor-pointer"
+                                onClick={() => setDeletingUpload(b)}
+                                aria-label={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
+                                title={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
+                                className="min-h-[32px] w-8 rounded-full inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]/70 transition-colors cursor-pointer"
                               >
-                                {lang === 'bn' ? 'বইয়ের পাতা →' : 'View book →'}
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            )}
+                              {b.status === 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectBook(b)}
+                                  className="text-xs font-semibold text-[var(--brand)] hover:underline shrink-0 whitespace-nowrap cursor-pointer"
+                                >
+                                  {lang === 'bn' ? 'বইয়ের পাতা →' : 'View book →'}
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           {b.reject_reason && (
@@ -775,6 +893,42 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           showToast(lang === 'bn' ? 'নতুন বুকলিস্ট তৈরি হয়েছে!' : 'Booklist created!');
         }}
       />
+
+      {/* Permanent Delete Confirmation Modal (POST /book/delete) */}
+      <Modal
+        isOpen={Boolean(deletingUpload)}
+        onClose={() => !deleteInProgress && setDeletingUpload(null)}
+        title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
+        maxWidth="sm"
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
+            {lang === 'bn'
+              ? `"${deletingUpload?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
+              : `"${deletingUpload?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
+          </p>
+          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDeletingUpload(null)}
+              disabled={deleteInProgress}
+            >
+              {t.states.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={deleteInProgress}
+              onClick={handleConfirmDeleteUpload}
+            >
+              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

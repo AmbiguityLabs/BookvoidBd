@@ -68,6 +68,7 @@ const BOOK_LIST_COLUMNS = [
   'rating_count',
   'is_featured',
   'featured_order',
+  'is_private',
   'created_at',
 ].join(', ');
 
@@ -167,7 +168,7 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       const { data: v2Data, error: v2Err } = await supabase.rpc('search_books_v2', rpcParams);
       if (!v2Err && v2Data) {
         searchBooksV2Available = true;
-        return v2Data as Book[];
+        return (v2Data as Book[]).filter((b) => !b.is_private);
       }
       if (isMissingCapabilityError(v2Err)) {
         searchBooksV2Available = false;
@@ -180,7 +181,7 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     if (!hasSubtreeIds) {
       const { data, error } = await supabase.rpc('search_books', rpcParams);
       if (!error && data) {
-        return data as Book[];
+        return (data as Book[]).filter((b) => !b.is_private);
       }
     }
 
@@ -188,7 +189,8 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     let query = supabase
       .from('books')
       .select(BOOK_LIST_COLUMNS)
-      .eq('status', 'approved');
+      .eq('status', 'approved')
+      .eq('is_private', false);
 
     if (categoryIds && categoryIds.length > 0) {
       query = categoryIds.length === 1
@@ -266,7 +268,7 @@ export function getRecentlyAddedBooks(limit = 6): Promise<Book[]> {
         throw res.error;
       }
 
-      return (res.data || []) as Book[];
+      return ((res.data || []) as Book[]).filter((b) => !b.is_private);
     },
     { persistL2: true }
   );
@@ -286,6 +288,7 @@ export async function getTopDownloadedBooks(limit = 6): Promise<Book[]> {
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
+          .eq('is_private', false)
           .order('download_count', { ascending: false })
           .order('view_count', { ascending: false })
           .limit(limit);
@@ -320,7 +323,7 @@ export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
           });
           if (!error && data && data.length > 0) {
             trendingRpcAvailable = true;
-            return data as Book[];
+            return (data as Book[]).filter((b) => !b.is_private);
           }
           if (isMissingCapabilityError(error)) {
             trendingRpcAvailable = false;
@@ -331,6 +334,7 @@ export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
+          .eq('is_private', false)
           .order('download_count', { ascending: false })
           .limit(limit);
 
@@ -359,6 +363,7 @@ export async function getFeaturedBooks(): Promise<Book[]> {
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
+          .eq('is_private', false)
           .eq('is_featured', true)
           .order('featured_order', { ascending: true })
           .limit(6);
@@ -370,6 +375,7 @@ export async function getFeaturedBooks(): Promise<Book[]> {
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
+          .eq('is_private', false)
           .order('created_at', { ascending: false })
           .limit(4);
 
@@ -427,6 +433,7 @@ export function getCategories(): Promise<Category[]> {
           .from('books')
           .select('category, category_id')
           .eq('status', 'approved')
+          .eq('is_private', false)
           .limit(1000);
 
         if (bookCats && bookCats.length > 0) {
@@ -618,7 +625,7 @@ export async function getRelatedBooks(bookId: string, limit = 4): Promise<Book[]
           });
           if (!error && data) {
             relatedRpcAvailable = true;
-            return data as Book[];
+            return (data as Book[]).filter((b) => !b.is_private);
           }
           if (isMissingCapabilityError(error)) {
             relatedRpcAvailable = false;
@@ -632,6 +639,7 @@ export async function getRelatedBooks(bookId: string, limit = 4): Promise<Book[]
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('status', 'approved')
+          .eq('is_private', false)
           .neq('id', bookId)
           .eq('category', book.category)
           .limit(limit);
@@ -1978,7 +1986,8 @@ export async function getPublicUploaderBooks(
           .from('books')
           .select(BOOK_LIST_COLUMNS)
           .eq('uploader_id', userId)
-          .eq('status', 'approved');
+          .eq('status', 'approved')
+          .eq('is_private', false);
 
         if (safeQ) {
           query = query.or(`title.ilike.%${safeQ}%,category.ilike.%${safeQ}%`);
@@ -2016,7 +2025,8 @@ export async function getPublicUploaderStats(userId: string): Promise<{
           .from('books')
           .select('download_count')
           .eq('uploader_id', userId)
-          .eq('status', 'approved');
+          .eq('status', 'approved')
+          .eq('is_private', false);
 
         if (error) throw error;
         if (!data) return { totalBooks: 0, totalDownloads: 0 };

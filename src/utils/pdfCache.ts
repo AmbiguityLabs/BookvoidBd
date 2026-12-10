@@ -1,6 +1,6 @@
 /**
- * IndexedDB Device Cache for PDFGate v4.9.1
- * Stores 1 MB aligned PDF byte-range chunks keyed by `${book_id}:${sha256}`.
+ * IndexedDB Device Cache for PDFGate v5.1.0
+ * Stores 1 MB aligned PDF byte-range chunks keyed by `sha256` (falling back to `bookId`).
  * Enables near-instant reloads & zero redundant bandwidth while still verifying
  * auth & daily quota via POST /download/ticket before opening a book.
  */
@@ -81,8 +81,11 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 export function makePdfCacheKey(bookId: string, sha256?: string | null): string {
-  const hashPart = (sha256 || 'default').slice(0, 64);
-  return `${bookId}:${hashPart}`;
+  const cleanSha = (sha256 || '').trim();
+  if (cleanSha && cleanSha !== 'default') {
+    return cleanSha.slice(0, 64);
+  }
+  return `book:${bookId}`;
 }
 
 export async function getCachedChunk(
@@ -247,6 +250,71 @@ export async function clearBookPdfCache(cacheKey: string): Promise<void> {
         }
       };
       tx.objectStore(STORE_META).delete(cacheKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Remove all locally cached PDF chunks/metadata matching either bookId or sha256
+ * (used on 403/404 revocation and permanent book deletion).
+ */
+export async function clearPdfCacheForBook(
+  bookId?: string | null,
+  sha256?: string | null
+): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+
+  const candidateKeys = new Set<string>();
+  const cleanSha = (sha256 || '').trim();
+  if (bookId) {
+    candidateKeys.add(makePdfCacheKey(bookId, sha256));
+    candidateKeys.add(`book:${bookId}`);
+    if (cleanSha) candidateKeys.add(`${bookId}:${cleanSha.slice(0, 64)}`);
+    candidateKeys.add(`${bookId}:default`);
+  }
+  if (cleanSha && cleanSha !== 'default') {
+    candidateKeys.add(cleanSha.slice(0, 64));
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction([STORE_CHUNKS, STORE_META], 'readwrite');
+      const metaStore = tx.objectStore(STORE_META);
+      const chunkStore = tx.objectStore(STORE_CHUNKS);
+      const chunkIdx = chunkStore.index('cacheKey');
+
+      const deleteKey = (key: string) => {
+        if (!key) return;
+        const cursorReq = chunkIdx.openKeyCursor(IDBKeyRange.only(key));
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (cursor) {
+            chunkStore.delete(cursor.primaryKey);
+            cursor.continue();
+          }
+        };
+        metaStore.delete(key);
+      };
+
+      const allMetaReq = metaStore.getAll();
+      allMetaReq.onsuccess = () => {
+        const metas = (allMetaReq.result as CachedBookMeta[]) || [];
+        for (const m of metas) {
+          if (
+            (bookId && m.bookId === bookId) ||
+            (cleanSha && cleanSha !== 'default' && m.sha256 === cleanSha)
+          ) {
+            candidateKeys.add(m.cacheKey);
+          }
+        }
+        candidateKeys.forEach(deleteKey);
+      };
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {

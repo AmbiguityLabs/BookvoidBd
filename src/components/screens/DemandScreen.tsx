@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Flame, CheckCircle2 } from 'lucide-react';
+import { Plus, Flame, CheckCircle2, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import type { BookRequest, Category, Book } from '../../types';
 import {
   getTopRequests,
@@ -57,6 +57,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastMsg, showToast] = useToast(4000);
+  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
 
   const loadRequests = useCallback(async (silent = false) => {
     const seq = ++reqSeqRef.current;
@@ -298,7 +299,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-toast-in"
         >
           <span className="text-xs sm:text-sm font-medium">{toastMsg}</span>
         </div>
@@ -473,16 +474,40 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({ onSelectBook }) => {
                       {req.title}
                     </h3>
 
-                    <p className="text-xs text-[var(--muted)] mt-1">
-                      <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
-                      <span className="font-medium text-[var(--ink)]">{req.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}</span>
-                      {req.note && (
-                        <>
-                          <span className="mx-1.5 text-[var(--text-muted)]" aria-hidden="true">·</span>
-                          <span className="italic">{req.note}</span>
-                        </>
+                    <div className="flex flex-col gap-1 mt-1">
+                      <div className="flex items-center gap-2 flex-wrap text-xs text-[var(--muted)]">
+                        <p>
+                          <span className="text-[var(--text-muted)]">{t.book.by}</span>{' '}
+                          <span className="font-medium text-[var(--ink)]">{req.author || (lang === 'bn' ? 'অজ্ঞাত' : 'Unknown')}</span>
+                        </p>
+                        {req.note && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedNotes((prev) => ({
+                                ...prev,
+                                [req.id]: !prev[req.id],
+                              }))
+                            }
+                            aria-expanded={!!expandedNotes[req.id]}
+                            title={lang === 'bn' ? 'নোট দেখুন' : 'View note'}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--brand)] transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3 h-3 shrink-0" />
+                            {expandedNotes[req.id] ? (
+                              <ChevronUp className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3 shrink-0" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      {req.note && expandedNotes[req.id] && (
+                        <p className="text-xs text-[var(--muted)] italic leading-relaxed animate-fade-in">
+                          {req.note}
+                        </p>
                       )}
-                    </p>
+                    </div>
 
                     {/* If fulfilled, direct action to open book */}
                     {req.status === 'fulfilled' && req.fulfilled_book_id && onSelectBook && (

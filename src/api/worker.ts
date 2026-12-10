@@ -1,7 +1,8 @@
 /**
- * PDFGate v4.9.1 Worker API Integration Client
+ * PDFGate v5.1.0 Worker API Integration Client
  * Base: WORKER_BASE_URL (default: https://e-bookbdbackend.pasamaraooo49.workers.dev)
  * Handles /app/config, /me/quota, /download/ticket, /book/event,
+ * /book/visibility, /book/delete,
  * resumable /upload/init -> direct/proxy PUT -> /upload/complete,
  * and /admin/* endpoints.
  */
@@ -22,7 +23,7 @@ import type {
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
   ok: true,
-  version: 'PDFGate v4.9.1',
+  version: 'PDFGate v5.1.0',
   max_upload_mb: 500,
   proxy_max_mb: 95,
   allow_anon: false,
@@ -227,6 +228,7 @@ export interface UploadInitPayload {
   tag_ids?: number[];
   description?: string;
   cover_url?: string;
+  is_private?: boolean;
   turnstile?: string;
 }
 
@@ -664,13 +666,58 @@ export async function adminRejectBook(
 }
 
 /**
- * Admin only: Permanently delete a book from Supabase, R2, and HF storage.
+ * Owner / Admin: Toggle private/public visibility of a book (POST /book/visibility).
+ */
+export async function setBookVisibility(
+  bookId: string,
+  isPrivate: boolean,
+  token: string
+): Promise<{ ok: boolean; book_id?: string; is_private: boolean }> {
+  const res = await request<{ ok: boolean; book_id?: string; is_private: boolean }>(
+    '/book/visibility',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId, is_private: isPrivate }),
+    },
+    token
+  );
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  invalidate('uploader:', false);
+  invalidate('libcounts', false);
+  return res;
+}
+
+/**
+ * Owner only: Permanently delete own book from Supabase, R2, active tickets, and HF Git/LFS history (POST /book/delete).
+ */
+export async function deleteOwnBook(
+  bookId: string,
+  token: string
+): Promise<{ ok?: boolean; deleted?: boolean; book_id?: string }> {
+  const res = await request<{ ok?: boolean; deleted?: boolean; book_id?: string }>(
+    '/book/delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId }),
+    },
+    token
+  );
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  invalidate('uploader:', false);
+  invalidate('libcounts', false);
+  return res;
+}
+
+/**
+ * Admin only: Permanently delete a book from Supabase, R2, and HF storage (POST /admin/delete).
  */
 export async function adminDeleteBook(
   bookId: string,
   token: string
-): Promise<{ ok: boolean; book_id?: string }> {
-  const res = await request<{ ok: boolean; book_id?: string }>(
+): Promise<{ ok?: boolean; deleted?: boolean; book_id?: string }> {
+  const res = await request<{ ok?: boolean; deleted?: boolean; book_id?: string }>(
     '/admin/delete',
     {
       method: 'POST',
@@ -680,6 +727,8 @@ export async function adminDeleteBook(
   );
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
+  invalidate('uploader:', false);
+  invalidate('libcounts', false);
   return res;
 }
 

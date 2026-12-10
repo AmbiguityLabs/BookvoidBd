@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Calendar, Download, ListVideo, Search, ShieldCheck, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Download, Info, ListVideo, Search, ShieldCheck, X } from 'lucide-react';
 import { getPublicProfile, getPublicUploaderBooks, getPublicUploaderStats } from '../../api/supabase';
 import { getPublicCollectionsByOwner } from '../../api/collections';
 import { useI18n } from '../../context/I18nContext';
@@ -59,6 +59,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [bioExpanded, setBioExpanded] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const headerSeqRef = useRef(0);
@@ -157,6 +158,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
       setSearchQuery('');
       setDebouncedSearch('');
       setCurrentPage(1);
+      setBioExpanded(false);
     }
   }, [isOpen]);
 
@@ -279,15 +281,33 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
               </div>
 
               {profile?.bio && (
-                <div className="flex items-baseline gap-1.5 text-xs text-[var(--muted)] pt-0.5 max-w-2xl">
-                  <p className="line-clamp-2 leading-relaxed">{profile.bio}</p>
+                <div className="flex flex-col gap-1 text-xs text-[var(--muted)] pt-0.5 max-w-2xl">
                   <button
                     type="button"
-                    onClick={() => setActiveTab('about')}
-                    className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
+                    onClick={() => setBioExpanded((prev) => !prev)}
+                    aria-expanded={bioExpanded}
+                    className="inline-flex items-center gap-1.5 self-start font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
                   >
-                    {t.profile.moreBio}
+                    <Info className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                    <span>{lang === 'bn' ? 'পরিচিতি' : 'About'}</span>
+                    {bioExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    )}
                   </button>
+                  {bioExpanded && (
+                    <div className="flex items-baseline gap-1.5 animate-fade-in">
+                      <p className="leading-relaxed">{profile.bio}</p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('about')}
+                        className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        {t.profile.moreBio}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

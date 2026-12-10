@@ -13,14 +13,18 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   Download,
+  Globe,
   Home,
   Image as ImageIcon,
   Info,
   Layers,
   ListVideo,
+  Lock,
   LogOut,
   Monitor,
   Moon,
@@ -50,7 +54,7 @@ import {
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
-import { getMyQuota } from '../../api/worker';
+import { getMyQuota, setBookVisibility, deleteOwnBook } from '../../api/worker';
 import { getMyCollections } from '../../api/collections';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -66,6 +70,7 @@ import type { ImageEditorResult } from '../../utils/image';
 import type { Book, BookCollection, UserQuota } from '../../types';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
+import { clearPdfCacheForBook } from '../../utils/pdfCache';
 
 const UPLOADS_PAGE_SIZE = 12;
 const NOTIFS_PAGE_SIZE = 15;
@@ -113,6 +118,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
   // YouTube-style Channel Tab
   const [channelTab, setChannelTab] = useState<ChannelTab>('home');
+  const [bioExpanded, setBioExpanded] = useState(false);
+  const [guestIntroOpen, setGuestIntroOpen] = useState(false);
 
   // Statistics State
   const [statsLoading, setStatsLoading] = useState(true);
@@ -138,6 +145,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [uploadsPage, setUploadsPage] = useState(1);
   const [uploadsHasMore, setUploadsHasMore] = useState(false);
   const [uploadsLoading, setUploadsLoading] = useState(false);
+  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
+  const [deletingBook, setDeletingBook] = useState<Book | null>(null);
+  const [deleteInProgress, setDeleteInProgress] = useState(false);
   const uploadsSectionRef = useRef<HTMLDivElement>(null);
 
   // Notifications Modal
@@ -653,6 +663,75 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     user?.username?.trim()?.charAt(0)?.toUpperCase() ||
     'ব';
 
+  const handleToggleVisibility = async (book: Book) => {
+    if (!token || visibilityUpdatingId) return;
+    const nextPrivate = !book.is_private;
+    setVisibilityUpdatingId(book.id);
+    try {
+      const res = await setBookVisibility(book.id, nextPrivate, token);
+      const resolvedPrivate = typeof res?.is_private === 'boolean' ? res.is_private : nextPrivate;
+      setUploadedBooks((prev) =>
+        prev.map((item) => (item.id === book.id ? { ...item, is_private: resolvedPrivate } : item))
+      );
+      setSpotlightBook((prev) =>
+        prev && prev.id === book.id ? { ...prev, is_private: resolvedPrivate } : prev
+      );
+      showFeedbackToast(
+        resolvedPrivate
+          ? lang === 'bn'
+            ? `"${book.title}" ব্যক্তিগত করা হয়েছে।`
+            : `"${book.title}" is now private.`
+          : lang === 'bn'
+          ? `"${book.title}" সবার জন্য উন্মুক্ত করা হয়েছে।`
+          : `"${book.title}" is now public.`
+      );
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showFeedbackToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'দৃশ্যমানতা পরিবর্তন করা যায়নি।' : 'Could not update visibility.'
+        )
+      );
+    } finally {
+      setVisibilityUpdatingId(null);
+    }
+  };
+
+  const handleConfirmDeleteOwnBook = async () => {
+    if (!token || !deletingBook || deleteInProgress) return;
+    const target = deletingBook;
+    setDeleteInProgress(true);
+    try {
+      const res = await deleteOwnBook(target.id, token);
+      if (res && res.deleted === false) {
+        throw new Error('Delete did not complete.');
+      }
+      setUploadedBooks((prev) => prev.filter((item) => item.id !== target.id));
+      setSpotlightBook((prev) => (prev && prev.id === target.id ? null : prev));
+      setUploadCount((prev) => (prev !== null ? Math.max(0, prev - 1) : prev));
+      await clearPdfCacheForBook(target.id, target.sha256);
+      setDeletingBook(null);
+      showFeedbackToast(
+        lang === 'bn'
+          ? `"${target.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
+          : `"${target.title}" was permanently deleted.`
+      );
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showFeedbackToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'বইটি স্থায়ীভাবে মোছা যায়নি।' : 'Could not permanently delete book.'
+        )
+      );
+    } finally {
+      setDeleteInProgress(false);
+    }
+  };
+
   const handleFilterChange = (nextFilter: UploadFilter) => {
     setActiveUploadFilter(nextFilter);
     setUploadsPage(1);
@@ -841,7 +920,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       {feedbackToast && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-fade-in"
+          className="fixed top-20 right-4 z-50 bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] px-4 py-2.5 rounded-lg shadow-elevated flex items-center gap-2.5 animate-toast-in"
         >
           <span className="text-xs sm:text-sm font-medium">{feedbackToast}</span>
         </div>
@@ -860,14 +939,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             <AnimatedIcon icon={UserIcon} motion="pop" className="w-8 h-8 text-[var(--brand)]" />
 
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
-                {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
-              </h1>
-              <p className="text-sm text-[var(--muted)] leading-relaxed">
-                {lang === 'bn'
-                  ? 'আপনার আপলোড করা বই, পঠন অগ্রগতি, সংরক্ষিত বুকলিস্ট এবং চ্যানেল প্রোফাইল এক জায়গায় সাজান।'
-                  : 'Curate your uploaded books, booklist playlists, reading history, and public reader channel in one place.'}
-              </p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
+                  {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => setGuestIntroOpen((prev) => !prev)}
+                  aria-expanded={guestIntroOpen}
+                  aria-label={lang === 'bn' ? 'বিস্তারিত' : 'Details'}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    guestIntroOpen
+                      ? 'text-[var(--brand)] bg-[var(--brand)]/10'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+              </div>
+              {guestIntroOpen && (
+                <p className="text-sm text-[var(--muted)] leading-relaxed animate-fade-in">
+                  {lang === 'bn'
+                    ? 'আপনার আপলোড করা বই, পঠন অগ্রগতি, সংরক্ষিত বুকলিস্ট এবং চ্যানেল প্রোফাইল এক জায়গায় সাজান।'
+                    : 'Curate your uploaded books, booklist playlists, reading history, and public reader channel in one place.'}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -1035,22 +1131,42 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 )}
               </div>
 
-              {/* Concise Bio with "...more" jump to About tab */}
-              <div className="flex items-baseline gap-1.5 max-w-2xl text-xs sm:text-sm text-[var(--muted)]">
-                <p className="line-clamp-2 leading-relaxed">
-                  {user.bio
-                    ? user.bio
-                    : lang === 'bn'
-                    ? 'এই পাঠক চ্যানেল সম্পর্কে সংক্ষিপ্ত বিবরণ যোগ করুন।'
-                    : 'Add a short channel description about your reading interests and uploads.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setChannelTab('about')}
-                  className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
-                >
-                  {t.profile.moreBio}
-                </button>
+              {/* Concise Bio — folded initially by default */}
+              <div className="flex flex-col gap-1.5 max-w-2xl text-xs sm:text-sm text-[var(--muted)]">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBioExpanded((prev) => !prev)}
+                    aria-expanded={bioExpanded}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                  >
+                    <Info className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                    <span>{lang === 'bn' ? 'পরিচিতি' : 'About'}</span>
+                    {bioExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
+                </div>
+                {bioExpanded && (
+                  <div className="flex items-baseline gap-2 animate-fade-in">
+                    <p className="leading-relaxed">
+                      {user.bio
+                        ? user.bio
+                        : lang === 'bn'
+                        ? 'এই পাঠক চ্যানেল সম্পর্কে সংক্ষিপ্ত বিবরণ যোগ করুন।'
+                        : 'Add a short channel description about your reading interests and uploads.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setChannelTab('about')}
+                      className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] shrink-0 whitespace-nowrap cursor-pointer"
+                    >
+                      {t.profile.moreBio}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* YouTube-style Action Buttons Row */}
@@ -1304,6 +1420,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         >
                           <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
                             <BookCoverVisual book={b} size="md" />
+                            {b.is_private && (
+                              <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-stone-900/85 text-amber-200 text-[10px] font-semibold z-20 inline-flex items-center gap-1 backdrop-blur-xs">
+                                <Lock className="w-2.5 h-2.5" />
+                                <span>{t.book.privateBadge}</span>
+                              </span>
+                            )}
                             {b.status !== 'approved' && (
                               <span
                                 className={`absolute top-2 left-3 px-2 py-0.5 rounded text-[10px] font-semibold z-20 ${
@@ -1609,6 +1731,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                                     {lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected'}
                                   </span>
                                 )}
+                                {b.is_private && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    <span>{t.book.privateBadge}</span>
+                                  </span>
+                                )}
                               </div>
 
                               <h3 className="text-sm sm:text-base font-bold font-display text-[var(--ink)] line-clamp-2 leading-snug">
@@ -1638,20 +1766,58 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             </div>
                           )}
 
-                          <div className="pt-2 border-t border-[var(--line-subtle)] flex items-center justify-end gap-2">
-                            {b.status === 'approved' && onSelectBook && (
-                              <Button variant="primary" size="sm" onClick={() => onSelectBook(b)}>
-                                {lang === 'bn' ? 'বইটি পড়ুন' : 'Open Book'}
-                              </Button>
-                            )}
-                            {b.status === 'rejected' && (
-                              <a
-                                href="#/upload"
-                                className="inline-flex items-center justify-center px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line-subtle)] text-[var(--ink)] transition-colors"
+                          <div className="pt-2 border-t border-[var(--line-subtle)] flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                loading={visibilityUpdatingId === b.id}
+                                disabled={Boolean(visibilityUpdatingId)}
+                                onClick={() => handleToggleVisibility(b)}
+                                icon={
+                                  b.is_private ? (
+                                    <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  )
+                                }
                               >
-                                {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
-                              </a>
-                            )}
+                                {b.is_private
+                                  ? lang === 'bn'
+                                    ? 'পাবলিক করুন'
+                                    : 'Make Public'
+                                  : lang === 'bn'
+                                  ? 'ব্যক্তিগত করুন'
+                                  : 'Make Private'}
+                              </Button>
+
+                              <button
+                                type="button"
+                                onClick={() => setDeletingBook(b)}
+                                aria-label={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
+                                title={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
+                                className="min-h-[32px] w-8 rounded-full inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]/70 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {b.status === 'approved' && onSelectBook && (
+                                <Button variant="primary" size="sm" onClick={() => onSelectBook(b)}>
+                                  {lang === 'bn' ? 'বইটি পড়ুন' : 'Open Book'}
+                                </Button>
+                              )}
+                              {b.status === 'rejected' && (
+                                <a
+                                  href="#/upload"
+                                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] hover:bg-[var(--line-subtle)] text-[var(--ink)] transition-colors"
+                                >
+                                  {lang === 'bn' ? 'পুনরায় আপলোড' : 'Re-upload'}
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </article>
                       ))}
@@ -1914,10 +2080,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               {!quota.unlimited && row.limit > 0 && (
                                 <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                                   <div
-                                    className={`h-full rounded-full transition-all ${
+                                    className={`h-full w-full origin-left rounded-full transition-transform duration-200 ease-out ${
                                       pct >= 90 ? 'bg-[var(--danger)]' : 'bg-[var(--brand)]'
                                     }`}
-                                    style={{ width: `${pct}%` }}
+                                    style={{ transform: `scaleX(${Math.max(0, Math.min(100, pct)) / 100})` }}
                                   />
                                 </div>
                               )}
@@ -2251,6 +2417,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               )}
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* ===================================================================== */}
+      {/* PERMANENT DELETE CONFIRMATION MODAL (POST /book/delete)               */}
+      {/* ===================================================================== */}
+      <Modal
+        isOpen={Boolean(deletingBook)}
+        onClose={() => !deleteInProgress && setDeletingBook(null)}
+        title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
+        maxWidth="sm"
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
+            {lang === 'bn'
+              ? `"${deletingBook?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
+              : `"${deletingBook?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
+          </p>
+          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDeletingBook(null)}
+              disabled={deleteInProgress}
+            >
+              {t.states.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={deleteInProgress}
+              onClick={handleConfirmDeleteOwnBook}
+            >
+              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

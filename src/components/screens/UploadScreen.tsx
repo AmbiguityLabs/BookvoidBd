@@ -51,6 +51,10 @@ import {
   Check,
   Upload,
   Plus,
+  FileText,
+  ChevronDown,
+  ChevronUp,
+  Lock,
 } from 'lucide-react';
 import type { Category, Book, UploadCompleteResponse } from '../../types';
 
@@ -87,6 +91,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [author, setAuthor] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
+  const [showDescInput, setShowDescInput] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [rightsConfirmed, setRightsConfirmed] = useState(true);
   const [autoApproveAsAdmin, setAutoApproveAsAdmin] = useState(true);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -438,7 +444,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       if (existingSession.meta.title) setTitle(existingSession.meta.title);
       if (existingSession.meta.author) setAuthor(existingSession.meta.author);
       if (existingSession.meta.category) setCategory(existingSession.meta.category);
-      if (existingSession.meta.description) setDescription(existingSession.meta.description);
+      if (existingSession.meta.description) {
+        setDescription(existingSession.meta.description);
+        setShowDescInput(true);
+      }
+      if (typeof existingSession.meta.isPrivate === 'boolean') {
+        setIsPrivate(existingSession.meta.isPrivate);
+      }
       setIsHashing(false);
       setHashProgress(100);
       return;
@@ -653,6 +665,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               category_id: catId,
               description: description.trim() || undefined,
               cover_url: coverPublicUrl,
+              is_private: Boolean(user && isPrivate),
               turnstile: uploadTurnstile,
             },
             token
@@ -709,6 +722,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             category: resolvedCatName,
             description: description.trim() || undefined,
             coverPublicUrl,
+            isPrivate: Boolean(user && isPrivate),
           },
           savedAt: Date.now(),
         };
@@ -889,6 +903,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setTitle('');
     setAuthor('');
     setDescription('');
+    setIsPrivate(false);
     setFormErrors({});
     setStep('form');
     setPhase('preparing');
@@ -962,8 +977,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {lang === 'bn'
-                    ? 'অসম্পূর্ণ আপলোড পাওয়া গেছে — একই ফাইল বাছাই করলে যেখান থেকে থেমেছিল সেখান থেকেই চালু হবে'
-                    : 'Interrupted upload found — re-select the same PDF to resume where you left off'}
+                    ? 'অসম্পূর্ণ আপলোড'
+                    : 'Incomplete uploads'}
                 </span>
               </div>
               {savedSessions.slice(0, 2).map((s) => {
@@ -1044,7 +1059,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {/* File Picker Card with Tactile Paper Styling */}
           <div
             onClick={() => fileInputRef.current?.click()}
-            className={`group border-2 border-dashed folio-leaf p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 ${
+            className={`group border-2 border-dashed folio-leaf p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors duration-150 ${
               file
                 ? 'border-[var(--brand)] bg-[var(--brand)]/5'
                 : 'border-[var(--line)]/80 hover:border-[var(--brand)] folio-blend hover:bg-[var(--surface)]'
@@ -1094,8 +1109,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     </div>
                     <div className="w-full bg-[var(--line)] rounded-full h-1.5 overflow-hidden">
                       <div
-                        className="bg-[var(--brand)] h-full transition-all duration-150 rounded-full"
-                        style={{ width: `${hashProgress}%` }}
+                        className="bg-[var(--brand)] h-full w-full origin-left transition-transform duration-150 rounded-full"
+                        style={{ transform: `scaleX(${Math.max(0, Math.min(100, hashProgress)) / 100})` }}
                       />
                     </div>
                   </div>
@@ -1476,13 +1491,49 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             );
           })()}
 
-          <Textarea
-            label={t.upload?.description || 'Overview & Notes (Optional)'}
-            placeholder={t.upload?.descriptionPlaceholder || 'Brief synopsis, edition details, publication year...'}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={3}
-          />
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDescInput((prev) => !prev)}
+              aria-expanded={showDescInput}
+              className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+              <span>{t.upload?.description || 'Overview & Notes (Optional)'}</span>
+              {showDescInput ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              )}
+            </button>
+            {showDescInput && (
+              <div className="animate-fade-in">
+                <Textarea
+                  label={t.upload?.description || 'Overview & Notes (Optional)'}
+                  placeholder={t.upload?.descriptionPlaceholder || 'Brief synopsis, edition details, publication year...'}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={3}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Private (Only Me) Toggle — only available to logged-in users */}
+          {user && (
+            <div className="pt-1">
+              <Checkbox
+                label={
+                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[var(--ink)] font-medium">
+                    <Lock className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                    <span>{lang === 'bn' ? 'ব্যক্তিগত রাখুন (শুধু আমি দেখতে পাব)' : 'Make Private (Only Me)'}</span>
+                  </span>
+                }
+                checked={isPrivate}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setIsPrivate(e.target.checked)}
+              />
+            </div>
+          )}
 
           {/* Admin Auto-Approve Checkbox if staff */}
           {isAdminOrMod && (

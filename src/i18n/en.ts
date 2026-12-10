@@ -130,6 +130,7 @@ export const en = {
     rejectedWarning: 'Rejected:',
     loginToRead: 'Sign in to read online',
     digitalEdition: 'PDF',
+    privateBadge: 'Private',
   },
   reader: {
     pageOf: (current: number | string, total: number | string) => `${current} / ${total}`,

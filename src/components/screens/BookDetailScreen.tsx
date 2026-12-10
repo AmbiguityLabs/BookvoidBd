@@ -49,6 +49,9 @@ import {
   FolderPlus,
   ArrowLeft,
   ListVideo,
+  ChevronDown,
+  Lock,
+  MessageSquare,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
@@ -117,6 +120,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const downloadHideTimerRef = useRef<number | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isAddToCollectionOpen, setIsAddToCollectionOpen] = useState(false);
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
   // Contributor Public Profile Modal
   const [isUploaderModalOpen, setIsUploaderModalOpen] = useState(false);
@@ -198,7 +202,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   };
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
 
     let active = true;
     setBook(initialBook);
@@ -209,6 +213,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setRelated([]);
     setBookCollections([]);
     setUploaderProfile(null);
+    setIsDescriptionExpanded(false);
 
     // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
     if (initialBook.description === undefined) {
@@ -409,102 +414,15 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       const ticket = await requestPdfTicket(book.id, 'download', token, turnstileToken);
       if (controller.signal.aborted) return;
 
-      const ticketUrl = ticket.url;
-      const resolvedSize = ticket.size_bytes || book.size_bytes || 0;
       const filename = `${ticket.title || book.title || 'book'}.pdf`;
-      // For files > 25 MB, use native browser download directly so PDFGate v4.9.1
-      // resumable Pause & Resume (Accept-Ranges + If-Range + ETag, 12h TTL) works natively.
-      const canStreamInMemory = resolvedSize > 0 && resolvedSize <= 25 * 1024 * 1024;
-      let savedDirectly = false;
-
-      if (canStreamInMemory) {
-        try {
-          setDownloadState({
-            progress: 0.28,
-            statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
-            loadedBytes: 0,
-            totalBytes: book.size_bytes || null,
-          });
-
-          const res = await fetch(ticketUrl, { signal: controller.signal });
-          if (res.ok && res.body) {
-            const headerLen = Number(res.headers.get('content-length') || 0);
-            const expectedTotal = headerLen > 0 ? headerLen : book.size_bytes || 0;
-            const reader = res.body.getReader();
-            const chunks: BlobPart[] = [];
-            let received = 0;
-            let lastUiUpdate = 0;
-
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value) {
-                chunks.push(value);
-                received += value.byteLength;
-
-                const now = performance.now();
-                if (now - lastUiUpdate > 55) {
-                  lastUiUpdate = now;
-                  const frac = expectedTotal > 0
-                    ? Math.min(1, received / expectedTotal)
-                    : 1 - Math.exp(-received / (1024 * 1024));
-                  setDownloadState({
-                    progress: 0.28 + 0.68 * frac,
-                    statusLabel: lang === 'bn' ? 'ডাউনলোড হচ্ছে…' : 'Downloading…',
-                    loadedBytes: received,
-                    totalBytes: expectedTotal > 0 ? expectedTotal : null,
-                  });
-                }
-              }
-            }
-
-            if (controller.signal.aborted) return;
-
-            const blob = new Blob(chunks, {
-              type: res.headers.get('content-type') || 'application/pdf',
-            });
-            const blobUrl = URL.createObjectURL(blob);
-            triggerBrowserSave(blobUrl, filename);
-            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-            savedDirectly = true;
-
-            setDownloadState({
-              progress: 1,
-              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
-              loadedBytes: received,
-              totalBytes: expectedTotal > 0 ? expectedTotal : received,
-            });
-          } else if (res.ok) {
-            const blob = await res.blob();
-            if (controller.signal.aborted) return;
-            const blobUrl = URL.createObjectURL(blob);
-            triggerBrowserSave(blobUrl, filename);
-            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-            savedDirectly = true;
-            setDownloadState({
-              progress: 1,
-              statusLabel: lang === 'bn' ? 'ডাউনলোড সম্পন্ন' : 'Download complete',
-              loadedBytes: blob.size,
-              totalBytes: blob.size,
-            });
-          }
-        } catch (streamErr: any) {
-          if (streamErr?.name === 'AbortError' || controller.signal.aborted) {
-            throw streamErr;
-          }
-          // CORS-restricted storage URL: fall back cleanly to native anchor download
-        }
-      }
-
-      if (!savedDirectly) {
-        triggerBrowserSave(ticketUrl, filename);
-        setDownloadState({
-          progress: 1,
-          statusLabel: lang === 'bn' ? 'ডাউনলোড শুরু হয়েছে' : 'Download started',
-          loadedBytes: book.size_bytes || 0,
-          totalBytes: book.size_bytes || null,
-        });
-      }
+      // Trigger native browser download directly via ticket.url so large PDFs never buffer into JS RAM.
+      triggerBrowserSave(ticket.url, filename);
+      setDownloadState({
+        progress: 1,
+        statusLabel: lang === 'bn' ? 'ডাউনলোড শুরু হয়েছে' : 'Download started',
+        loadedBytes: ticket.size_bytes || book.size_bytes || 0,
+        totalBytes: ticket.size_bytes || book.size_bytes || null,
+      });
 
       downloadHideTimerRef.current = window.setTimeout(() => {
         setDownloadState(null);
@@ -642,7 +560,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       {toastMessage && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated text-xs sm:text-sm font-medium animate-fade-in"
+          className="fixed top-20 right-4 z-50 folio-blend text-[var(--ink)] border border-[var(--line)]/80 px-5 py-2.5 rounded-full shadow-elevated text-xs sm:text-sm font-medium animate-toast-in"
         >
           {toastMessage}
         </div>
@@ -755,11 +673,21 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
           {/* Mobile-only Title/Author right next to the cover */}
           <div className="md:hidden flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
-            {book.category && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] truncate">
-                <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
-                <span className="truncate">{book.category}</span>
-              </span>
+            {(book.category || book.is_private) && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {book.category && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] truncate">
+                    <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{book.category}</span>
+                  </span>
+                )}
+                {book.is_private && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                    <Lock className="w-2.5 h-2.5 shrink-0" />
+                    <span>{lang === 'bn' ? 'ব্যক্তিগত' : 'Private'}</span>
+                  </span>
+                )}
+              </div>
             )}
             <h1 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight leading-snug line-clamp-3">
               {book.title}
@@ -817,11 +745,21 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-4">
           {/* Desktop Title & Metadata */}
           <div className="hidden md:flex flex-col gap-1.5">
-            {book.category && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
-                <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                <span>{book.category}</span>
-              </span>
+            {(book.category || book.is_private) && (
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {book.category && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+                    <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3.5 h-3.5" />
+                    <span>{book.category}</span>
+                  </span>
+                )}
+                {book.is_private && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>{lang === 'bn' ? 'ব্যক্তিগত (শুধু আমি)' : 'Private (Only Me)'}</span>
+                  </span>
+                )}
+              </div>
             )}
             <h1 className="text-2xl lg:text-3xl font-display font-bold text-[var(--ink)] tracking-tight leading-[1.2]">
               {book.title}
@@ -1038,15 +976,28 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             />
           )}
 
-          {/* Description / Synopsis */}
+          {/* Description / Synopsis (Folded initially by default) */}
           {book.description && (
             <div className="flex flex-col gap-2 pt-2 max-w-prose">
-              <h3 className="text-sm font-semibold text-[var(--muted)]">
-                {t.book.description}
-              </h3>
-              <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal">
-                {book.description}
-              </p>
+              <button
+                type="button"
+                onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+                aria-expanded={isDescriptionExpanded}
+                className="group inline-flex items-center gap-2 self-start py-1 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+              >
+                <AnimatedIcon icon={FileText} motion="pop" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <span>{t.book.description}</span>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isDescriptionExpanded ? 'rotate-180' : 'rotate-0'
+                  }`}
+                />
+              </button>
+              {isDescriptionExpanded && (
+                <p className="text-sm sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-line font-normal animate-fade-in">
+                  {book.description}
+                </p>
+              )}
             </div>
           )}
 
@@ -1104,8 +1055,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           <h2 className="text-xl sm:text-2xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.reviews}
           </h2>
-          <span className="text-xs text-[var(--muted)] tabular-nums">
-            {formatNumber(Math.max(book.rating_count || 0, reviews.length))} {lang === 'bn' ? 'টি রিভিউ' : 'reviews'}
+          <span className="inline-flex items-center gap-1 text-xs text-[var(--muted)] tabular-nums">
+            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{formatNumber(Math.max(book.rating_count || 0, reviews.length))}</span>
           </span>
         </div>
 

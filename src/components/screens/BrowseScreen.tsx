@@ -789,11 +789,11 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       {/* Mobile Filter Drawer */}
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/45"
+          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/45 animate-backdrop-in"
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-xs h-full bg-[var(--bg)] border-l border-[var(--line)] p-5 overflow-y-auto flex flex-col justify-between gap-6 shadow-2xl"
+            className="w-full max-w-xs h-full bg-[var(--bg)] border-l border-[var(--line)] p-5 overflow-y-auto flex flex-col justify-between gap-6 shadow-2xl animate-drawer-in-right"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
@@ -805,7 +805,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   type="button"
                   onClick={() => setMobileDrawerOpen(false)}
                   aria-label={t.states.close}
-                  className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  className="touch-press p-2 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -816,7 +816,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(false)}
-              className="w-full min-h-[42px] rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-sm font-semibold cursor-pointer"
+              className="touch-press w-full min-h-[42px] rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-sm font-semibold cursor-pointer"
             >
               {t.browse.done}
             </button>

@@ -52,7 +52,7 @@ export const Modal: React.FC<ModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs transition-opacity"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-backdrop-in"
     >
       {/* Backdrop click */}
       <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
@@ -60,7 +60,7 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Modal / Bottom Sheet Container */}
       <div
         ref={modalRef}
-        className={`relative w-full ${widthClasses} bg-[var(--surface)] text-[var(--ink)] rounded-t-2xl sm:rounded-xl shadow-elevated border border-[var(--line)] max-h-[90vh] flex flex-col overflow-hidden animate-scale-in z-10`}
+        className={`relative w-full ${widthClasses} bg-[var(--surface)] text-[var(--ink)] rounded-t-2xl sm:rounded-xl shadow-elevated border border-[var(--line)] max-h-[90vh] flex flex-col overflow-hidden animate-sheet-up sm:animate-scale-in z-10`}
       >
         {/* Mobile handle indicator */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">

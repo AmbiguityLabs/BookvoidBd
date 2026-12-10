@@ -407,7 +407,7 @@ function MainApp() {
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const handleOpenReader = useCallback((book: Book, playlist?: ReaderPlaylistContext) => {
@@ -482,7 +482,7 @@ function MainApp() {
     setSelectedBook(null);
     setCurrentTab('browse');
     window.location.hash = cat ? `#/browse?cat=${encodeURIComponent(cat)}` : '#/browse';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleTabChange = (tab: string) => {
@@ -505,11 +505,11 @@ function MainApp() {
     }
     setCurrentTab(tab as AppTab);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   return (
-    <div className="min-h-screen w-full min-w-0 overflow-x-clip flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors">
+    <div className="min-h-screen w-full min-w-0 overflow-x-clip flex flex-col bg-[var(--bg)] text-[var(--ink)]">
       {/* Offline Alert if user loses connection */}
       {isOffline && <OfflineBanner />}
 

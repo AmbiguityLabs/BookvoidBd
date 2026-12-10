@@ -27,6 +27,7 @@ export interface SavedUploadSession {
     category: string;
     description?: string;
     coverPublicUrl?: string;
+    isPrivate?: boolean;
   };
   savedAt: number;
 }

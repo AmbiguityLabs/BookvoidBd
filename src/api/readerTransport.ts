@@ -1,18 +1,19 @@
 /**
- * PDFGate v4.9.1 (Optimized) — Hardened Reading API & Strict-Range Transport
+ * PDFGate v5.1.0 (Optimized) — Hardened Reading API & Strict-Range Transport
  *
  * Isolates the 3 most sensitive reading API paths:
  *  1. POST /download/ticket (scope: "read")
  *     - Always retrieves a fresh Supabase JWT (prevents 1h JWT expiry breaking 2h read sessions)
  *     - Single-flight deduplication (concurrent 403/410 chunks share ONE ticket request)
  *     - Zero credential leakage (signed URLs stay strictly in memory)
- *  2. GET /file/:book_id?t=TICKET (Strict HTTP Range streaming)
+ *  2. GET /file/:book_id with X-Read-Ticket header (Strict HTTP Range streaming)
  *     - Explicit closed Range header on every request, strictly <= max_chunk_bytes
  *     - Bounded HTTP concurrency queue (max 3 in-flight range calls)
  *     - Per-request timeout (25s) + jittered exponential retry on 429/5xx/network blip
  *     - Single-flight silent ticket refresh on 401/403/410 (handles 2h expiry & IP/ASN changes)
+ *     - Deletes local IndexedDB cache immediately if /file/:id returns 403/404
  *     - Handles backend-clamped 206 Partial Content safely and aborts oversized 200 OK streams
- *     - Two-tier caching: in-memory hot LRU (8 MB) + persistent IndexedDB (512 KB aligned blocks)
+ *     - Two-tier caching: in-memory hot LRU (8 MB) + persistent IndexedDB (1 MB aligned blocks, sha256 key)
  *  3. POST /book/event (action: "read", last_page)
  *     - Fresh JWT resolution, strict 1..100000 clamping, deduplication, keepalive unload flush
  *     - Lightweight sessionStorage fallback so tab refresh never loses exact page
@@ -20,11 +21,13 @@
 
 import * as pdfjsLib from 'pdfjs-dist';
 import { supabase } from './supabase';
+import { WORKER_BASE_URL } from './config';
 import { requestPdfTicket, reportBookEvent, WorkerApiError } from './worker';
 import { getTurnstileToken } from '../utils/turnstile';
 import { sanitizeReadableDetail } from '../utils/errorMessage';
 import {
   PDF_CACHE_CHUNK_SIZE,
+  clearPdfCacheForBook,
   getCachedChunk,
   putCachedChunk,
 } from '../utils/pdfCache';
@@ -46,6 +49,40 @@ export interface ReaderFatalError {
   message: string;
   requiresAuth?: boolean;
   isQuota?: boolean;
+}
+
+/**
+ * Convert a signed ticket URL (`/file/:book_id?t=TOKEN`) into a clean `/file/:book_id`
+ * URL plus an `X-Read-Ticket` header so tokens never ride on range query strings.
+ */
+export function getCleanReadRequest(
+  ticket: PdfTicketResponse | null | undefined,
+  fallbackBookId?: string
+): { url: string; ticketHeaders: Record<string, string> } {
+  const rawUrl = ticket?.url || '';
+  if (!rawUrl) {
+    return { url: '', ticketHeaders: {} };
+  }
+  try {
+    const parsed = new URL(rawUrl, WORKER_BASE_URL);
+    const ticketToken = ticket?.token || parsed.searchParams.get('t') || '';
+    if (ticketToken) {
+      parsed.searchParams.delete('t');
+      const targetBookId = ticket?.book_id || fallbackBookId;
+      const pathname =
+        targetBookId && parsed.pathname.includes('/file/')
+          ? `/file/${encodeURIComponent(targetBookId)}`
+          : parsed.pathname;
+      const cleanUrl = `${parsed.origin}${pathname}${parsed.search}`;
+      return {
+        url: cleanUrl,
+        ticketHeaders: { 'X-Read-Ticket': ticketToken },
+      };
+    }
+    return { url: parsed.toString(), ticketHeaders: {} };
+  } catch {
+    return { url: rawUrl, ticketHeaders: {} };
+  }
 }
 
 /**
@@ -625,7 +662,10 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
         this.onConnectionState?.('streaming');
 
         try {
-          const url = this.ticketManager.getUrl();
+          const { url, ticketHeaders } = getCleanReadRequest(
+            this.ticketManager.getTicket(),
+            this.bookMeta.bookId
+          );
           if (!url) {
             throw new WorkerApiError(410, 'রিডিং টিকেট পাওয়া যায়নি।');
           }
@@ -633,10 +673,18 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
           const res = await fetch(url, {
             method: 'GET',
             headers: {
+              ...ticketHeaders,
               Range: `bytes=${start}-${clampedEnd}`,
             },
             signal: controller.signal,
           });
+
+          if (res.status === 404) {
+            clearPdfCacheForBook(this.bookMeta.bookId, this.bookMeta.sha256).catch(() => {});
+            const notFoundErr = new WorkerApiError(404, 'এই বইটির পিডিএফ ফাইল সার্ভারে পাওয়া যায়নি।');
+            this.onFatalError?.(notFoundErr);
+            throw notFoundErr;
+          }
 
           // Ticket expired (401/410) OR mobile IP/ASN changed (403) -> single-flight refresh & retry once
           if ((res.status === 401 || res.status === 403 || res.status === 410) && allowTicketRefresh) {
@@ -646,12 +694,22 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
             try {
               await this.ticketManager.acquire(true);
             } catch (refreshErr) {
+              if (
+                refreshErr instanceof WorkerApiError &&
+                (refreshErr.status === 403 || refreshErr.status === 404)
+              ) {
+                clearPdfCacheForBook(this.bookMeta.bookId, this.bookMeta.sha256).catch(() => {});
+              }
               this.onConnectionState?.('error');
               this.onFatalError?.(refreshErr);
               throw refreshErr;
             }
             // Retry with the newly issued ticket outside current retry loop
             return this.fetchRangeBytesDirect(start, clampedEnd);
+          }
+
+          if (res.status === 403) {
+            clearPdfCacheForBook(this.bookMeta.bookId, this.bookMeta.sha256).catch(() => {});
           }
 
           // Transient upstream/rate error -> retry with backoff (respect Retry-After when reasonable)
@@ -731,9 +789,16 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
     const timeoutId = window.setTimeout(() => controller.abort(), RANGE_REQUEST_TIMEOUT_MS);
 
     try {
-      const res = await fetch(this.ticketManager.getUrl(), {
+      const { url, ticketHeaders } = getCleanReadRequest(
+        this.ticketManager.getTicket(),
+        this.bookMeta.bookId
+      );
+      const res = await fetch(url, {
         method: 'GET',
-        headers: { Range: `bytes=${start}-${clampedEnd}` },
+        headers: {
+          ...ticketHeaders,
+          Range: `bytes=${start}-${clampedEnd}`,
+        },
         signal: controller.signal,
       });
 
@@ -741,8 +806,11 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
         if (res.status === 401 || res.status === 403 || res.status === 410) {
           this.ticketManager.clearCachedTicket();
         }
+        if (res.status === 403 || res.status === 404) {
+          clearPdfCacheForBook(this.bookMeta.bookId, this.bookMeta.sha256).catch(() => {});
+        }
         const err = new WorkerApiError(res.status, `টিকেট নবায়নের পরও লোড ব্যর্থ (${res.status})`);
-        if (res.status === 401 || res.status === 403 || res.status === 429) {
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 429) {
           this.onFatalError?.(err);
         }
         throw err;

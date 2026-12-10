@@ -69,6 +69,32 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const prefetchTab = (tab: string) => {
+    switch (tab) {
+      case 'browse':
+        import('../screens/BrowseScreen').catch(() => {});
+        break;
+      case 'collections':
+        import('../screens/CollectionsScreen').catch(() => {});
+        break;
+      case 'demand':
+        import('../screens/DemandScreen').catch(() => {});
+        break;
+      case 'library':
+        import('../screens/LibraryScreen').catch(() => {});
+        break;
+      case 'upload':
+        import('../screens/UploadScreen').catch(() => {});
+        break;
+      case 'profile':
+        import('../screens/ProfileScreen').catch(() => {});
+        break;
+      case 'admin':
+        import('../screens/AdminScreen').catch(() => {});
+        break;
+    }
+  };
+
   const navItems: Array<{ id: string; label: string; icon: LucideIcon; motion: IconMotion }> = [
     { id: 'home', label: t.nav.home, icon: Home, motion: 'bounce' },
     { id: 'browse', label: t.nav.browse, icon: Compass, motion: 'sway' },
@@ -122,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="submit"
               aria-label={t.nav.browse}
-              className="min-h-[40px] px-4 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              className="touch-press min-h-[40px] px-4 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="hidden sm:inline">{t.nav.browse}</span>
               <Search className="w-4 h-4 sm:hidden" aria-hidden="true" />
@@ -133,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setIsSearchOpen(false)}
               aria-label={t.states.close}
               title={t.states.close}
-              className="w-10 h-10 rounded-full border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="touch-press w-10 h-10 rounded-full border border-[var(--line)] bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -144,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('home')}
-              className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display leading-none whitespace-nowrap shrink-0 cursor-pointer hover:text-[var(--brand)] transition-colors"
+              className="touch-press text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)] font-display leading-none whitespace-nowrap shrink-0 cursor-pointer hover:text-[var(--brand)] transition-colors"
             >
               {t.app.name}
             </button>
@@ -162,10 +188,12 @@ export const Header: React.FC<HeaderProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate(item.id)}
+                    onMouseEnter={() => prefetchTab(item.id)}
+                    onFocus={() => prefetchTab(item.id)}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     title={item.label}
-                    className={`group min-h-[38px] rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
+                    className={`group touch-press min-h-[38px] rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
                       isActive
                         ? 'px-3.5 bg-[var(--surface-subtle)] text-[var(--ink)] font-semibold'
                         : 'w-[38px] px-0 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]/70'
@@ -197,7 +225,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => setIsSearchOpen(true)}
                 aria-label={t.home.heroSearchPlaceholder}
                 title={t.home.heroSearchPlaceholder}
-                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group touch-press w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 <AnimatedIcon icon={Search} motion="pop" hoverOnly className="w-[17px] h-[17px]" />
               </button>
@@ -205,7 +233,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={toggleLang}
-                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group touch-press w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 title={lang === 'en' ? t.profile.languageBn : t.profile.languageEn}
                 aria-label={t.profile.language}
               >
@@ -217,7 +245,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={toggleTheme}
                 aria-label={isDark ? t.profile.lightTheme : t.profile.darkTheme}
                 title={isDark ? t.profile.lightTheme : t.profile.darkTheme}
-                className="group w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="group touch-press w-9 h-9 rounded-full text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 {isDark ? (
                   <AnimatedIcon icon={Sun} motion="sway" hoverOnly className="w-[17px] h-[17px] text-amber-400" />
@@ -229,9 +257,12 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('upload')}
+                onMouseEnter={() => prefetchTab('upload')}
+                onFocus={() => prefetchTab('upload')}
+                onTouchStart={() => prefetchTab('upload')}
                 aria-label={t.nav.upload}
                 title={t.nav.upload}
-                className={`group min-h-[36px] rounded-full inline-flex items-center justify-center bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 cursor-pointer ${
+                className={`group touch-press min-h-[36px] rounded-full inline-flex items-center justify-center bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-92 transition-opacity shrink-0 cursor-pointer ${
                   isUploadActive ? 'px-3.5' : 'w-9 px-0'
                 }`}
               >
@@ -247,9 +278,12 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('profile')}
+                  onMouseEnter={() => prefetchTab('profile')}
+                  onFocus={() => prefetchTab('profile')}
+                  onTouchStart={() => prefetchTab('profile')}
                   title={user.display_name}
                   aria-label={user.display_name}
-                  className={`ml-0.5 rounded-full inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                  className={`touch-press ml-0.5 rounded-full inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                     currentTab === 'profile'
                       ? 'pl-1 pr-2.5 py-0.5 bg-[var(--surface-subtle)]'
                       : 'p-0.5 hover:opacity-90'
@@ -279,7 +313,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => openAuthModal('signin')}
                   aria-label={t.profile.login}
                   title={t.profile.login}
-                  className="group w-9 h-9 rounded-full text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="group touch-press w-9 h-9 rounded-full text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
                   <AnimatedIcon icon={LogIn} motion="bounce" hoverOnly className="w-4 h-4" />
                 </button>

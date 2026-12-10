@@ -52,6 +52,7 @@ export interface Book {
   uploader_id: string;
   is_featured: boolean;
   featured_order: number | null;
+  is_private?: boolean;
   view_count: number;
   download_count: number;
   like_count: number;
@@ -326,6 +327,7 @@ export interface PdfTicketResponse {
   max_chunk_bytes?: number;
   device_cache_sec?: number;
   exp?: number;
+  token?: string;
   url: string;
 }
 
@@ -343,6 +345,7 @@ export interface UploadCompleteResponse {
   ok: boolean;
   book_id: string;
   status: BookStatus;
+  is_private?: boolean;
   repo: string;
   path: string;
   size: number;

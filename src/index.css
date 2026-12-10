@@ -253,7 +253,7 @@
 
 @media (hover: hover) {
   .book-cover-depth {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .group:hover .book-cover-depth,
@@ -282,11 +282,11 @@
   pointer-events: none;
 }
 
-/* Compositor-Only Calm Academic Transitions */
+/* Compositor-Only Snappy UI Transitions (<= 200ms) */
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 3px, 0);
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
@@ -295,13 +295,13 @@
 }
 
 .animate-fade-in {
-  animation: fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: fade-in 160ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes scale-in {
   from {
     opacity: 0;
-    transform: scale3d(0.985, 0.985, 1);
+    transform: scale3d(0.97, 0.97, 1);
   }
   to {
     opacity: 1;
@@ -310,7 +310,65 @@
 }
 
 .animate-scale-in {
-  animation: scale-in 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: scale-in 160ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-backdrop-in {
+  animation: backdrop-in 140ms ease-out backwards;
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes drawer-in-right {
+  from {
+    opacity: 0.7;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-drawer-in-right {
+  animation: drawer-in-right 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale3d(0.98, 0.98, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 170ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes hero-slide-next {
@@ -336,20 +394,20 @@
 }
 
 .animate-hero-next {
-  animation: hero-slide-next 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: hero-slide-next 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-hero-prev {
-  animation: hero-slide-prev 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: hero-slide-prev 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Smooth Scroll-Triggered Reveal (compositor-only opacity + transform) */
 .scroll-reveal {
   opacity: 0;
-  transform: translate3d(0, 10px, 0);
+  transform: translate3d(0, 6px, 0);
   transition:
-    opacity 260ms ease-out,
-    transform 260ms ease-out;
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .scroll-reveal-visible {
@@ -365,10 +423,13 @@
   }
 }
 
-/* Subtle Tactile Press */
+/* Immediate Tactile Press */
+.touch-press {
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .touch-press:active {
-  transform: scale(0.99);
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: scale3d(0.98, 0.98, 1);
 }
 
 /* ============================================================================

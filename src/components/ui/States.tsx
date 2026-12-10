@@ -1,5 +1,5 @@
-import React from 'react';
-import { BookOpen, AlertTriangle, RefreshCw, WifiOff } from 'lucide-react';
+import React, { useState } from 'react';
+import { BookOpen, AlertTriangle, RefreshCw, WifiOff, Info } from 'lucide-react';
 import { Button } from './Button';
 import { useI18n } from '../../context/I18nContext';
 import { CircularLoader, Spinner, type CircularLoaderProps } from './CircularLoader';
@@ -87,6 +87,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   icon,
 }) => {
   const { t } = useI18n();
+  const [descOpen, setDescOpen] = useState(false);
   const btnLabel = actionLabel || actionText;
   return (
     <div className="flex flex-col items-center justify-center text-center py-10 px-4 my-2">
@@ -97,11 +98,24 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           <AnimatedIcon icon={BookOpen} motion="flutter" className="w-7 h-7" strokeWidth={1.6} />
         </div>
       )}
-      <h3 className="text-base font-display font-bold text-[var(--ink)]">
-        {title || t.states.emptyTitle}
-      </h3>
-      {description && (
-        <p className="text-xs sm:text-sm text-[var(--muted)] mt-1 max-w-sm">
+      <div className="inline-flex items-center gap-1.5">
+        <h3 className="text-base font-display font-bold text-[var(--ink)]">
+          {title || t.states.emptyTitle}
+        </h3>
+        {description && (
+          <button
+            type="button"
+            onClick={() => setDescOpen((v) => !v)}
+            aria-expanded={descOpen}
+            aria-label={title || t.states.emptyTitle}
+            className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {description && descOpen && (
+        <p className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 max-w-sm animate-fade-in">
           {description}
         </p>
       )}

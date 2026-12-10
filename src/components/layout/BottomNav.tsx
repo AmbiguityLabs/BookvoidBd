@@ -32,6 +32,29 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
     ...(isAdminOrMod ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck, motion: 'pop' as IconMotion }] : []),
   ];
 
+  const prefetchTab = (tab: string) => {
+    switch (tab) {
+      case 'browse':
+        import('../screens/BrowseScreen').catch(() => {});
+        break;
+      case 'collections':
+        import('../screens/CollectionsScreen').catch(() => {});
+        break;
+      case 'demand':
+        import('../screens/DemandScreen').catch(() => {});
+        break;
+      case 'library':
+        import('../screens/LibraryScreen').catch(() => {});
+        break;
+      case 'profile':
+        import('../screens/ProfileScreen').catch(() => {});
+        break;
+      case 'admin':
+        import('../screens/AdminScreen').catch(() => {});
+        break;
+    }
+  };
+
   return (
     <nav
       aria-label={t.nav.mobileAria}
@@ -46,10 +69,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
+              onTouchStart={() => prefetchTab(item.id)}
+              onMouseEnter={() => prefetchTab(item.id)}
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
               title={item.label}
-              className={`group min-h-[44px] h-11 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer min-w-0 ${
+              className={`group touch-press min-h-[44px] h-11 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer min-w-0 ${
                 isActive
                   ? 'flex-[2] px-3 bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
                   : 'flex-1 px-0 text-[var(--muted)] hover:text-[var(--ink)]'

@@ -44,6 +44,7 @@ import {
   CachedStrictRangeTransport,
   ReadTicketManager,
   classifyReaderError,
+  getCleanReadRequest,
   readLocalPageHint,
   readUrlPageHint,
   syncReadingProgress,
@@ -58,6 +59,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
 import {
   PDF_CACHE_CHUNK_SIZE,
+  clearPdfCacheForBook,
   makePdfCacheKey,
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
@@ -388,13 +390,23 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         const resolvedTtl = ticket.device_cache_sec ?? configRef.current.device_cache_sec ?? 604800;
         const maxChunkBytes =
           ticket.max_chunk_bytes || (configRef.current.read.max_chunk_mb || 2) * 1024 * 1024;
+        const readerRangeChunkSize = Math.min(1048576, ticket.max_chunk_bytes || 1048576);
         const cacheKey = makePdfCacheKey(curBook.id, resolvedSha);
+        const cleanReadReq = getCleanReadRequest(ticket, curBook.id);
 
         // Never issue a HEAD roundtrip — if size_bytes is missing, probe strictly via bytes=0-0 Range
-        if (resolvedSize <= 0 && ticket.url) {
+        if (resolvedSize <= 0 && cleanReadReq.url) {
           try {
-            const probeRes = await fetch(ticket.url, { headers: { Range: 'bytes=0-0' } });
+            const probeRes = await fetch(cleanReadReq.url, {
+              headers: {
+                ...cleanReadReq.ticketHeaders,
+                Range: 'bytes=0-0',
+              },
+            });
             await probeRes.body?.cancel().catch(() => {});
+            if (probeRes.status === 403 || probeRes.status === 404) {
+              clearPdfCacheForBook(curBook.id, resolvedSha).catch(() => {});
+            }
             const cr = probeRes.headers.get('Content-Range');
             const totalFromCr = cr && cr.includes('/') ? Number(cr.split('/').pop()) : 0;
             const cl = Number(probeRes.headers.get('Content-Length') || 0);
@@ -466,15 +478,18 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
           loadingTask = pdfjsLib.getDocument({
             range: activeTransport,
+            rangeChunkSize: readerRangeChunkSize,
             disableAutoFetch: true,
             disableStream: true,
-            rangeChunkSize: PDF_CACHE_CHUNK_SIZE,
           });
         } else {
           loadingTask = pdfjsLib.getDocument({
-            url: ticket.url,
+            url: cleanReadReq.url || ticket.url,
+            ...(Object.keys(cleanReadReq.ticketHeaders).length > 0
+              ? { httpHeaders: cleanReadReq.ticketHeaders }
+              : {}),
             ...(ticket.size_bytes ? { length: ticket.size_bytes } : {}),
-            rangeChunkSize: PDF_CACHE_CHUNK_SIZE,
+            rangeChunkSize: readerRangeChunkSize,
             disableAutoFetch: true,
             disableStream: true,
           } as Parameters<typeof pdfjsLib.getDocument>[0]);
@@ -498,8 +513,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
         activeDoc = doc;
 
-        // Resolve exact resume page FIRST: URL (?page=) -> sessionStorage -> server ticket.last_page -> 1
-        const preferred = readUrlPageHint() || readLocalPageHint(curBook.id) || ticket.last_page || 1;
+        // Resolve exact resume page FIRST: URL (?page=) -> server ticket.last_page -> sessionStorage -> 1
+        const preferred = readUrlPageHint() || ticket.last_page || readLocalPageHint(curBook.id) || 1;
         const startPage = Math.max(1, Math.min(doc.numPages, preferred));
 
         // Probe ONLY the resumed target page for initial aspect ratio (never pull page 1 unnecessarily)

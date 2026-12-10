@@ -7,6 +7,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { Book, Report, AdminStats, BookRequest, Category, Profile, SiteSettings } from '../../types';
 import {
+  supabase,
   getPendingBooks,
   getReports,
   getAdminStats,
@@ -26,7 +27,14 @@ import {
   adminResolveReport,
 } from '../../api/supabase';
 import { invalidate } from '../../api/cache';
-import { adminApproveBook, adminRejectBook, adminDeleteBook, requestPdfTicket } from '../../api/worker';
+import {
+  adminApproveBook,
+  adminRejectBook,
+  adminDeleteBook,
+  setBookVisibility,
+  requestPdfTicket,
+} from '../../api/worker';
+import { clearPdfCacheForBook } from '../../utils/pdfCache';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -43,15 +51,18 @@ import { BookCoverVisual } from '../ui/BookCard';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import {
   ArrowUp,
+  BookOpen,
   CheckCircle2,
   Flag,
   Folder,
+  Globe,
+  Lock,
   Plus,
   Settings,
   Users,
 } from 'lucide-react';
 
-type AdminTab = 'approvals' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
+type AdminTab = 'approvals' | 'catalog' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
 
 const ADMIN_PAGE_SIZE = 20;
 
@@ -74,6 +85,14 @@ export const AdminScreen: React.FC = () => {
   const [rejectingBook, setRejectingBook] = useState<Book | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [deletingBook, setDeletingBook] = useState<Book | null>(null);
+  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
+
+  // Catalog management state (all books: public, private, approved, rejected)
+  const [catalogBooks, setCatalogBooks] = useState<Book[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogHasMore, setCatalogHasMore] = useState(false);
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [debouncedCatalogQuery, setDebouncedCatalogQuery] = useState('');
 
   // Requests state
   const [bookRequests, setBookRequests] = useState<BookRequest[]>([]);
@@ -143,16 +162,58 @@ export const AdminScreen: React.FC = () => {
     }
   };
 
+  const handleToggleVisibility = async (book: Book) => {
+    if (!token || visibilityUpdatingId) return;
+    const nextPrivate = !book.is_private;
+    setVisibilityUpdatingId(book.id);
+    try {
+      const res = await setBookVisibility(book.id, nextPrivate, token);
+      const resolvedPrivate = typeof res?.is_private === 'boolean' ? res.is_private : nextPrivate;
+      setPendingBooks((prev) =>
+        prev.map((b) => (b.id === book.id ? { ...b, is_private: resolvedPrivate } : b))
+      );
+      setCatalogBooks((prev) =>
+        prev.map((b) => (b.id === book.id ? { ...b, is_private: resolvedPrivate } : b))
+      );
+      showToast(
+        resolvedPrivate
+          ? lang === 'bn'
+            ? `"${book.title}" ব্যক্তিগত করা হয়েছে।`
+            : `"${book.title}" set to Private.`
+          : lang === 'bn'
+          ? `"${book.title}" পাবলিক করা হয়েছে।`
+          : `"${book.title}" set to Public.`
+      );
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (err: any) {
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'দৃশ্যমানতা পরিবর্তন ব্যর্থ হয়েছে।' : 'Could not update visibility.'
+        )
+      );
+    } finally {
+      setVisibilityUpdatingId(null);
+    }
+  };
+
   const handleConfirmDeleteBook = async () => {
     if (!token || !deletingBook || !isAdmin) return;
+    const target = deletingBook;
     setActionInProgress(true);
     try {
-      await adminDeleteBook(deletingBook.id, token);
-      setPendingBooks((prev) => prev.filter((b) => b.id !== deletingBook.id));
+      const res = await adminDeleteBook(target.id, token);
+      if (res && res.deleted === false) {
+        throw new Error('Delete did not complete.');
+      }
+      setPendingBooks((prev) => prev.filter((b) => b.id !== target.id));
+      setCatalogBooks((prev) => prev.filter((b) => b.id !== target.id));
+      await clearPdfCacheForBook(target.id, target.sha256);
       showToast(
         lang === 'bn'
-          ? `"${deletingBook.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
-          : `"${deletingBook.title}" was permanently deleted.`
+          ? `"${target.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
+          : `"${target.title}" was permanently deleted.`
       );
       setDeletingBook(null);
       window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
@@ -168,6 +229,15 @@ export const AdminScreen: React.FC = () => {
       setActionInProgress(false);
     }
   };
+
+  useEffect(() => {
+    if (catalogQuery === debouncedCatalogQuery) return;
+    const timer = setTimeout(() => {
+      setDebouncedCatalogQuery(catalogQuery);
+      setCatalogPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [catalogQuery, debouncedCatalogQuery]);
 
   useEffect(() => {
     if (userSearchQuery === debouncedUserQuery) return;
@@ -188,6 +258,23 @@ export const AdminScreen: React.FC = () => {
         if (seq !== loadSeqRef.current) return;
         setPendingBooks(books.slice(0, ADMIN_PAGE_SIZE));
         setApprovalsHasMore(books.length > ADMIN_PAGE_SIZE);
+      } else if (tab === 'catalog') {
+        const offset = (catalogPage - 1) * ADMIN_PAGE_SIZE;
+        let query = supabase
+          .from('books')
+          .select('id, title, author, category, size_bytes, sha256, cover_url, status, is_private, download_count, created_at')
+          .order('created_at', { ascending: false })
+          .range(offset, offset + ADMIN_PAGE_SIZE);
+        const safeQ = debouncedCatalogQuery.trim().replace(/[%,()\\*'"`]/g, ' ').trim();
+        if (safeQ) {
+          query = query.or(`title.ilike.%${safeQ}%,author.ilike.%${safeQ}%`);
+        }
+        const { data, error } = await query;
+        if (error) throw error;
+        if (seq !== loadSeqRef.current) return;
+        const rows = (data || []) as unknown as Book[];
+        setCatalogBooks(rows.slice(0, ADMIN_PAGE_SIZE));
+        setCatalogHasMore(rows.length > ADMIN_PAGE_SIZE);
       } else if (tab === 'requests') {
         const offset = (requestsPage - 1) * ADMIN_PAGE_SIZE;
         const reqs = await getTopRequests({
@@ -241,7 +328,7 @@ export const AdminScreen: React.FC = () => {
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [approvalsPage, requestsPage, usersPage, reportsPage, debouncedUserQuery, lang]);
+  }, [approvalsPage, catalogPage, requestsPage, usersPage, reportsPage, debouncedCatalogQuery, debouncedUserQuery, lang]);
 
   useEffect(() => {
     if (!authLoading && isAdminOrMod) {
@@ -547,12 +634,12 @@ export const AdminScreen: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-16 flex flex-col gap-6">
       {/* Toast Notification */}
       {successMsg && (
-        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--brand)] text-[var(--brand-ink)] px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-fade-in">
+        <div role="status" className="fixed top-20 right-4 sm:right-8 z-50 bg-[var(--brand)] text-[var(--brand-ink)] px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-toast-in">
           {successMsg}
         </div>
       )}
       {errorMsg && (
-        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-red-600 text-white px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-fade-in">
+        <div role="alert" className="fixed top-20 right-4 sm:right-8 z-50 bg-red-600 text-white px-5 py-2.5 rounded-full shadow-lg text-sm font-medium animate-toast-in">
           {errorMsg}
         </div>
       )}
@@ -575,6 +662,17 @@ export const AdminScreen: React.FC = () => {
           >
             <AnimatedIcon icon={CheckCircle2} motion="pop" hoverOnly={activeTab !== 'approvals'} className="w-3.5 h-3.5" />
             <span>{t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('catalog')}
+            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'catalog'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly={activeTab !== 'catalog'} className="w-3.5 h-3.5" />
+            <span>{lang === 'bn' ? 'সব বই' : 'All Books'}</span>
           </button>
           <a
             href="#/upload"
@@ -676,9 +774,17 @@ export const AdminScreen: React.FC = () => {
                           <BookCoverVisual book={book} size="sm" />
                         </div>
                         <div className="flex flex-col min-w-0">
-                          <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold">
-                            {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review'}
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold">
+                              {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review'}
+                            </span>
+                            {book.is_private && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                <Lock className="w-2.5 h-2.5" />
+                                <span>{t.book.privateBadge}</span>
+                              </span>
+                            )}
+                          </div>
                           <h3 className="text-base font-bold text-[var(--ink)] truncate font-display">
                             {book.title}
                           </h3>
@@ -691,13 +797,35 @@ export const AdminScreen: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0">
+                      <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 flex-wrap">
                         <Button
                           size="sm"
                           variant="secondary"
                           onClick={() => handleDownloadPendingFile(book)}
                         >
                           {lang === 'bn' ? 'ফাইল ডাউনলোড' : 'Download File'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={visibilityUpdatingId === book.id}
+                          disabled={Boolean(visibilityUpdatingId)}
+                          onClick={() => handleToggleVisibility(book)}
+                          icon={
+                            book.is_private ? (
+                              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            )
+                          }
+                        >
+                          {book.is_private
+                            ? lang === 'bn'
+                              ? 'পাবলিক'
+                              : 'Make Public'
+                            : lang === 'bn'
+                            ? 'ব্যক্তিগত'
+                            : 'Make Private'}
                         </Button>
                         <Button
                           size="sm"
@@ -741,6 +869,124 @@ export const AdminScreen: React.FC = () => {
                   hasPrevPage={approvalsPage > 1}
                   onPageChange={(p) => {
                     setApprovalsPage(p);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  itemsPerPage={ADMIN_PAGE_SIZE}
+                />
+              )}
+            </div>
+          )}
+
+          {/* TAB 1B: All Books Visibility & Permanent Delete */}
+          {activeTab === 'catalog' && (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[var(--line-subtle)]">
+                <span className="font-bold text-sm font-display text-[var(--ink)]">
+                  {lang === 'bn' ? 'সকল বই ও দৃশ্যমানতা নিয়ন্ত্রণ' : 'All Books & Visibility'}
+                </span>
+                <div className="w-full sm:w-72">
+                  <input
+                    type="search"
+                    value={catalogQuery}
+                    onChange={(e) => setCatalogQuery(e.target.value)}
+                    placeholder={lang === 'bn' ? 'বই বা লেখক খুঁজুন...' : 'Search books or authors...'}
+                    aria-label="Search books"
+                    className="w-full px-4 py-1.5 rounded-full bg-[var(--surface-subtle)]/85 text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
+                  />
+                </div>
+              </div>
+
+              {catalogBooks.length === 0 ? (
+                <EmptyState title={t.browse.noResults} />
+              ) : (
+                <div className="divide-y divide-[var(--line-subtle)]">
+                  {catalogBooks.map((book) => (
+                    <div
+                      key={book.id}
+                      className="py-3.5 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/45 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0">
+                          <BookCoverVisual book={book} size="sm" />
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                            <span
+                              className={`font-semibold ${
+                                book.status === 'approved'
+                                  ? 'text-[var(--ok)]'
+                                  : book.status === 'pending'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-[var(--danger)]'
+                              }`}
+                            >
+                              {book.status}
+                            </span>
+                            {book.is_private && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                <Lock className="w-2.5 h-2.5" />
+                                <span>{t.book.privateBadge}</span>
+                              </span>
+                            )}
+                            <span className="text-[var(--text-muted)] tabular-nums">
+                              {formatFileSize(book.size_bytes || 0)}
+                            </span>
+                          </div>
+                          <h3 className="text-sm sm:text-base font-bold text-[var(--ink)] truncate font-display">
+                            {book.title}
+                          </h3>
+                          <p className="text-xs text-[var(--muted)] truncate">
+                            {book.author} · {book.category}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={visibilityUpdatingId === book.id}
+                          disabled={Boolean(visibilityUpdatingId)}
+                          onClick={() => handleToggleVisibility(book)}
+                          icon={
+                            book.is_private ? (
+                              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            )
+                          }
+                        >
+                          {book.is_private
+                            ? lang === 'bn'
+                              ? 'পাবলিক করুন'
+                              : 'Make Public'
+                            : lang === 'bn'
+                            ? 'ব্যক্তিগত করুন'
+                            : 'Make Private'}
+                        </Button>
+                        {isAdmin && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => setDeletingBook(book)}
+                            disabled={actionInProgress}
+                          >
+                            {lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete Permanently'}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(catalogPage > 1 || catalogHasMore) && (
+                <Pagination
+                  currentPage={catalogPage}
+                  hasNextPage={catalogHasMore}
+                  hasPrevPage={catalogPage > 1}
+                  onPageChange={(p) => {
+                    setCatalogPage(p);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   itemsPerPage={ADMIN_PAGE_SIZE}
@@ -1369,10 +1615,10 @@ export const AdminScreen: React.FC = () => {
         title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
       >
         <div className="flex flex-col gap-4">
-          <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
             {lang === 'bn'
-              ? `"${deletingBook?.title || ''}" ডাটাবেস ও স্টোরেজ (Supabase, R2, HF) থেকে স্থায়ীভাবে মুছে ফেলা হবে। এটি আর ফিরিয়ে আনা যাবে না।`
-              : `"${deletingBook?.title || ''}" will be permanently removed from Supabase, R2, and HF storage. This cannot be undone.`}
+              ? `"${deletingBook?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
+              : `"${deletingBook?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
           </p>
           <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
             <Button

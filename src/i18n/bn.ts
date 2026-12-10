@@ -132,6 +132,7 @@ export const bn: TranslationDict = {
     rejectedWarning: 'বাতিল:',
     loginToRead: 'অনলাইনে পড়তে আগে সাইন ইন করুন',
     digitalEdition: 'পিডিএফ',
+    privateBadge: 'ব্যক্তিগত',
   },
   reader: {
     pageOf: (current: number | string, total: number | string) => `${current} / ${total}`,

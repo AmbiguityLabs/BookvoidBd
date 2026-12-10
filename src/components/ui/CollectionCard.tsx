@@ -111,7 +111,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           src={collection.cover_url}
           alt={collection.name}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          className="w-full h-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
         />
         {playlistOverlay}
       </div>
@@ -127,7 +127,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           {/* Back right volume */}
           {covers[2] && (
             <div
-              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)] transition-transform duration-200 group-hover:translate-x-8`}
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden translate-x-7 translate-y-1 rotate-6 opacity-90 bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-8`}
               aria-hidden="true"
             >
               {covers[2].cover_url ? (
@@ -150,7 +150,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           {/* Back left volume */}
           {covers[1] && (
             <div
-              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)] transition-transform duration-200 group-hover:-translate-x-8`}
+              className={`${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-sm overflow-hidden -translate-x-7 translate-y-1 -rotate-6 opacity-95 bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-x-8`}
               aria-hidden="true"
             >
               {covers[1].cover_url ? (
@@ -172,7 +172,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
           {/* Center front volume */}
           <div
-            className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-md overflow-hidden bg-[var(--surface)] transition-transform duration-200 group-hover:-translate-y-0.5`}
+            className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] shadow-md overflow-hidden bg-[var(--surface)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5`}
           >
             {covers[0].cover_url ? (
               <img
@@ -239,7 +239,7 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
       <button
         type="button"
         onClick={() => onSelect(collection)}
-        className="group w-full min-w-0 text-left flex flex-col gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
+        className="group touch-press w-full min-w-0 text-left flex flex-col gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
       >
         <div className="w-full rounded-xl overflow-hidden">
           <CollectionSpineStack collection={collection} size="md" borderless />
@@ -280,7 +280,7 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
     <button
       type="button"
       onClick={() => onSelect(collection)}
-      className="group w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
+      className="group touch-press w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
     >
       <div className="w-full rounded-xl overflow-hidden">
         <CollectionSpineStack collection={collection} size="md" borderless />
@@ -301,12 +301,6 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
           <h3 className="text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors line-clamp-2 leading-snug">
             {collection.name}
           </h3>
-
-          {collection.description && (
-            <p className="text-xs text-[var(--muted)] line-clamp-2 leading-relaxed">
-              {collection.description}
-            </p>
-          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] tabular-nums">

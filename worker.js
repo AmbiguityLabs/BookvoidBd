@@ -29,6 +29,8 @@ const hfConfInflight = new Map();
 const hfSignedCache = new Map();
 const hfResolveInflight = new Map();
 const approvedBookCache = new Map();
+const jwksKeyCache = new Map();
+let jwksInflight = null;
 
 const AUTH_CACHE_MS = 60 * 1000;
 const HF_SIGNED_TTL_MS = 4 * 60 * 1000;
@@ -78,12 +80,13 @@ function conf(env) {
     readSec: parseInt(env.READ_TTL_SEC) || 2 * 3600,
     devCacheSec: Number.isFinite(dc) && dc >= 0 ? dc : 7 * 24 * 3600,
     readStrict: String(env.READ_STRICT_RANGE || "on").toLowerCase() !== "off",
-    readMaxChunk: Math.max(1, parseInt(env.READ_CHUNK_MB) || 4) * 1024 * 1024,
+    readMaxChunk: Math.max(1, parseInt(env.READ_CHUNK_MB) || 2) * 1024 * 1024,
     dlPerDay: limitEnv(env.DL_PER_DAY, 30),
     viewPerDay: limitEnv(env.VIEW_PER_DAY, 100),
     upHour: parseInt(env.UPLOADS_PER_HOUR) || 100,
     upDay: parseInt(env.UPLOADS_PER_DAY) || 1000,
     upUserDay: parseInt(env.UPLOADS_PER_USER_DAY) || 20,
+    r2MaxBytes: Math.max(1, parseInt(env.R2_MAX_MB) || 100) * 1024 * 1024,
     r2Promote: Number.isFinite(parseInt(env.R2_PROMOTE_HITS)) && parseInt(env.R2_PROMOTE_HITS) >= 0 ? parseInt(env.R2_PROMOTE_HITS) : 5,
     r2IdleDays: parseInt(env.R2_IDLE_DAYS) > 0 ? parseInt(env.R2_IDLE_DAYS) : 30,
   };
@@ -197,6 +200,43 @@ async function authUser(req, env, c) {
     return String(parsed.pl.sub);
   }
 
+  // Auto JWKS local verification for ES256 / RS256 Supabase projects
+  if (parsed && parsed.hdr && (parsed.hdr.alg === "ES256" || parsed.hdr.alg === "RS256") && parsed.pl && parsed.pl.sub) {
+    try {
+      const kid = parsed.hdr.kid || parsed.hdr.alg;
+      let keyEntry = jwksKeyCache.get(kid);
+      if (!keyEntry || keyEntry.until <= Date.now()) {
+        if (!jwksInflight) {
+          jwksInflight = (async () => {
+            const jr = await fetch(env.SUPABASE_URL.replace(/\/+$/, "") + "/auth/v1/.well-known/jwks.json");
+            if (!jr.ok) return null;
+            const body = await jr.json();
+            const keys = Array.isArray(body && body.keys) ? body.keys : [];
+            const until = Date.now() + 10 * 60 * 1000;
+            for (const jwk of keys) {
+              const alg = jwk.kty === "EC" ? { name: "ECDSA", namedCurve: jwk.crv || "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+              const k = await crypto.subtle.importKey("jwk", jwk, alg, false, ["verify"]).catch(() => null);
+              if (k) cacheSet(jwksKeyCache, jwk.kid || (jwk.kty === "EC" ? "ES256" : "RS256"), { key: k, kty: jwk.kty, until }, 32);
+            }
+            return true;
+          })().finally(() => { jwksInflight = null; });
+        }
+        await jwksInflight;
+        keyEntry = jwksKeyCache.get(kid) || jwksKeyCache.get(parsed.hdr.alg);
+      }
+      if (keyEntry && keyEntry.key) {
+        const verifyAlg = parsed.hdr.alg === "ES256"
+          ? { name: "ECDSA", hash: "SHA-256" }
+          : { name: "RSASSA-PKCS1-v1_5" };
+        const ok = await crypto.subtle.verify(verifyAlg, keyEntry.key, unb64u(parsed.sig), enc.encode(parsed.signingInput)).catch(() => false);
+        if (!ok) throw new HttpError(401, "লগইন মেয়াদোত্তীর্ণ বা ভুল");
+        return String(parsed.pl.sub);
+      }
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+    }
+  }
+
   const th = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(jwt))))
     .map((x) => x.toString(16).padStart(2, "0"))
     .join("");
@@ -276,11 +316,23 @@ async function hfConfFor(env, c, repo) {
   if (!p) {
     p = (async () => {
       let row = null, qerr = false;
-      try {
-        [row] = await sbGet(env, `hf_accounts?repo=eq.${encodeURIComponent(repo)}&select=token_enc&limit=1`);
-      } catch (e) {
-        qerr = true;
-        console.log("hf_accounts পড়া যায়নি:", String(e).slice(0, 150));
+      const kvKey = "hf:" + repo;
+      if (env.KV) {
+        try {
+          const kvEnc = await env.KV.get(kvKey);
+          if (kvEnc) row = { token_enc: kvEnc };
+        } catch {}
+      }
+      if (!row) {
+        try {
+          [row] = await sbGet(env, `hf_accounts?repo=eq.${encodeURIComponent(repo)}&select=token_enc&limit=1`);
+          if (row && row.token_enc && env.KV) {
+            env.KV.put(kvKey, row.token_enc, { expirationTtl: 3600 }).catch(() => {});
+          }
+        } catch (e) {
+          qerr = true;
+          console.log("hf_accounts পড়া যায়নি:", String(e).slice(0, 150));
+        }
       }
       let token = null;
       if (row) token = await decryptToken(env, row.token_enc);
@@ -414,6 +466,7 @@ async function hfAccountSave(req, env, c) {
     if (!row) throw new HttpError(404, "এই অ্যাকাউন্ট নিবন্ধিত নেই");
   }
   tokenCache.delete(repo);
+  if (env.KV) env.KV.delete("hf:" + repo).catch(() => {});
   return J(200, {
     ok: true,
     repo,
@@ -1425,7 +1478,7 @@ async function ensureInR2(env, c, bid, repo, path) {
     throw new Error(`HF ${hfRes.status}`);
   }
   const size = Number(hfRes.headers.get("Content-Length")) || 0;
-  if (!size) {
+  if (!size || (c.r2MaxBytes > 0 && size > c.r2MaxBytes)) {
     if (hfRes.body) await hfRes.body.cancel().catch(() => {});
     return false;
   }
@@ -1841,9 +1894,12 @@ export default {
           rl_ip: !!env.RL_IP,
           rl_user: !!env.RL_USER,
           r2: !!env.BUCKET,
+          r2_max_mb: Math.floor(c.r2MaxBytes / 1048576),
           r2_promote_hits: c.r2Promote,
           r2_idle_days: c.r2IdleDays,
           r2_evict: (env.R2_EVICT || "on").toLowerCase(),
+          kv: !!env.KV,
+          jwks: true,
           embed: { on: embedCfg(env).on, guest_ready: guestReady(env), page_url: !!bookPageUrl(env, "x") },
           timestamp: new Date().toISOString(),
         }, cors);

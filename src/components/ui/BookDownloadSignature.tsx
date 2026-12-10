@@ -218,7 +218,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="w-full rounded-xl bg-[var(--surface)] border border-[var(--line)] p-4 sm:p-5 flex flex-col gap-3 animate-fade-in"
+      className="w-full rounded-xl bg-[var(--surface-subtle)]/45 p-4 sm:p-5 flex flex-col gap-3 animate-fade-in"
     >
       {/* Inline Scholarly Book-Opening + Inkpot + Dip-Pen Scene */}
       <div className="w-full max-w-[420px] mx-auto">

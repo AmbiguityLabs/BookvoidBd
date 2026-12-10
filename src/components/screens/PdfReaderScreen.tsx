@@ -387,14 +387,20 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         const resolvedAuthor = ticket.author || bookRef.current.author || '';
         const resolvedTtl = ticket.device_cache_sec ?? configRef.current.device_cache_sec ?? 604800;
         const maxChunkBytes =
-          ticket.max_chunk_bytes || (configRef.current.read.max_chunk_mb || 4) * 1024 * 1024;
+          ticket.max_chunk_bytes || (configRef.current.read.max_chunk_mb || 2) * 1024 * 1024;
         const cacheKey = makePdfCacheKey(curBook.id, resolvedSha);
 
+        // Never issue a HEAD roundtrip — if size_bytes is missing, probe strictly via bytes=0-0 Range
         if (resolvedSize <= 0 && ticket.url) {
           try {
-            const headRes = await fetch(ticket.url, { method: 'HEAD' });
-            const cl = Number(headRes.headers.get('Content-Length') || 0);
-            if (headRes.ok && Number.isFinite(cl) && cl > 0) {
+            const probeRes = await fetch(ticket.url, { headers: { Range: 'bytes=0-0' } });
+            await probeRes.body?.cancel().catch(() => {});
+            const cr = probeRes.headers.get('Content-Range');
+            const totalFromCr = cr && cr.includes('/') ? Number(cr.split('/').pop()) : 0;
+            const cl = Number(probeRes.headers.get('Content-Length') || 0);
+            if (probeRes.status === 206 && Number.isFinite(totalFromCr) && totalFromCr > 0) {
+              resolvedSize = totalFromCr;
+            } else if (probeRes.ok && Number.isFinite(cl) && cl > 0) {
               resolvedSize = cl;
             }
           } catch {}
@@ -467,10 +473,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         } else {
           loadingTask = pdfjsLib.getDocument({
             url: ticket.url,
+            ...(ticket.size_bytes ? { length: ticket.size_bytes } : {}),
+            rangeChunkSize: PDF_CACHE_CHUNK_SIZE,
             disableAutoFetch: true,
             disableStream: true,
-            rangeChunkSize: PDF_CACHE_CHUNK_SIZE,
-          });
+          } as Parameters<typeof pdfjsLib.getDocument>[0]);
         }
 
         loadingTask.onProgress = ({ loaded, total }: { loaded: number; total?: number }) => {

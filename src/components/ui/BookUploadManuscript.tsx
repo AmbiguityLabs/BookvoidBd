@@ -588,7 +588,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="w-full rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-7 flex flex-col gap-5 shadow-[var(--shadow-card)]"
+      className="w-full rounded-2xl bg-[var(--surface-subtle)]/45 p-5 sm:p-7 flex flex-col gap-5"
     >
       {/* Archival Desk Scene: Thumbnail-Covered Book + Inkwell + Pen Stand + Dip Pen */}
       <div className="w-full max-w-[490px] mx-auto">

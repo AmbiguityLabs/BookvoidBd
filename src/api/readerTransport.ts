@@ -31,7 +31,7 @@ import {
 import type { PdfTicketResponse } from '../types';
 
 const MAX_CONCURRENT_RANGE_FETCHES = 3;
-const MAX_COALESCED_HTTP_RANGE = 2 * 1024 * 1024; // 2 MB cap (always <= backend READ_CHUNK_MB / 4 MB)
+const MAX_COALESCED_HTTP_RANGE = 2 * 1024 * 1024; // 2 MB cap (matches backend READ_CHUNK_MB default)
 const RANGE_REQUEST_TIMEOUT_MS = 25_000;
 const RANGE_MAX_RETRIES = 3;
 const MEMORY_LRU_MAX_BLOCKS = 8; // 8 × 1 MB = 8 MB hot RAM cache per open book
@@ -531,7 +531,7 @@ export class CachedStrictRangeTransport extends pdfjsLib.PDFDataRangeTransport {
     this.totalLength = params.totalLength;
     this.cacheKey = params.cacheKey;
     this.bookMeta = params.bookMeta;
-    this.maxChunkBytes = Math.max(PDF_CACHE_CHUNK_SIZE, params.maxChunkBytes || 4 * 1024 * 1024);
+    this.maxChunkBytes = Math.max(PDF_CACHE_CHUNK_SIZE, params.maxChunkBytes || 2 * 1024 * 1024);
     this.maxHttpRange = Math.max(
       PDF_CACHE_CHUNK_SIZE,
       Math.min(this.maxChunkBytes, MAX_COALESCED_HTTP_RANGE)

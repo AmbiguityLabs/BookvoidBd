@@ -1140,12 +1140,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               setIsDraggingCover(false);
               handlePasteFromClipboardData(e.dataTransfer);
             }}
-            className={`folio-blend border folio-leaf p-4 sm:p-5 shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/50 transition-colors ${
+            className={`rounded-2xl p-4 sm:p-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/50 transition-colors ${
               isDraggingCover
-                ? 'border-[var(--brand)] bg-[var(--brand-50)]/60'
+                ? 'bg-[var(--brand-50)]/60 ring-2 ring-[var(--brand)]'
                 : formErrors.cover
-                ? 'border-[var(--danger)]/70'
-                : 'border-[var(--line)]/70'
+                ? 'bg-[var(--danger-bg)]/40 ring-1 ring-[var(--danger)]/50'
+                : 'bg-[var(--surface-subtle)]/40'
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
@@ -1170,7 +1170,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyCover}
-                    className="px-3 py-1 bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-1 bg-[var(--surface-subtle)] hover:bg-[var(--brand)]/10 text-[var(--ink)] text-xs font-semibold rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                     title={lang === 'bn' ? 'কভার কপি করুন' : 'Copy cover'}
                   >
                     {coverCopied ? (
@@ -1210,8 +1210,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
             {activeCoverUrl ? (
               /* Cropped or Resumed Cover Preview Card */
-              <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-[var(--bg)]/60 folio-leaf-sm border border-[var(--line)]/70">
-                <div className="w-24 sm:w-28 aspect-[2/3] rounded-r-lg rounded-l-[3px] overflow-hidden border border-[var(--line)]/80 shadow-md bg-neutral-900 shrink-0 relative group">
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-[var(--bg)]/50">
+                <div className="w-24 sm:w-28 aspect-[2/3] rounded-r-lg rounded-l-[3px] overflow-hidden shadow-md bg-neutral-900 shrink-0 relative group">
                   <img
                     src={activeCoverUrl}
                     alt="Book Cover Thumbnail"
@@ -1254,7 +1254,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsCoverEditorOpen(true)}
-                        className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 hover:border-[var(--brand)] text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="px-3.5 py-1.5 bg-[var(--surface-subtle)] hover:bg-[var(--brand)]/10 text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Crop className="w-3.5 h-3.5 text-[var(--brand)]" />
                         {lang === 'bn' ? 'পুনরায় ক্রপ' : 'Recrop'}
@@ -1263,7 +1263,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => coverInputRef.current?.click()}
-                      className="px-3.5 py-1.5 bg-[var(--surface)] border border-[var(--line)]/80 text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-medium rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       {lang === 'bn' ? 'ফাইল পরিবর্তন' : 'Choose File'}

@@ -39,7 +39,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   },
   read: {
     strict_range: true,
-    max_chunk_mb: 4,
+    max_chunk_mb: 2,
     ticket_ttl_sec: 7200,
   },
   quotas: {

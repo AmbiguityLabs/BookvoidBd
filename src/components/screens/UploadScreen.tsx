@@ -11,6 +11,7 @@ import {
   initUpload,
   uploadToHuggingFace,
   completeUpload,
+  uploadBookCover,
   adminApproveBook,
 } from '../../api/worker';
 import {
@@ -159,6 +160,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   // Cover & Optional Author Portrait Photo states
   const [coverResult, setCoverResult] = useState<ImageEditorResult | null>(null);
+  const [uploadedCoverUrl, setUploadedCoverUrl] = useState<string | null>(null);
+  const [coverUploadError, setCoverUploadError] = useState<string | null>(null);
+  const [retryingCoverUpload, setRetryingCoverUpload] = useState<boolean>(false);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState<boolean>(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
   const [authorPhotoResult, setAuthorPhotoResult] = useState<ImageEditorResult | null>(null);
@@ -170,6 +174,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [isDraggingCover, setIsDraggingCover] = useState<boolean>(false);
 
   const activeCoverUrl =
+    uploadedCoverUrl ||
     coverResult?.previewUrl ||
     matchedSession?.meta?.coverPublicUrl ||
     (isEditionMode ? parentBook?.cover_url || null : null);
@@ -290,8 +295,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             : new File([blob], `pasted_cover_${Date.now()}.${ext}`, {
                 type: blob.type || 'image/png',
               });
-        const cropped = await quickCrop(rawFile, 600, 900, 0.88, 'cover');
+        const cropped = await quickCrop(rawFile, 400, 600, 0.85, 'cover');
         setCoverFileForEditor(rawFile);
+        setUploadedCoverUrl(null);
+        setCoverUploadError(null);
         setCoverResult((prev) => {
           if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
           return cropped;
@@ -494,6 +501,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       URL.revokeObjectURL(coverResult.previewUrl);
     }
     setCoverResult(null);
+    setUploadedCoverUrl(null);
+    setCoverUploadError(null);
     setCoverFileForEditor(null);
     setPasteHint(null);
   };
@@ -720,31 +729,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       let activeToken: string;
       let activePlan: SavedUploadSession['plan'];
       let initialEtags: Record<number, string> = {};
-      let coverPublicUrl: string | undefined = resumable?.meta.coverPublicUrl;
+      const reusedEditionCoverUrl =
+        !coverResult && isEditionMode && parentBook?.cover_url ? parentBook.cover_url : undefined;
 
       if (resumable) {
         activeToken = resumable.token;
         activePlan = resumable.plan;
         initialEtags = { ...(resumable.etags || {}) };
-        if (coverResult && user && !coverPublicUrl) {
-          try {
-            const ext = coverResult.file.name.split('.').pop() || 'webp';
-            const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
-            const { error: storageErr } = await supabase.storage
-              .from('avatars')
-              .upload(coverPath, coverResult.file, {
-                upsert: true,
-                cacheControl: '31536000',
-                contentType: coverResult.file.type,
-              });
-            if (!storageErr) {
-              const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(coverPath);
-              coverPublicUrl = urlData.publicUrl;
-            }
-          } catch (covErr) {
-            console.warn('Cover photo upload notice:', covErr);
-          }
-        }
       } else {
         let currentSha256 = sha256;
         let currentHead = headBase64;
@@ -756,33 +747,6 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           currentHead = await getFileHeadBase64(file!);
           setSha256(currentSha256);
           setHeadBase64(currentHead);
-        }
-
-        // Upload Cover Photo if selected
-        if (coverResult && user) {
-          try {
-            const ext = coverResult.file.name.split('.').pop() || 'webp';
-            const coverPath = `${user.id}/cover_${Date.now()}.${ext}`;
-            const { error: storageErr } = await supabase.storage
-              .from('avatars')
-              .upload(coverPath, coverResult.file, {
-                upsert: true,
-                cacheControl: '31536000',
-                contentType: coverResult.file.type,
-              });
-
-            if (!storageErr) {
-              const { data: urlData } = supabase.storage
-                .from('avatars')
-                .getPublicUrl(coverPath);
-              coverPublicUrl = urlData.publicUrl;
-            }
-          } catch (covErr) {
-            console.warn('Cover photo upload notice:', covErr);
-          }
-        }
-        if (!coverPublicUrl && isEditionMode && parentBook?.cover_url) {
-          coverPublicUrl = parentBook.cover_url;
         }
 
         let uploadedAuthorAvatarUrl: string | null = null;
@@ -808,7 +772,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           }
         }
         lastSavedAuthorAvatarUrlRef.current = uploadedAuthorAvatarUrl;
-        lastSavedCoverUrlRef.current = coverPublicUrl || null;
+        lastSavedCoverUrlRef.current = reusedEditionCoverUrl || null;
 
         // Conditional Turnstile verification on upload per /app/config
         let uploadTurnstile: string | undefined = undefined;
@@ -831,7 +795,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               category: resolvedCatName,
               category_id: catId,
               description: description.trim() || undefined,
-              cover_url: coverPublicUrl,
+              cover_url: reusedEditionCoverUrl,
               is_private: Boolean(user && isPrivate),
               turnstile: uploadTurnstile,
             },
@@ -888,7 +852,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             author: author.trim(),
             category: resolvedCatName,
             description: description.trim() || undefined,
-            coverPublicUrl,
+            coverPublicUrl: reusedEditionCoverUrl,
             isPrivate: Boolean(user && isPrivate),
           },
           savedAt: Date.now(),
@@ -949,6 +913,26 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setCompletedResult(completeResp);
 
       if (completeResp.book_id) {
+        if (coverResult && token) {
+          try {
+            const cdnCoverUrl = await uploadBookCover(token, completeResp.book_id, coverResult.blob);
+            lastSavedCoverUrlRef.current = cdnCoverUrl;
+            setUploadedCoverUrl(cdnCoverUrl);
+            setCoverUploadError(null);
+          } catch (covErr: any) {
+            console.warn('Cover upload notice:', covErr);
+            setCoverUploadError(
+              toUserFriendlyError(
+                covErr,
+                lang,
+                lang === 'bn'
+                  ? 'বই আপলোড হয়েছে, তবে কভার ছবি আপলোড করা যায়নি।'
+                  : 'Book uploaded, but cover image upload failed.'
+              )
+            );
+          }
+        }
+
         const cleanDate = publishedDate.trim() || null;
         const parsedYear = publishedYear.trim()
           ? Number(publishedYear.trim())
@@ -964,14 +948,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           : editionNumber.trim()
           ? Math.max(1, Number(editionNumber) || 1)
           : null;
-        const resolvedCover = coverPublicUrl || lastSavedCoverUrlRef.current || null;
         const resolvedAuthorPhoto = lastSavedAuthorAvatarUrlRef.current || null;
 
         try {
           await saveBookArchiveMeta(
             completeResp.book_id,
             {
-              cover_url: resolvedCover,
+              ...(reusedEditionCoverUrl ? { cover_url: reusedEditionCoverUrl } : {}),
               published_year: validYear,
               published_date: cleanDate,
               edition_number: edNumVal,
@@ -1076,6 +1059,28 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       setCompletedResult(completeResp);
 
       if (completeResp.book_id) {
+        if (coverResult && token && !uploadedCoverUrl) {
+          try {
+            const cdnCoverUrl = await uploadBookCover(token, completeResp.book_id, coverResult.blob);
+            lastSavedCoverUrlRef.current = cdnCoverUrl;
+            setUploadedCoverUrl(cdnCoverUrl);
+            setCoverUploadError(null);
+          } catch (covErr: any) {
+            console.warn('Cover upload notice:', covErr);
+            setCoverUploadError(
+              toUserFriendlyError(
+                covErr,
+                lang,
+                lang === 'bn'
+                  ? 'বই আপলোড হয়েছে, তবে কভার ছবি আপলোড করা যায়নি।'
+                  : 'Book uploaded, but cover image upload failed.'
+              )
+            );
+          }
+        }
+
+        const reusedEditionCoverUrl =
+          !coverResult && isEditionMode && parentBook?.cover_url ? parentBook.cover_url : undefined;
         const cleanDate = publishedDate.trim() || null;
         const parsedYear = publishedYear.trim()
           ? Number(publishedYear.trim())
@@ -1095,7 +1100,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           await saveBookArchiveMeta(
             completeResp.book_id,
             {
-              cover_url: lastSavedCoverUrlRef.current || null,
+              ...(reusedEditionCoverUrl ? { cover_url: reusedEditionCoverUrl } : {}),
               published_year: validYear,
               published_date: cleanDate,
               edition_number: edNumVal,
@@ -1168,6 +1173,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       URL.revokeObjectURL(coverResult.previewUrl);
     }
     setCoverResult(null);
+    setUploadedCoverUrl(null);
+    setCoverUploadError(null);
+    setRetryingCoverUpload(false);
+    lastSavedCoverUrlRef.current = null;
     if (authorPhotoResult?.previewUrl) {
       URL.revokeObjectURL(authorPhotoResult.previewUrl);
     }
@@ -1176,6 +1185,28 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setPasteHint(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRetryCoverUpload = async () => {
+    if (!completedResult?.book_id || !coverResult || !token || retryingCoverUpload) return;
+    setRetryingCoverUpload(true);
+    setCoverUploadError(null);
+    try {
+      const cdnCoverUrl = await uploadBookCover(token, completedResult.book_id, coverResult.blob);
+      lastSavedCoverUrlRef.current = cdnCoverUrl;
+      setUploadedCoverUrl(cdnCoverUrl);
+      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+    } catch (covErr: any) {
+      setCoverUploadError(
+        toUserFriendlyError(
+          covErr,
+          lang,
+          lang === 'bn' ? 'কভার ছবি আপলোড করা যায়নি।' : 'Cover image upload failed.'
+        )
+      );
+    } finally {
+      setRetryingCoverUpload(false);
     }
   };
 
@@ -1252,7 +1283,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       </p>
                       <p className="text-[11px] text-[var(--muted)] tabular-nums">
                         {formatFileSize(s.fileSize)} · {formatNumber(stats.completed)}/{formatNumber(stats.total)}{' '}
-                        {lang === 'bn' ? 'পার্ট সম্পন্ন' : 'parts uploaded'} ({formatNumber(stats.percent)}%) ·{' '}
+                        {lang === 'bn' ? 'অংশ সম্পন্ন' : 'parts uploaded'} ({formatNumber(stats.percent)}%) ·{' '}
                         {lang === 'bn'
                           ? `${formatNumber(minsLeft)} মিনিট বাকি`
                           : `${minsLeft}m left`}
@@ -1292,7 +1323,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   {(() => {
                     const stats = getSessionPartStats(matchedSession);
                     return lang === 'bn'
-                      ? `রিজিউম প্রস্তুত: ${formatNumber(stats.completed)}/${formatNumber(stats.total)} পার্ট আগে থেকেই আপলোড করা আছে (${formatNumber(stats.percent)}%)`
+                      ? `আগের আপলোড পাওয়া গেছে: ${formatNumber(stats.completed)}/${formatNumber(stats.total)} অংশ সম্পন্ন (${formatNumber(stats.percent)}%)`
                       : `Ready to resume: ${stats.completed}/${stats.total} parts already uploaded (${stats.percent}%)`;
                   })()}
                 </span>
@@ -1381,7 +1412,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </p>
                 <p className="text-xs text-[var(--muted)] mt-1 tabular-nums">
                   {lang === 'bn'
-                    ? `শুধুমাত্র .pdf · সর্বোচ্চ ${formatNumber(maxUploadMb)} মেগাবাইট · রিজিউমেবল`
+                    ? `শুধুমাত্র .pdf · সর্বোচ্চ ${formatNumber(maxUploadMb)} MB · বিরতির পর পুনরায় শুরুযোগ্য`
                     : `PDF only · Max ${maxUploadMb} MB · Resumable`}
                 </p>
               </div>
@@ -1424,7 +1455,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
-                    {lang === 'bn' ? 'বইয়ের কভার ছবি *' : 'Book Cover Thumbnail *'}
+                    {lang === 'bn' ? 'বইয়ের কভার ছবি *' : 'Book Cover Image *'}
                   </h3>
                   <p className="text-[11px] text-[var(--muted)]">
                     {lang === 'bn'
@@ -1566,15 +1597,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       {isPastingCover
                         ? lang === 'bn'
                           ? 'ছবি পেস্ট হচ্ছে…'
-                          : 'Pasting thumbnail…'
+                          : 'Pasting cover…'
                         : lang === 'bn'
                         ? 'এখানে কভার ছবি পেস্ট করুন (Ctrl+V)'
-                        : 'Paste thumbnail here (Ctrl+V)'}
+                        : 'Paste cover image here (Ctrl+V)'}
                     </p>
                     <p className="text-[11px] text-[var(--muted)]">
                       {lang === 'bn'
-                        ? 'বাধ্যতামূলক · ২:৩ অনুপাত (৬০০×৯০০) · ড্র্যাগ বা আপলোডও করা যাবে'
-                        : 'Mandatory · 2:3 ratio (600×900) · Or upload from device'}
+                        ? 'বাধ্যতামূলক · ২:৩ অনুপাত (৪০০×৬০০ WebP) · ড্র্যাগ বা আপলোডও করা যাবে'
+                        : 'Required · 2:3 ratio (400×600 WebP) · Drag or upload from device'}
                     </p>
                   </div>
                 </div>
@@ -2172,6 +2203,24 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </div>
               </div>
 
+              {coverUploadError && coverResult && !uploadedCoverUrl && (
+                <div
+                  role="alert"
+                  className="w-full max-w-md px-3.5 py-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-between gap-3 text-left"
+                >
+                  <span>{coverUploadError}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={retryingCoverUpload}
+                    onClick={handleRetryCoverUpload}
+                  >
+                    {lang === 'bn' ? 'আবার চেষ্টা' : 'Retry Cover'}
+                  </Button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <Button
                   variant="primary"
@@ -2264,6 +2313,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         onApply={(r) => {
           if (coverResult?.previewUrl) URL.revokeObjectURL(coverResult.previewUrl);
           setCoverResult(r);
+          setUploadedCoverUrl(null);
+          setCoverUploadError(null);
           setFormErrors((prev) => {
             const next = { ...prev };
             delete next.cover;

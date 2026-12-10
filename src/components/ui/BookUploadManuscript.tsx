@@ -555,34 +555,34 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     status === 'completed'
       ? lang === 'bn'
         ? bookClosedAfterSuccess
-          ? 'বই লেখা সম্পন্ন ও মলাটবদ্ধ হয়েছে'
-          : 'বইয়ের শেষ পাতা সম্পন্ন হচ্ছে…'
+          ? 'বই আপলোড সম্পন্ন হয়েছে'
+          : 'সংরক্ষণ ও বাঁধাই সম্পন্ন হচ্ছে…'
         : bookClosedAfterSuccess
-        ? 'Manuscript written & book closed'
-        : 'Finishing final seal & closing book…'
+        ? 'Book upload complete'
+        : 'Finishing & sealing book…'
       : status === 'duplicate'
       ? lang === 'bn'
         ? bookClosedAfterSuccess
           ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে সংরক্ষিত আছে'
-          : 'বইটি আগেই রয়েছে — খাতা বন্ধ করা হচ্ছে…'
+          : 'বইটি আগেই রয়েছে — লাইব্রেরিতে যুক্ত আছে'
         : bookClosedAfterSuccess
-        ? 'Already archived in library — book closed'
-        : 'Book already exists — closing notebook…'
+        ? 'Already archived in library'
+        : 'Book already exists in library'
       : status === 'interrupted'
       ? lang === 'bn'
-        ? 'আপলোড বিরতিতে — কলমটি স্ট্যান্ডে রাখা হয়েছে'
-        : 'Upload interrupted — pen returned to its stand'
+        ? 'আপলোড সাময়িকভাবে বিরতিতে রয়েছে'
+        : 'Upload paused — ready to resume'
       : phase === 'preparing'
       ? lang === 'bn'
-        ? 'খাতা খোলা হচ্ছে ও কালি প্রস্তুত হচ্ছে…'
-        : 'Opening notebook & preparing ink…'
+        ? 'বইয়ের ফাইল প্রস্তুত হচ্ছে…'
+        : 'Preparing book file…'
       : phase === 'finalizing'
       ? lang === 'bn'
-        ? 'বই বাঁধাই ও সংরক্ষণ সম্পন্ন হচ্ছে…'
-        : 'Binding & sealing final volume…'
+        ? 'লাইব্রেরিতে সংরক্ষণ সম্পন্ন হচ্ছে…'
+        : 'Finalizing & saving to library…'
       : lang === 'bn'
-      ? 'মেগাবাইট অনুযায়ী বইয়ের পাতা লেখা হচ্ছে…'
-      : 'Writing manuscript pages from scratch…';
+      ? 'বই আপলোড হচ্ছে…'
+      : 'Uploading book…';
 
   return (
     <div
@@ -690,8 +690,8 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             >
               {currentSpreadIdx === 0
                 ? lang === 'bn'
-                  ? 'সূচনা · পর্ব ১'
-                  : 'PROLOGUE · PART I'
+                  ? 'পর্ব ১'
+                  : 'PART I'
                 : `${lang === 'bn' ? 'অধ্যায়' : 'CHAPTER'} ${formatNumber(currentSpreadIdx + 1)}`}
             </text>
             <line x1="164" y1="39.5" x2="264" y2="39.5" stroke="var(--line)" strokeWidth="0.55" />
@@ -874,11 +874,12 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
 
                   {/* Title, Author, Size & Pages */}
                   <text x="76" y="45" fill="var(--ink)" fontSize="7.4" fontWeight="700" className="font-display">
-                    {(title || 'Untitled').slice(0, 14)}
+                    {(title || (lang === 'bn' ? 'শিরোনামহীন' : 'Untitled')).slice(0, 14)}
                     {(title?.length || 0) > 14 ? '…' : ''}
                   </text>
                   <text x="76" y="56" fill="var(--muted)" fontSize="5.8">
-                    {(author || 'Author').slice(0, 16)}
+                    {(author || (lang === 'bn' ? 'লেখক' : 'Author')).slice(0, 16)}
+                    {(author?.length || 0) > 16 ? '…' : ''}
                   </text>
                   <line x1="76" y1="63" x2="132" y2="63" stroke="var(--brand)" strokeOpacity="0.4" strokeWidth="0.8" />
                   <text x="76" y="74" fill="var(--brand)" fontSize="5.8" fontWeight="600" className="tabular-nums">
@@ -900,7 +901,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     fontWeight="700"
                     letterSpacing="0.8"
                   >
-                    {lang === 'bn' ? 'পাণ্ডুলিপি সংস্করণ' : 'ARCHIVE MANUSCRIPT'}
+                    {lang === 'bn' ? 'লাইব্রেরি সংস্করণ' : 'LIBRARY EDITION'}
                   </text>
                   <line x1="45" y1="124" x2="123" y2="124" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
                   <text x="84" y="138" textAnchor="middle" fill="var(--text-muted)" fontSize="5.2" className="tabular-nums">
@@ -908,7 +909,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                   </text>
                 </g>
               ) : (
-                /* Spreads 1..N Left Page: Ruled Manuscript Sheet + Live Ink Strokes */
+                /* Spreads 1..N Left Page: Ruled Sheet + Live Ink Strokes */
                 <g>
                   <line
                     x1="34"
@@ -921,6 +922,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                   />
                   <text x="38" y="36" fill="var(--text-muted)" fontSize="5.4">
                     {(title || 'e-bookBd').slice(0, 22)}
+                    {(title?.length || 0) > 22 ? '…' : ''}
                   </text>
                   <line x1="36" y1="39.5" x2="136" y2="39.5" stroke="var(--line)" strokeWidth="0.55" />
 
@@ -1334,7 +1336,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 className="gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                {lang === 'bn' ? 'আবার লেখা শুরু করুন' : 'Resume Upload'}
+                {lang === 'bn' ? 'আবার শুরু করুন' : 'Resume Upload'}
               </Button>
             )}
             {onBackToForm && (

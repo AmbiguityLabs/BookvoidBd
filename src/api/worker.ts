@@ -8,8 +8,9 @@
  */
 
 import { WORKER_BASE_URL } from './config';
-import { cached, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
+import { cached, emitBooksChanged, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
 import { getActiveLang, sanitizeReadableDetail, toUserFriendlyError } from '../utils/errorMessage';
+import { makePortraitCover } from '../utils/image';
 import type {
   AppConfig,
   UserQuota,
@@ -622,6 +623,91 @@ export async function completeUpload(
   invalidateCatalogCaches(true);
   invalidate('quota:', false);
   return resp;
+}
+
+export interface CoverUploadResponse {
+  ok: boolean;
+  book_id: string;
+  cover_url: string;
+  content_type: string;
+  size: number;
+}
+
+/**
+ * Upload or replace a book cover image in private R2 storage via Worker (POST /cover/upload).
+ * Resizes & compresses to 400x600 (2:3 portrait) WebP before upload; backend updates Supabase books.cover_url.
+ */
+export async function uploadBookCover(
+  accessToken: string,
+  bookId: string,
+  imageFile: Blob
+): Promise<string> {
+  const blob = await makePortraitCover(imageFile, 400, 600);
+  if (blob.size > 5 * 1024 * 1024) {
+    const lang = getActiveLang();
+    throw new WorkerApiError(
+      413,
+      lang === 'bn'
+        ? 'কভার ছবির সাইজ সর্বোচ্চ ৫ MB হতে পারবে।'
+        : 'Cover image must be under 5 MB.'
+    );
+  }
+
+  const fd = new FormData();
+  fd.append('book_id', bookId);
+  fd.append('file', blob, blob.type === 'image/webp' ? 'cover.webp' : 'cover.jpg');
+
+  const data = await request<CoverUploadResponse>(
+    '/cover/upload',
+    {
+      method: 'POST',
+      body: fd,
+    },
+    accessToken
+  );
+
+  if (!data?.cover_url) {
+    const lang = getActiveLang();
+    throw new WorkerApiError(
+      500,
+      lang === 'bn' ? 'কভার আপলোড সম্পন্ন হয়নি।' : 'Cover upload failed.'
+    );
+  }
+
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  invalidate('uploader:', false);
+  invalidate('authors:', false);
+  invalidate('editions:', false);
+  invalidate('collections:', false);
+  emitBooksChanged();
+  return data.cover_url;
+}
+
+/**
+ * Delete only the book cover image from R2 & clear books.cover_url via Worker (POST /cover/delete).
+ */
+export async function deleteBookCover(
+  accessToken: string,
+  bookId: string
+): Promise<{ ok: boolean; book_id?: string }> {
+  const data = await request<{ ok: boolean; book_id?: string }>(
+    '/cover/delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ book_id: bookId }),
+    },
+    accessToken
+  );
+
+  invalidate(`book:${bookId}`);
+  invalidateCatalogCaches(true);
+  invalidate('uploader:', false);
+  invalidate('authors:', false);
+  invalidate('editions:', false);
+  invalidate('collections:', false);
+  emitBooksChanged();
+  return data;
 }
 
 /**

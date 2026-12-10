@@ -84,3 +84,58 @@ export async function quickCrop(
   img.close();
   return canvasToResult(c, baseName, quality);
 }
+
+/**
+ * Center-crop & compress any image blob to 2:3 portrait (default 400x600) WebP
+ * (falling back to JPEG only if the browser cannot encode WebP).
+ */
+export async function makePortraitCover(
+  file: Blob,
+  width = 400,
+  height = 600
+): Promise<Blob> {
+  const img = await decodeImage(file);
+  try {
+    if (
+      file.type === 'image/webp' &&
+      img.width === width &&
+      img.height === height &&
+      file.size <= 5 * 1024 * 1024
+    ) {
+      return file;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context failed');
+
+    const targetRatio = width / height;
+    const srcRatio = img.width / img.height;
+    let sx = 0;
+    let sy = 0;
+    let sw = img.width;
+    let sh = img.height;
+
+    if (srcRatio > targetRatio) {
+      sw = img.height * targetRatio;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / targetRatio;
+      sy = (img.height - sh) / 2;
+    }
+
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+
+    let blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/webp', 0.85));
+    if (!blob || blob.type !== 'image/webp') {
+      blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
+    }
+    if (!blob) throw new Error('Cover compression failed');
+    return blob;
+  } finally {
+    if (typeof img.close === 'function') img.close();
+  }
+}

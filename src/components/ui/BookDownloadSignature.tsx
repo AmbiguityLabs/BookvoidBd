@@ -311,7 +311,8 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               fontWeight="600"
               className="font-display"
             >
-              {(signerName || 'Reader').slice(0, 18)}
+              {(signerName || (lang === 'bn' ? 'পাঠক' : 'Reader')).slice(0, 18)}
+              {(signerName?.length || 0) > 18 ? '…' : ''}
             </text>
             <line x1="158" y1="69" x2="233" y2="69" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
 
@@ -428,6 +429,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               </text>
               <text x="65" y="54" fill="var(--muted)" fontSize="6.6">
                 {(book.author || '').slice(0, 16)}
+                {(book.author?.length || 0) > 16 ? '…' : ''}
               </text>
               <line x1="65" y1="63" x2="118" y2="63" stroke="var(--brand)" strokeOpacity="0.45" strokeWidth="1" />
               <line x1="27" y1="88" x2="122" y2="88" stroke="var(--line)" strokeWidth="0.8" />
@@ -587,7 +589,9 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
           <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
             {totalBytes && totalBytes > 0 ? (
               <span className="text-[var(--muted)]">
-                {formatFileSize(loadedBytes)} / {formatFileSize(totalBytes)}
+                {loadedBytes > 0 && loadedBytes < totalBytes
+                  ? `${formatFileSize(loadedBytes)} / ${formatFileSize(totalBytes)}`
+                  : formatFileSize(totalBytes)}
               </span>
             ) : loadedBytes > 0 ? (
               <span className="text-[var(--muted)]">{formatFileSize(loadedBytes)}</span>

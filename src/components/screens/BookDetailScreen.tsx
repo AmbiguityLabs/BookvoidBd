@@ -12,11 +12,10 @@ import {
   setLike,
   submitReport,
   getPublicProfile,
-  supabase,
 } from '../../api/supabase';
 import { getBookPublicCollections, getCollectionDetail } from '../../api/collections';
 import { emitBooksChanged, invalidate } from '../../api/cache';
-import { requestPdfTicket } from '../../api/worker';
+import { requestPdfTicket, uploadBookCover, deleteBookCover } from '../../api/worker';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -56,6 +55,7 @@ import {
   Calendar,
   Layers,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
@@ -143,6 +143,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [currentCoverUrl, setCurrentCoverUrl] = useState<string | null>(initialBook.cover_url || null);
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState(false);
   const [isUpdatingCover, setIsUpdatingCover] = useState(false);
+  const [isDeleteCoverOpen, setIsDeleteCoverOpen] = useState(false);
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -169,33 +170,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   };
 
   const handleCoverApplied = async (result: ImageEditorResult) => {
-    if (!user) return;
+    if (!user || !token) return;
     setIsUpdatingCover(true);
     try {
-      const ext = result.file.name.split('.').pop() || 'webp';
-      const coverPath = `${user.id}/cover_${book.id}_${Date.now()}.${ext}`;
-
-      const { error: uploadErr } = await supabase.storage
-        .from('avatars')
-        .upload(coverPath, result.file, { upsert: true, cacheControl: '31536000', contentType: result.file.type });
-
-      let publicUrl = result.previewUrl;
-      if (!uploadErr) {
-        const { data: urlData } = supabase.storage
-          .from('avatars')
-          .getPublicUrl(coverPath);
-        publicUrl = urlData.publicUrl;
-      }
-
-      const { error: updateErr } = await supabase
-        .from('books')
-        .update({ cover_url: publicUrl })
-        .eq('id', book.id);
-
-      if (updateErr) {
-        throw updateErr;
-      }
-
+      const publicUrl = await uploadBookCover(token, book.id, result.blob);
       setCurrentCoverUrl(publicUrl);
       setBook((prev) => ({ ...prev, cover_url: publicUrl }));
       invalidate(`book:${book.id}`);
@@ -203,10 +181,39 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       emitBooksChanged();
     } catch (err: any) {
       console.error('Failed to update cover on book:', err);
-      showToast(lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.');
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'কভার ফটো সংরক্ষণ করা যায়নি।' : 'Failed to update cover photo.'
+        )
+      );
     } finally {
       setIsUpdatingCover(false);
       setIsCoverEditorOpen(false);
+    }
+  };
+
+  const handleDeleteCover = async () => {
+    if (!user || !token || isUpdatingCover) return;
+    setIsUpdatingCover(true);
+    try {
+      await deleteBookCover(token, book.id);
+      setCurrentCoverUrl(null);
+      setBook((prev) => ({ ...prev, cover_url: null }));
+      setIsDeleteCoverOpen(false);
+      showToast(lang === 'bn' ? 'কভার ছবি মুছে ফেলা হয়েছে।' : 'Cover photo deleted.');
+    } catch (err: any) {
+      console.error('Failed to delete cover on book:', err);
+      showToast(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'কভার ছবি মুছে ফেলা যায়নি।' : 'Failed to delete cover photo.'
+        )
+      );
+    } finally {
+      setIsUpdatingCover(false);
     }
   };
 
@@ -405,8 +412,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     try {
       setIsDownloading(true);
       setDownloadState({
-        progress: 0.08,
-        statusLabel: lang === 'bn' ? 'ডাউনলোড প্রস্তুত হচ্ছে…' : 'Preparing download…',
+        progress: 0.12,
+        statusLabel: config.turnstile_download
+          ? lang === 'bn'
+            ? 'নিরাপত্তা যাচাই হচ্ছে…'
+            : 'Verifying request…'
+          : lang === 'bn'
+          ? 'ডাউনলোড প্রস্তুত হচ্ছে…'
+          : 'Preparing download…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
       });
@@ -418,8 +431,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       }
 
       setDownloadState({
-        progress: 0.22,
-        statusLabel: lang === 'bn' ? 'ফাইল প্রস্তুত হচ্ছে…' : 'Preparing file…',
+        progress: 0.42,
+        statusLabel: lang === 'bn' ? 'ডাউনলোড লিংক তৈরি হচ্ছে…' : 'Creating download link…',
         loadedBytes: 0,
         totalBytes: book.size_bytes || null,
       });
@@ -432,14 +445,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       triggerBrowserSave(ticket.url, filename);
       setDownloadState({
         progress: 1,
-        statusLabel: lang === 'bn' ? 'ডাউনলোড শুরু হয়েছে' : 'Download started',
+        statusLabel: lang === 'bn' ? 'ব্রাউজারে ডাউনলোড শুরু হয়েছে' : 'Download started',
         loadedBytes: ticket.size_bytes || book.size_bytes || 0,
         totalBytes: ticket.size_bytes || book.size_bytes || null,
       });
 
       downloadHideTimerRef.current = window.setTimeout(() => {
         setDownloadState(null);
-      }, 2200);
+      }, 2600);
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
         return;
@@ -629,24 +642,37 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity hidden md:flex flex-col items-center justify-center gap-2 p-3 text-white backdrop-blur-2xs z-20">
                   <button
                     type="button"
+                    disabled={isUpdatingCover}
                     onClick={() => coverFileInputRef.current?.click()}
-                    className="w-full py-1.5 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer"
+                    className="w-full py-1.5 px-3 bg-[var(--brand)] text-[var(--brand-ink)] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'কভার বদলান' : 'New Cover'}</span>
                   </button>
                   {currentCoverUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCoverFileForEditor(null);
-                        setIsCoverEditorOpen(true);
-                      }}
-                      className="w-full py-1.5 px-3 bg-white/20 hover:bg-white/30 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/30 transition-colors cursor-pointer"
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      <span>{lang === 'bn' ? 'ক্রপ' : 'Crop'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={isUpdatingCover}
+                        onClick={() => {
+                          setCoverFileForEditor(null);
+                          setIsCoverEditorOpen(true);
+                        }}
+                        className="w-full py-1.5 px-3 bg-white/20 hover:bg-white/30 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/30 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'ক্রপ' : 'Crop'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isUpdatingCover}
+                        onClick={() => setIsDeleteCoverOpen(true)}
+                        className="w-full py-1.5 px-3 bg-red-600/80 hover:bg-red-600 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -667,18 +693,30 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   </span>
                 </button>
                 {currentCoverUrl && (
-                  <button
-                    type="button"
-                    disabled={isUpdatingCover}
-                    onClick={() => {
-                      setCoverFileForEditor(null);
-                      setIsCoverEditorOpen(true);
-                    }}
-                    className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                    title={lang === 'bn' ? 'ক্রপ' : 'Crop'}
-                  >
-                    <AnimatedIcon icon={Crop} motion="pop" hoverOnly className="w-3 h-3" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={isUpdatingCover}
+                      onClick={() => {
+                        setCoverFileForEditor(null);
+                        setIsCoverEditorOpen(true);
+                      }}
+                      className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title={lang === 'bn' ? 'ক্রপ' : 'Crop'}
+                    >
+                      <AnimatedIcon icon={Crop} motion="pop" hoverOnly className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUpdatingCover}
+                      onClick={() => setIsDeleteCoverOpen(true)}
+                      className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--danger-bg)] text-[var(--muted)] hover:text-[var(--danger)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title={lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}
+                      aria-label={lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -1369,6 +1407,39 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           />
         </Suspense>
       )}
+
+      {/* Confirm Cover Delete Modal */}
+      <Modal
+        isOpen={isDeleteCoverOpen}
+        onClose={() => !isUpdatingCover && setIsDeleteCoverOpen(false)}
+        title={lang === 'bn' ? 'কভার ছবি মুছে ফেলবেন?' : 'Delete Book Cover?'}
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-[var(--muted)] leading-relaxed">
+            {lang === 'bn'
+              ? 'শুধুমাত্র এই বইটির কভার ছবি মুছে ফেলা হবে এবং ডিফল্ট প্রচ্ছদ দেখাবে। মূল পিডিএফ ফাইল অপরিবর্তিত থাকবে।'
+              : 'Only this book cover image will be removed and replaced by the default cover. The PDF file itself will remain unchanged.'}
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isUpdatingCover}
+              onClick={() => setIsDeleteCoverOpen(false)}
+            >
+              {t.states.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              loading={isUpdatingCover}
+              onClick={handleDeleteCover}
+            >
+              {lang === 'bn' ? 'কভার মুছুন' : 'Delete Cover'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Add to Booklist Modal */}
       {isAddToCollectionOpen && (

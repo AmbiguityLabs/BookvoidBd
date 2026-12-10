@@ -42,8 +42,8 @@ export const BookCoverVisual: React.FC<BookCoverVisualProps> = ({
       <img
         src={book.cover_url}
         alt={book.title}
-        width={size === 'lg' ? 600 : 400}
-        height={size === 'lg' ? 900 : 600}
+        width={400}
+        height={600}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"

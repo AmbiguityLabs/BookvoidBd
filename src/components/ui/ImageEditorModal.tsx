@@ -49,7 +49,7 @@ const RATIOS = {
 type RatioKey = keyof typeof RATIOS;
 
 const OUT = {
-  cover:   { w: 600, h: 900, q: 0.88, name: 'cover' },
+  cover:   { w: 400, h: 600, q: 0.85, name: 'cover' },
   avatar:  { w: 384, h: 384, q: 0.85, name: 'avatar' },
   banner:  { w: 1200, h: 400, q: 0.88, name: 'banner' },
   general: { w: 800, h: 800, q: 0.88, name: 'image' },

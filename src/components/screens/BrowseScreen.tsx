@@ -358,6 +358,21 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
     if (initialCategory !== prevInitialCatRef.current) {
       prevInitialCatRef.current = initialCategory;
       saved.scrollY = 0;
+      const hashLow = window.location.hash.toLowerCase();
+      if (hashLow.startsWith('#/browse')) {
+        const next = parseHashParams();
+        const nextQ = next.q ?? '';
+        const nextCat = next.cat ?? initialCategory;
+        lastQ.current = nextQ;
+        setQuery(nextQ);
+        setDebouncedQuery(nextQ);
+        setSelectedCategory(nextCat);
+        setSelectedTag(next.tag ?? '');
+        setSelectedLanguage(next.lang ?? '');
+        setSortBy(next.sort ?? (nextQ ? 'relevance' : 'newest'));
+        setCurrentPage(next.page ?? 1);
+        return;
+      }
       lastQ.current = '';
       setQuery('');
       setDebouncedQuery('');

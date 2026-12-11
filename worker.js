@@ -1,11 +1,11 @@
 /**
- * PDFGate v4.9.1 (Cloudflare Worker) — e-bookBd
+ * PDFGate v5.1.0 (Cloudflare Worker) — e-bookBd
  * Strict Headless PDF Backend:
  * - NO Cloudflare Edge Cache (Direct Device Caching + optional R2 hot tier)
  * - 500 MB max upload + Resumable Multipart Upload (UPLOAD_TTL_SEC)
  * - Resumable Download (DL_TTL_SEC + unified sha256 ETag + If-Range)
  * - Strict read-only byte-range streaming (anti-bypass for frontend UI + Ad layers)
- * - Moderation, quotas, reading progress, and guest embed tickets
+ * - Moderation, quotas, cover uploads, owner visibility/delete, reading progress, and guest embed tickets
  */
 
 const DEFAULTS = {
@@ -482,12 +482,15 @@ async function findBySha(env, oid) {
 }
 
 async function insertBook(env, c, s, total) {
+  const isPrivate = s.uid === "anon" ? false : Boolean(s.meta.is_private);
   const row = {
     title: s.meta.title || s.name.replace(/\.pdf$/i, ""),
     author: s.meta.author || null,
     category: s.cname || s.meta.category || null,
     category_id: s.cid || null,
     description: s.meta.description || null,
+    ...(s.meta.cover_url ? { cover_url: s.meta.cover_url } : {}),
+    is_private: isPrivate,
     size_bytes: total,
     sha256: s.oid,
     file_url: `${c.ep}/datasets/${c.repo}/resolve/main/${s.path}`,
@@ -673,6 +676,16 @@ function validatePDF(head, tail, strictEOF) {
 const validName = (n) =>
   typeof n === "string" && n.length > 4 && n.length <= 255 && n.toLowerCase().endsWith(".pdf");
 const clip = (s, n) => Array.from(String(s ?? "").trim()).slice(0, n).join("");
+const safeCoverUrl = (u) => {
+  const s = String(u ?? "").trim();
+  if (!s || s.length > 500 || /\s/.test(s)) return null;
+  try {
+    const p = new URL(s);
+    return p.protocol === "https:" ? p.href : null;
+  } catch {
+    return null;
+  }
+};
 const randId = () => b64u(crypto.getRandomValues(new Uint8Array(12))).replace(/[-_]/g, "x");
 
 async function readJSON(req) {
@@ -733,7 +746,7 @@ function appConfig(env, c) {
     200,
     {
       ok: true,
-      version: "PDFGate v4.9.1",
+      version: "PDFGate v5.1.0",
       max_upload_mb: Math.floor(c.maxBytes / 1048576),
       proxy_max_mb: Math.floor(c.proxyMax / 1048576),
       allow_anon: c.allowAnon,
@@ -878,6 +891,9 @@ async function uploadInit(req, env, c) {
   }
   plan.proxyMax = c.proxyMax;
 
+  const coverUrl = safeCoverUrl(b.cover_url);
+  const isPrivate = uid !== "anon" && b.is_private === true;
+
   const session = {
     typ: "up",
     uid,
@@ -898,6 +914,8 @@ async function uploadInit(req, env, c) {
       author: clip(b.author, 100),
       category: clip(b.category, 50),
       description: clip(b.description, 1000),
+      ...(coverUrl ? { cover_url: coverUrl } : {}),
+      is_private: isPrivate,
     },
     exp,
   };
@@ -1152,7 +1170,7 @@ async function downloadTicket(req, env, c, ctx) {
   const maxQuota = action === "download" ? c.dlPerDay : c.viewPerDay;
   const [[me], [bk], hist, usedQuota] = await Promise.all([
     sbGet(env, `profiles?id=eq.${uid}&select=role,banned&limit=1`),
-    sbGet(env, `books?id=eq.${bid}&select=id,status,uploader_id,title,author,size_bytes,sha256,hf_repo,hf_path,file_url&limit=1`),
+    sbGet(env, `books?id=eq.${bid}&select=id,status,is_private,uploader_id,title,author,size_bytes,sha256,hf_repo,hf_path,file_url&limit=1`),
     b.scope === "read"
       ? sbGet(env, `history?user_id=eq.${uid}&book_id=eq.${bid}&action=eq.read&order=created_at.desc&limit=1&select=last_page`).catch(() => [])
       : Promise.resolve([]),
@@ -1162,6 +1180,7 @@ async function downloadTicket(req, env, c, ctx) {
   if (!bk) throw new HttpError(404, "বইটি খুঁজে পাওয়া যায়নি");
   const staff = ["admin", "moderator"].includes(me.role);
   const pv = staff || bk.uploader_id === uid;
+  if (bk.is_private && !pv) throw new HttpError(403, "এই বইটি ব্যক্তিগত, অ্যাক্সেস অনুমোদিত নয়");
   if (bk.status !== "approved" && !pv) throw new HttpError(403, "বইটি এখনও অনুমোদনের অপেক্ষায় আছে");
 
   const hs = hfSource(c, bk);
@@ -1461,6 +1480,7 @@ async function streamBookFile(req, env, c, bookId, isDownload, tok, ctx) {
 
 // ───────── R2 hot store helpers ─────────
 const r2Key = (bid) => `books/${bid}.pdf`;
+const coverKey = (bid) => `covers/${bid}`;
 
 const hfSource = (c, bk) => {
   const repo = bk.hf_repo || c.repo;
@@ -1560,17 +1580,15 @@ async function moderate(req, env, c, action, ctx) {
   return J(200, { ok: true, book_id: out.id, status: out.status });
 }
 
-async function adminDeleteBook(req, env, c, ctx) {
-  await adminOnly(req, env, c);
-  const b = await readJSON(req);
-  const bid = String(b.book_id || "").toLowerCase();
-  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
-  const [bk] = await sbGet(env, `books?id=eq.${bid}&select=id,size_bytes,hf_repo,hf_path,file_url&limit=1`);
-  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
-
+async function deleteBookAssetsAndRow(env, c, bid, bk, ctx) {
   const hs = hfSource(c, bk);
   if (env.BUCKET) {
-    ctx.waitUntil(Promise.resolve(env.BUCKET.delete(r2Key(bid))).catch((e) => console.log("R2 মোছা ব্যর্থ", String(e))));
+    ctx.waitUntil(
+      Promise.allSettled([
+        Promise.resolve(env.BUCKET.delete(r2Key(bid))),
+        Promise.resolve(env.BUCKET.delete(coverKey(bid))),
+      ]).catch((e) => console.log("R2 মোছা ব্যর্থ", String(e)))
+    );
   }
 
   approvedBookCache.delete(bid);
@@ -1595,6 +1613,185 @@ async function adminDeleteBook(req, env, c, ctx) {
     if (!ur.ok) console.log("স্টোরেজ ব্যবহার কমানো যায়নি", ur.status);
   }
   return J(200, { ok: true, book_id: bid, deleted: true, hf_deleted: hfDeleted });
+}
+
+async function adminDeleteBook(req, env, c, ctx) {
+  await adminOnly(req, env, c);
+  const b = await readJSON(req);
+  const bid = String(b.book_id || "").toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+  const [bk] = await sbGet(env, `books?id=eq.${bid}&select=id,size_bytes,hf_repo,hf_path,file_url&limit=1`);
+  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
+  return deleteBookAssetsAndRow(env, c, bid, bk, ctx);
+}
+
+// ───────── Cover Upload/Serve/Delete & Owner Book Controls ─────────
+async function uploadBookCoverRoute(req, env, c) {
+  const uid = await authUser(req, env, c);
+  if (uid === "anon") throw new HttpError(401, "লগইন করুন");
+  const fd = await req.formData().catch(() => null);
+  if (!fd) throw new HttpError(400, "অনুরোধ ভুল");
+  const bid = String(fd.get("book_id") || "").toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+  const file = fd.get("file");
+  if (!file || typeof file.arrayBuffer !== "function") throw new HttpError(400, "কভার ফাইল প্রয়োজন");
+  const ct = String(file.type || "").toLowerCase();
+  const extMap = {
+    "image/webp": "webp",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/png": "png",
+    "image/avif": "avif",
+  };
+  const ext = extMap[ct];
+  if (!ext) throw new HttpError(415, "শুধুমাত্র WebP, JPG, PNG বা AVIF ছবি গ্রহণযোগ্য");
+  const buf = await file.arrayBuffer();
+  if (!buf.byteLength || buf.byteLength > 5 * 1024 * 1024) {
+    throw new HttpError(413, "কভার ছবির সাইজ সর্বোচ্চ ৫ MB");
+  }
+
+  const [[me], [bk]] = await Promise.all([
+    sbGet(env, `profiles?id=eq.${uid}&select=role,banned&limit=1`),
+    sbGet(env, `books?id=eq.${bid}&select=id,uploader_id&limit=1`),
+  ]);
+  if (!me || me.banned) throw new HttpError(403, "অনুমতি নেই");
+  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
+  const staff = ["admin", "moderator"].includes(me.role);
+  if (!staff && bk.uploader_id !== uid) throw new HttpError(403, "অনুমতি নেই");
+
+  let coverUrl = null;
+  const supaBase = env.SUPABASE_URL.replace(/\/+$/, "");
+  const upRes = await fetch(`${supaBase}/storage/v1/object/covers/${bid}.${ext}`, {
+    method: "POST",
+    headers: {
+      apikey: env.SUPABASE_SERVICE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+      "Content-Type": ct,
+      "x-upsert": "true",
+    },
+    body: buf,
+  }).catch(() => null);
+
+  if (upRes && upRes.ok) {
+    coverUrl = `${supaBase}/storage/v1/object/public/covers/${bid}.${ext}?v=${Date.now()}`;
+    if (env.BUCKET) env.BUCKET.delete(coverKey(bid)).catch(() => {});
+  } else if (env.BUCKET) {
+    await env.BUCKET.put(coverKey(bid), buf, { httpMetadata: { contentType: ct } });
+    coverUrl = `${new URL(req.url).origin}/cover/${bid}?v=${Date.now()}`;
+  } else {
+    throw new HttpError(502, "কভার ছবি সংরক্ষণ করা যায়নি");
+  }
+
+  const pr = await sb(env, `books?id=eq.${bid}`, {
+    method: "PATCH",
+    body: JSON.stringify({ cover_url: coverUrl }),
+  });
+  if (!pr.ok) throw new Error(`Supabase cover patch ${pr.status} ${(await pr.text()).slice(0, 200)}`);
+  return J(200, { ok: true, book_id: bid, cover_url: coverUrl, content_type: ct, size: buf.byteLength });
+}
+
+async function serveBookCoverRoute(env, bookId) {
+  const bid = bookId.toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+  if (!env.BUCKET) return J(404, { detail: "Not Found" });
+  const obj = await env.BUCKET.get(coverKey(bid));
+  if (!obj) return J(404, { detail: "কভার পাওয়া যায়নি" });
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      "Content-Type": (obj.httpMetadata && obj.httpMetadata.contentType) || "image/webp",
+      "Cache-Control": "public, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+async function deleteBookCoverRoute(req, env, c, ctx) {
+  const uid = await authUser(req, env, c);
+  if (uid === "anon") throw new HttpError(401, "লগইন করুন");
+  const b = await readJSON(req);
+  const bid = String(b.book_id || "").toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+
+  const [[me], [bk]] = await Promise.all([
+    sbGet(env, `profiles?id=eq.${uid}&select=role,banned&limit=1`),
+    sbGet(env, `books?id=eq.${bid}&select=id,uploader_id,cover_url&limit=1`),
+  ]);
+  if (!me || me.banned) throw new HttpError(403, "অনুমতি নেই");
+  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
+  const staff = ["admin", "moderator"].includes(me.role);
+  if (!staff && bk.uploader_id !== uid) throw new HttpError(403, "অনুমতি নেই");
+
+  if (env.BUCKET) {
+    ctx.waitUntil(Promise.resolve(env.BUCKET.delete(coverKey(bid))).catch(() => {}));
+  }
+  const supaPrefix = "/storage/v1/object/public/covers/";
+  if (typeof bk.cover_url === "string" && bk.cover_url.includes(supaPrefix)) {
+    const objPath = bk.cover_url.split(supaPrefix)[1]?.split("?")[0];
+    if (objPath && !objPath.includes("..")) {
+      const supaBase = env.SUPABASE_URL.replace(/\/+$/, "");
+      ctx.waitUntil(
+        fetch(`${supaBase}/storage/v1/object/covers/${objPath}`, {
+          method: "DELETE",
+          headers: {
+            apikey: env.SUPABASE_SERVICE_KEY,
+            Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+          },
+        }).catch(() => {})
+      );
+    }
+  }
+
+  const pr = await sb(env, `books?id=eq.${bid}`, {
+    method: "PATCH",
+    body: JSON.stringify({ cover_url: null }),
+  });
+  if (!pr.ok) throw new Error(`Supabase cover delete ${pr.status} ${(await pr.text()).slice(0, 200)}`);
+  return J(200, { ok: true, book_id: bid });
+}
+
+async function setBookVisibilityRoute(req, env, c) {
+  const uid = await authUser(req, env, c);
+  if (uid === "anon") throw new HttpError(401, "লগইন করুন");
+  const b = await readJSON(req);
+  const bid = String(b.book_id || "").toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+  if (typeof b.is_private !== "boolean") throw new HttpError(400, "is_private ভুল");
+
+  const [[me], [bk]] = await Promise.all([
+    sbGet(env, `profiles?id=eq.${uid}&select=role,banned&limit=1`),
+    sbGet(env, `books?id=eq.${bid}&select=id,uploader_id&limit=1`),
+  ]);
+  if (!me || me.banned) throw new HttpError(403, "অনুমতি নেই");
+  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
+  const staff = ["admin", "moderator"].includes(me.role);
+  if (!staff && bk.uploader_id !== uid) throw new HttpError(403, "অনুমতি নেই");
+
+  const pr = await sb(env, `books?id=eq.${bid}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_private: b.is_private }),
+  });
+  if (!pr.ok) throw new Error(`Supabase visibility ${pr.status} ${(await pr.text()).slice(0, 200)}`);
+  approvedBookCache.delete(bid);
+  return J(200, { ok: true, book_id: bid, is_private: b.is_private });
+}
+
+async function deleteOwnBookRoute(req, env, c, ctx) {
+  const uid = await authUser(req, env, c);
+  if (uid === "anon") throw new HttpError(401, "লগইন করুন");
+  const b = await readJSON(req);
+  const bid = String(b.book_id || "").toLowerCase();
+  if (!UUID.test(bid)) throw new HttpError(400, "book_id ভুল");
+
+  const [[me], [bk]] = await Promise.all([
+    sbGet(env, `profiles?id=eq.${uid}&select=role,banned&limit=1`),
+    sbGet(env, `books?id=eq.${bid}&select=id,uploader_id,size_bytes,hf_repo,hf_path,file_url&limit=1`),
+  ]);
+  if (!me || me.banned) throw new HttpError(403, "অনুমতি নেই");
+  if (!bk) throw new HttpError(404, "বই পাওয়া যায়নি");
+  if (me.role !== "admin" && bk.uploader_id !== uid) throw new HttpError(403, "অনুমতি নেই");
+
+  return deleteBookAssetsAndRow(env, c, bid, bk, ctx);
 }
 
 // ───────── Embeddable download button (guest, no login) ─────────
@@ -1697,7 +1894,7 @@ async function embedPageRoute(req, env, c, bookId) {
   const gone = (msg, st) => embedResponse(embedHtml({ nonce, dark, title: "e-bookBd", sub: msg, body: "" }), nonce, st);
   if (!e.on) return gone("এম্বেড এখন বন্ধ আছে", 503);
 
-  const [bk] = await sbGet(env, `books?id=eq.${id}&status=eq.approved&select=id,title,size_bytes,embed_allowed&limit=1`);
+  const [bk] = await sbGet(env, `books?id=eq.${id}&status=eq.approved&is_private=eq.false&select=id,title,size_bytes,embed_allowed&limit=1`);
   if (!bk) return gone("বইটি পাওয়া যায়নি", 404);
 
   const pageUrl = bookPageUrl(env, id);
@@ -1755,7 +1952,7 @@ async function embedTicket(req, env, c) {
 
   const [bk] = await sbGet(
     env,
-    `books?id=eq.${bid}&status=eq.approved&embed_allowed=eq.true&select=id,title,sha256,hf_repo,hf_path,file_url&limit=1`
+    `books?id=eq.${bid}&status=eq.approved&is_private=eq.false&embed_allowed=eq.true&select=id,title,sha256,hf_repo,hf_path,file_url&limit=1`
   );
   if (!bk) throw new HttpError(404, "এই বই গেস্ট ডাউনলোডের জন্য চালু নেই");
   const hs = hfSource(c, bk);
@@ -1881,7 +2078,7 @@ export default {
         if (!full) return J(200, { ok: true }, cors);
         return J(200, {
           ok: true,
-          version: "PDFGate v4.9.1",
+          version: "PDFGate v5.1.0",
           edge_cache: false,
           device_cache_sec: c.devCacheSec,
           upload_ttl_sec: c.sessionSec,
@@ -2002,6 +2199,36 @@ export default {
       }
       if (req.method === "POST" && url.pathname === "/admin/hf-account") {
         const r = await hfAccountSave(req, env, c);
+        Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v));
+        return r;
+      }
+
+      // Cover Upload / Serve / Delete
+      const coverMatch = url.pathname.match(/^\/cover\/([0-9a-f-]{36})$/i);
+      if (req.method === "GET" && coverMatch) {
+        const res = await serveBookCoverRoute(env, coverMatch[1]);
+        Object.entries(cors).forEach(([k, v]) => res.headers.set(k, v));
+        return res;
+      }
+      if (req.method === "POST" && url.pathname === "/cover/upload") {
+        const r = await uploadBookCoverRoute(req, env, c);
+        Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v));
+        return r;
+      }
+      if (req.method === "POST" && url.pathname === "/cover/delete") {
+        const r = await deleteBookCoverRoute(req, env, c, ctx);
+        Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v));
+        return r;
+      }
+
+      // Book Visibility & Owner Delete
+      if (req.method === "POST" && url.pathname === "/book/visibility") {
+        const r = await setBookVisibilityRoute(req, env, c);
+        Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v));
+        return r;
+      }
+      if (req.method === "POST" && url.pathname === "/book/delete") {
+        const r = await deleteOwnBookRoute(req, env, c, ctx);
         Object.entries(cors).forEach(([k, v]) => r.headers.set(k, v));
         return r;
       }

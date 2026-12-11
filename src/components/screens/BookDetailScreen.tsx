@@ -203,6 +203,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       setBook((prev) => ({ ...prev, cover_url: null }));
       setIsDeleteCoverOpen(false);
       showToast(lang === 'bn' ? 'কভার ছবি মুছে ফেলা হয়েছে।' : 'Cover photo deleted.');
+      emitBooksChanged();
     } catch (err: any) {
       console.error('Failed to delete cover on book:', err);
       showToast(
@@ -233,6 +234,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     setIsDescriptionExpanded(false);
 
     // Hydrate full book fields (synopsis, file_url) if navigated from a lean list projection
+    const initialEditionKey = `${initialBook.work_group_id || ''}:${initialBook.parent_book_id || ''}`;
     if (initialBook.file_url === undefined || initialBook.description === undefined) {
       getBookById(initialBook.id)
         .then((full) => {
@@ -240,7 +242,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             setBook(full);
             setCurrentCoverUrl(full.cover_url || null);
             setLikeCount(full.like_count || 0);
-            getBookEditions(full).then((eds) => active && setEditions(eds)).catch(console.warn);
+            const fullEditionKey = `${full.work_group_id || ''}:${full.parent_book_id || ''}`;
+            if (fullEditionKey !== initialEditionKey) {
+              getBookEditions(full).then((eds) => active && setEditions(eds)).catch(console.warn);
+            }
           }
         })
         .catch(console.warn);

@@ -26,7 +26,7 @@ import {
   adminExportCatalogBackup,
   adminResolveReport,
 } from '../../api/supabase';
-import { invalidate } from '../../api/cache';
+import { emitBooksChanged, invalidate } from '../../api/cache';
 import {
   adminApproveBook,
   adminRejectBook,
@@ -184,7 +184,7 @@ export const AdminScreen: React.FC = () => {
           ? `"${book.title}" পাবলিক করা হয়েছে।`
           : `"${book.title}" set to Public.`
       );
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showError(
         toUserFriendlyError(
@@ -216,7 +216,7 @@ export const AdminScreen: React.FC = () => {
           : `"${target.title}" was permanently deleted.`
       );
       setDeletingBook(null);
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showError(
         toUserFriendlyError(
@@ -344,7 +344,7 @@ export const AdminScreen: React.FC = () => {
       await adminApproveBook(book.id, token);
       setPendingBooks((prev) => prev.filter((b) => b.id !== book.id));
       showToast(lang === 'bn' ? `"${book.title}" অনুমোদিত হয়েছে।` : `"${book.title}" has been approved.`);
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showError(
         toUserFriendlyError(
@@ -368,7 +368,7 @@ export const AdminScreen: React.FC = () => {
       showToast(lang === 'bn' ? `"${rejectingBook.title}" প্রত্যাখ্যান করা হয়েছে।` : `"${rejectingBook.title}" was declined.`);
       setRejectingBook(null);
       setRejectReason('');
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showError(
         toUserFriendlyError(

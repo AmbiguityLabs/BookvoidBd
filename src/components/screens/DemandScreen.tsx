@@ -183,6 +183,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
   const [toastMsg, showToast] = useToast(4000);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const suppressNextReqReloadRef = useRef(false);
 
   const setPreviewSafely = useCallback((nextUrl: string | null) => {
     if (previewUrlRef.current && previewUrlRef.current.startsWith('blob:')) {
@@ -361,6 +362,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       setError(null);
     });
     const onRequestsChanged = () => {
+      if (suppressNextReqReloadRef.current) {
+        suppressNextReqReloadRef.current = false;
+        return;
+      }
       loadRequests(true);
     };
     window.addEventListener('ebookbd:requests_changed', onRequestsChanged);
@@ -492,6 +497,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       })
     );
 
+    suppressNextReqReloadRef.current = true;
     try {
       if (prevVoted) {
         await unvoteRequest(req.id, user.id);
@@ -520,6 +526,8 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
           lang === 'bn' ? 'ভোট সংরক্ষণে সমস্যা হয়েছে।' : 'Could not update vote.'
         )
       );
+    } finally {
+      suppressNextReqReloadRef.current = false;
     }
   };
 

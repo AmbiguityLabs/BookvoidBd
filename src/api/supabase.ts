@@ -15,6 +15,7 @@ import {
   emitRequestsChanged,
   getAuthCacheScope,
   invalidate,
+  invalidateCatalogCaches,
   prefetch,
   primeCache,
   userCacheKey,
@@ -311,6 +312,11 @@ let getPublicProfileRpcAvailable: boolean | null = null;
 let creatorFollowsTableAvailable: boolean | null = null;
 let authorFollowsTableAvailable: boolean | null = null;
 let authorsTableAvailable: boolean | null = null;
+let fulfillRequestRpcAvailable: boolean | null = null;
+let rejectRequestRpcAvailable: boolean | null = null;
+let banUserRpcAvailable: boolean | null = null;
+let unbanUserRpcAvailable: boolean | null = null;
+let setUserRoleRpcAvailable: boolean | null = null;
 
 function isMissingCapabilityError(err: any): boolean {
   if (!err) return false;
@@ -640,14 +646,18 @@ export function getCategories(): Promise<Category[]> {
         baseCategories = (cats || []) as Category[];
       }
 
-      // Count approved books per category & discover any custom category names not yet in `categories`
+      // When category_tree already computed counts, only inspect unlinked legacy books (category_id is null)
+      // to discover orphan custom category names without scanning the entire catalog.
       try {
-        const { data: bookCats } = await supabase
+        let bookCatsQuery = supabase
           .from('books')
           .select('category, category_id')
           .eq('status', 'approved')
-          .eq('is_private', false)
-          .limit(1000);
+          .eq('is_private', false);
+        if (categoryTreeAvailable === true) {
+          bookCatsQuery = bookCatsQuery.is('category_id', null);
+        }
+        const { data: bookCats } = await bookCatsQuery.limit(1000);
 
         if (bookCats && bookCats.length > 0) {
           const countById = new Map<number, number>();
@@ -2044,16 +2054,22 @@ export async function createBookRequest(payload: {
 }
 
 export async function fulfillBookRequest(requestId: string, bookId: string): Promise<void> {
-  try {
-    const { error: rpcErr } = await supabase.rpc('fulfill_request', {
-      p_request: requestId,
-      p_book: bookId,
-    });
-    if (!rpcErr) {
-      emitRequestsChanged();
-      return;
-    }
-  } catch {}
+  if (fulfillRequestRpcAvailable !== false) {
+    try {
+      const { error: rpcErr } = await supabase.rpc('fulfill_request', {
+        p_request: requestId,
+        p_book: bookId,
+      });
+      if (!rpcErr) {
+        fulfillRequestRpcAvailable = true;
+        emitRequestsChanged();
+        return;
+      }
+      if (isMissingCapabilityError(rpcErr)) {
+        fulfillRequestRpcAvailable = false;
+      }
+    } catch {}
+  }
 
   const { error } = await supabase
     .from('book_requests')
@@ -2068,16 +2084,22 @@ export async function fulfillBookRequest(requestId: string, bookId: string): Pro
 }
 
 export async function rejectBookRequest(requestId: string, reason: string): Promise<void> {
-  try {
-    const { error: rpcErr } = await supabase.rpc('reject_request', {
-      p_request: requestId,
-      p_reason: reason,
-    });
-    if (!rpcErr) {
-      emitRequestsChanged();
-      return;
-    }
-  } catch {}
+  if (rejectRequestRpcAvailable !== false) {
+    try {
+      const { error: rpcErr } = await supabase.rpc('reject_request', {
+        p_request: requestId,
+        p_reason: reason,
+      });
+      if (!rpcErr) {
+        rejectRequestRpcAvailable = true;
+        emitRequestsChanged();
+        return;
+      }
+      if (isMissingCapabilityError(rpcErr)) {
+        rejectRequestRpcAvailable = false;
+      }
+    } catch {}
+  }
 
   const { error } = await supabase
     .from('book_requests')
@@ -2190,17 +2212,23 @@ export async function adminGetAllUsers(options: AdminUsersOptions = {}): Promise
 }
 
 export async function adminBanUser(targetUserId: string, reason: string): Promise<void> {
-  try {
-    const { error: rpcErr } = await supabase.rpc('ban_user', {
-      target: targetUserId,
-      reason,
-    });
-    if (!rpcErr) {
-      invalidate('admin:users:');
-      invalidate(`profile:${targetUserId}`);
-      return;
-    }
-  } catch {}
+  if (banUserRpcAvailable !== false) {
+    try {
+      const { error: rpcErr } = await supabase.rpc('ban_user', {
+        target: targetUserId,
+        reason,
+      });
+      if (!rpcErr) {
+        banUserRpcAvailable = true;
+        invalidate('admin:users:');
+        invalidate('profile:');
+        return;
+      }
+      if (isMissingCapabilityError(rpcErr)) {
+        banUserRpcAvailable = false;
+      }
+    } catch {}
+  }
 
   const { error } = await supabase
     .from('profiles')
@@ -2213,20 +2241,26 @@ export async function adminBanUser(targetUserId: string, reason: string): Promis
 
   if (error) throw error;
   invalidate('admin:users:');
-  invalidate(`profile:${targetUserId}`);
+  invalidate('profile:');
 }
 
 export async function adminUnbanUser(targetUserId: string): Promise<void> {
-  try {
-    const { error: rpcErr } = await supabase.rpc('unban_user', {
-      target: targetUserId,
-    });
-    if (!rpcErr) {
-      invalidate('admin:users:');
-      invalidate(`profile:${targetUserId}`);
-      return;
-    }
-  } catch {}
+  if (unbanUserRpcAvailable !== false) {
+    try {
+      const { error: rpcErr } = await supabase.rpc('unban_user', {
+        target: targetUserId,
+      });
+      if (!rpcErr) {
+        unbanUserRpcAvailable = true;
+        invalidate('admin:users:');
+        invalidate('profile:');
+        return;
+      }
+      if (isMissingCapabilityError(rpcErr)) {
+        unbanUserRpcAvailable = false;
+      }
+    } catch {}
+  }
 
   const { error } = await supabase
     .from('profiles')
@@ -2239,21 +2273,27 @@ export async function adminUnbanUser(targetUserId: string): Promise<void> {
 
   if (error) throw error;
   invalidate('admin:users:');
-  invalidate(`profile:${targetUserId}`);
+  invalidate('profile:');
 }
 
 export async function adminSetUserRole(targetUserId: string, newRole: string): Promise<void> {
-  try {
-    const { error: rpcErr } = await supabase.rpc('set_user_role', {
-      target: targetUserId,
-      new_role: newRole,
-    });
-    if (!rpcErr) {
-      invalidate('admin:users:');
-      invalidate(`profile:${targetUserId}`);
-      return;
-    }
-  } catch {}
+  if (setUserRoleRpcAvailable !== false) {
+    try {
+      const { error: rpcErr } = await supabase.rpc('set_user_role', {
+        target: targetUserId,
+        new_role: newRole,
+      });
+      if (!rpcErr) {
+        setUserRoleRpcAvailable = true;
+        invalidate('admin:users:');
+        invalidate('profile:');
+        return;
+      }
+      if (isMissingCapabilityError(rpcErr)) {
+        setUserRoleRpcAvailable = false;
+      }
+    } catch {}
+  }
 
   const { error } = await supabase
     .from('profiles')
@@ -2262,7 +2302,7 @@ export async function adminSetUserRole(targetUserId: string, newRole: string): P
 
   if (error) throw error;
   invalidate('admin:users:');
-  invalidate(`profile:${targetUserId}`);
+  invalidate('profile:');
 }
 
 export async function adminUpdateSiteSetting(key: string, value: any): Promise<void> {
@@ -2717,7 +2757,8 @@ export function prefetchBookDetail(
   prefetch(`reviews:${book.id}:11:0`, 30_000, () => getReviews(book.id, { limit: 11, offset: 0 }));
   prefetch(`related:${book.id}:4`, 120_000, () => getRelatedBooks(book.id, 4), { persistL2: true });
   if (book.uploader_id) {
-    prefetch(`profile:${book.uploader_id}`, 300_000, () => getPublicProfile(book.uploader_id!), { persistL2: true });
+    const profileKey = `profile:${getAuthCacheScope()}:${book.uploader_id.toLowerCase()}`;
+    prefetch(profileKey, 120_000, () => getPublicProfile(book.uploader_id!), { persistL2: true });
   }
 }
 
@@ -2861,7 +2902,7 @@ export async function saveBookArchiveMeta(
   invalidate(`book:${bookId}`);
   invalidate('authors:');
   invalidate('editions:');
-  emitBooksChanged();
+  invalidateCatalogCaches(true);
 }
 
 /**

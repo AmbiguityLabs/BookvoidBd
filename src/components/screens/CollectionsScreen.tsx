@@ -72,6 +72,8 @@ import { BooklistGuideModal } from '../ui/BooklistGuideModal';
 import { PublicProfileModal } from '../ui/PublicProfileModal';
 import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 
+let incCollectionViewRpcAvailable: boolean | null = null;
+
 interface CollectionsScreenProps {
   initialCollectionIdOrSlug?: string | null;
   onSelectBook: (book: Book) => void;
@@ -268,8 +270,16 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         if (seq !== detailSeqRef.current) return;
         setActiveCollection(detail);
         setDetailError(null);
-        if (!silent && detail && !detail.isSamplePreview) {
-          supabase.rpc('inc_collection_view', { p_collection_id: detail.id }).then(() => {}, () => {});
+        if (!silent && detail && !detail.isSamplePreview && incCollectionViewRpcAvailable !== false) {
+          supabase.rpc('inc_collection_view', { p_collection_id: detail.id }).then(
+            ({ error }) => {
+              if (!error) incCollectionViewRpcAvailable = true;
+              else if (String(error.code || '') === 'PGRST202' || String(error.code || '') === '42883') {
+                incCollectionViewRpcAvailable = false;
+              }
+            },
+            () => {}
+          );
         }
       } catch (err: any) {
         if (seq !== detailSeqRef.current) return;

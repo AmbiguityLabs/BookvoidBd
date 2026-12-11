@@ -70,6 +70,9 @@ function mergeLocalMeta(c: BookCollection): BookCollection {
 
 let getPublicCollectionsRpcAvailable: boolean | null = null;
 let getCollectionDetailRpcAvailable: boolean | null = null;
+let reorderCollectionBooksRpcAvailable: boolean | null = null;
+let toggleCollectionSaveRpcAvailable: boolean | null = null;
+const checkedEmptyPreviewIds = new Set<string>();
 
 function isMissingSchemaError(err: any): boolean {
   if (!err) return false;
@@ -91,9 +94,9 @@ function isMissingSchemaError(err: any): boolean {
 }
 
 const BOOK_JOIN_FIELDS =
-  'id, title, author, category, category_id, language, cover_url, size_bytes, pages, status, uploader_id, download_count, view_count, like_count, rating_avg, rating_count, is_featured, created_at';
+  'id, title, author, category, category_id, language, cover_url, size_bytes, pages, status, is_private, uploader_id, download_count, view_count, like_count, rating_avg, rating_count, is_featured, created_at';
 
-function normalizeCollectionRow(raw: any): BookCollection {
+function normalizeCollectionRow(raw: any, publicOnly = true): BookCollection {
   const itemsRaw: any[] = Array.isArray(raw.collection_books)
     ? raw.collection_books
     : Array.isArray(raw.items)
@@ -101,7 +104,13 @@ function normalizeCollectionRow(raw: any): BookCollection {
       : [];
 
   const sortedItems: CollectionBookItem[] = itemsRaw
-    .filter((it) => it && (it.book || it.books))
+    .filter((it) => {
+      if (!it) return false;
+      const b = it.book || it.books;
+      if (!b) return false;
+      if (publicOnly && ((b.status && b.status !== 'approved') || b.is_private)) return false;
+      return true;
+    })
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map((it, idx) => ({
       collection_id: it.collection_id || raw.id,
@@ -157,15 +166,22 @@ function normalizeCollectionRow(raw: any): BookCollection {
 
 async function hydrateMissingPreviewCovers(collections: BookCollection[]): Promise<BookCollection[]> {
   const truncatedIds = collections
-    .filter((c) => !c.isSamplePreview && c.book_count > (c.preview_covers?.length || 0))
+    .filter((c) => {
+      if (c.isSamplePreview || c.book_count <= 0) return false;
+      const previewLen = c.preview_covers?.length || 0;
+      if (previewLen >= 250 && c.book_count > previewLen) return true;
+      return previewLen === 0 && !checkedEmptyPreviewIds.has(c.id);
+    })
     .map((c) => c.id);
 
   if (truncatedIds.length === 0) return collections;
+  for (const id of truncatedIds) checkedEmptyPreviewIds.add(id);
+  if (checkedEmptyPreviewIds.size > 300) checkedEmptyPreviewIds.clear();
 
   try {
     const { data, error } = await supabase
       .from('collection_books')
-      .select('collection_id, book_id, position, books(id, title, author, category, cover_url, status)')
+      .select('collection_id, book_id, position, books(id, title, author, category, cover_url, status, is_private)')
       .in('collection_id', truncatedIds)
       .order('position', { ascending: true })
       .limit(2500);
@@ -175,7 +191,7 @@ async function hydrateMissingPreviewCovers(collections: BookCollection[]): Promi
     const byColl = new Map<string, CollectionPreviewBook[]>();
     for (const row of data as any[]) {
       const b = Array.isArray(row.books) ? row.books[0] : row.books;
-      if (!b || (b.status && b.status !== 'approved')) continue;
+      if (!b || (b.status && b.status !== 'approved') || b.is_private) continue;
       const list = byColl.get(row.collection_id) || [];
       list.push({
         book_id: b.id,
@@ -237,7 +253,7 @@ export async function getPublicCollections(
 
       if (!rpcErr && Array.isArray(rpcData)) {
         getPublicCollectionsRpcAvailable = true;
-        const normalized = rpcData.map(normalizeCollectionRow);
+        const normalized = rpcData.map((row) => normalizeCollectionRow(row));
         return hydrateMissingPreviewCovers(normalized);
       }
       if (isMissingSchemaError(rpcErr)) {
@@ -266,7 +282,7 @@ export async function getPublicCollections(
       throw error;
     }
 
-    let rows = (data || []).map(normalizeCollectionRow);
+    let rows = (data || []).map((row) => normalizeCollectionRow(row));
     if (kind !== 'all') {
       rows = rows.filter((c) => c.kind === kind);
     }
@@ -300,7 +316,7 @@ export async function getPublicCollectionsByOwner(
         });
         if (!rpcErr && Array.isArray(rpcData)) {
           getPublicCollectionsByOwnerRpcAvailable = true;
-          const normalized = rpcData.map(normalizeCollectionRow);
+          const normalized = rpcData.map((row) => normalizeCollectionRow(row));
           return hydrateMissingPreviewCovers(normalized);
         }
         if (isMissingSchemaError(rpcErr)) {
@@ -327,7 +343,7 @@ export async function getPublicCollectionsByOwner(
         if (isMissingSchemaError(error)) return [];
         throw error;
       }
-      const rows = (data || []).map(normalizeCollectionRow);
+      const rows = (data || []).map((row) => normalizeCollectionRow(row));
       rows.sort((a, b) => {
         const pinDiff = Number(Boolean(b.profile_pinned)) - Number(Boolean(a.profile_pinned));
         if (pinDiff !== 0) return pinDiff;
@@ -359,7 +375,7 @@ export async function getMyCollections(userId: string): Promise<{
       throw ownedErr;
     }
 
-    const owned = (ownedRows || []).map(normalizeCollectionRow);
+    const owned = (ownedRows || []).map((row) => normalizeCollectionRow(row, false));
     owned.sort((a, b) => {
       const pinDiff = Number(Boolean(b.profile_pinned)) - Number(Boolean(a.profile_pinned));
       if (pinDiff !== 0) return pinDiff;
@@ -400,7 +416,7 @@ export async function getCollectionDetail(idOrSlug: string): Promise<BookCollect
 
       if (!rpcErr && rpcData) {
         getCollectionDetailRpcAvailable = true;
-        return normalizeCollectionRow(rpcData);
+        return normalizeCollectionRow(rpcData, false);
       }
       if (isMissingSchemaError(rpcErr)) {
         getCollectionDetailRpcAvailable = false;
@@ -424,7 +440,7 @@ export async function getCollectionDetail(idOrSlug: string): Promise<BookCollect
       throw error;
     }
     if (!data) return null;
-    return normalizeCollectionRow(data);
+    return normalizeCollectionRow(data, false);
   });
 }
 
@@ -601,6 +617,7 @@ export async function addBookToCollection(
     writeLocalMeta(meta);
   }
 
+  checkedEmptyPreviewIds.delete(collectionId);
   invalidate(userCacheKey(ownerId, 'collections:'), false);
   emitCollectionsChanged();
 }
@@ -657,13 +674,23 @@ export async function reorderCollectionBooks(
   bookIds: string[],
   ownerId: string
 ): Promise<void> {
-  const { error: rpcErr } = await supabase.rpc('reorder_collection_books', {
-    p_collection_id: collectionId,
-    p_book_ids: bookIds,
-  });
+  let fellBack = reorderCollectionBooksRpcAvailable === false;
+  if (reorderCollectionBooksRpcAvailable !== false) {
+    const { error: rpcErr } = await supabase.rpc('reorder_collection_books', {
+      p_collection_id: collectionId,
+      p_book_ids: bookIds,
+    });
+    if (!rpcErr) {
+      reorderCollectionBooksRpcAvailable = true;
+    } else if (isMissingSchemaError(rpcErr)) {
+      reorderCollectionBooksRpcAvailable = false;
+      fellBack = true;
+    } else {
+      throw rpcErr;
+    }
+  }
 
-  if (rpcErr) {
-    if (!isMissingSchemaError(rpcErr)) throw rpcErr;
+  if (fellBack) {
     await Promise.all(
       bookIds.map((id, idx) =>
         supabase
@@ -683,14 +710,20 @@ export async function toggleCollectionSave(
   collectionId: string,
   userId: string
 ): Promise<{ saved: boolean; save_count: number }> {
-  const { data: rpcData, error: rpcErr } = await supabase.rpc('toggle_collection_save', {
-    p_collection_id: collectionId,
-  });
+  if (toggleCollectionSaveRpcAvailable !== false) {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('toggle_collection_save', {
+      p_collection_id: collectionId,
+    });
 
-  if (!rpcErr && rpcData) {
-    invalidate(userCacheKey(userId, 'collections:'), false);
-    emitCollectionsChanged();
-    return rpcData as { saved: boolean; save_count: number };
+    if (!rpcErr && rpcData) {
+      toggleCollectionSaveRpcAvailable = true;
+      invalidate(userCacheKey(userId, 'collections:'), false);
+      emitCollectionsChanged();
+      return rpcData as { saved: boolean; save_count: number };
+    }
+    if (isMissingSchemaError(rpcErr)) {
+      toggleCollectionSaveRpcAvailable = false;
+    }
   }
 
   // Fallback for direct table

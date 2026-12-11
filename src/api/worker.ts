@@ -8,7 +8,8 @@
  */
 
 import { WORKER_BASE_URL } from './config';
-import { cached, emitBooksChanged, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
+import { cached, getAuthCacheScope, invalidate, invalidateCatalogCaches } from './cache';
+import { supabase } from './supabase';
 import { getActiveLang, sanitizeReadableDetail, toUserFriendlyError } from '../utils/errorMessage';
 import { makePortraitCover } from '../utils/image';
 import type {
@@ -680,7 +681,6 @@ export async function uploadBookCover(
   invalidate('authors:', false);
   invalidate('editions:', false);
   invalidate('collections:', false);
-  emitBooksChanged();
   return data.cover_url;
 }
 
@@ -691,14 +691,25 @@ export async function deleteBookCover(
   accessToken: string,
   bookId: string
 ): Promise<{ ok: boolean; book_id?: string }> {
-  const data = await request<{ ok: boolean; book_id?: string }>(
-    '/cover/delete',
-    {
-      method: 'POST',
-      body: JSON.stringify({ book_id: bookId }),
-    },
-    accessToken
-  );
+  let data: { ok: boolean; book_id?: string };
+  try {
+    data = await request<{ ok: boolean; book_id?: string }>(
+      '/cover/delete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ book_id: bookId }),
+      },
+      accessToken
+    );
+  } catch (err: any) {
+    if (err instanceof WorkerApiError && (err.status === 404 || err.status === 405)) {
+      const { error } = await supabase.from('books').update({ cover_url: null }).eq('id', bookId);
+      if (error) throw err;
+      data = { ok: true, book_id: bookId };
+    } else {
+      throw err;
+    }
+  }
 
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
@@ -706,7 +717,6 @@ export async function deleteBookCover(
   invalidate('authors:', false);
   invalidate('editions:', false);
   invalidate('collections:', false);
-  emitBooksChanged();
   return data;
 }
 
@@ -727,6 +737,7 @@ export async function adminApproveBook(
   );
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
+  invalidate('quota:', false);
   return res;
 }
 
@@ -748,6 +759,7 @@ export async function adminRejectBook(
   );
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
+  invalidate('quota:', false);
   return res;
 }
 
@@ -759,14 +771,30 @@ export async function setBookVisibility(
   isPrivate: boolean,
   token: string
 ): Promise<{ ok: boolean; book_id?: string; is_private: boolean }> {
-  const res = await request<{ ok: boolean; book_id?: string; is_private: boolean }>(
-    '/book/visibility',
-    {
-      method: 'POST',
-      body: JSON.stringify({ book_id: bookId, is_private: isPrivate }),
-    },
-    token
-  );
+  let res: { ok: boolean; book_id?: string; is_private: boolean };
+  try {
+    res = await request<{ ok: boolean; book_id?: string; is_private: boolean }>(
+      '/book/visibility',
+      {
+        method: 'POST',
+        body: JSON.stringify({ book_id: bookId, is_private: isPrivate }),
+      },
+      token
+    );
+  } catch (err: any) {
+    if (err instanceof WorkerApiError && (err.status === 404 || err.status === 405)) {
+      const { data, error } = await supabase
+        .from('books')
+        .update({ is_private: isPrivate })
+        .eq('id', bookId)
+        .select('is_private')
+        .single();
+      if (error) throw err;
+      res = { ok: true, book_id: bookId, is_private: Boolean(data?.is_private ?? isPrivate) };
+    } else {
+      throw err;
+    }
+  }
   invalidate(`book:${bookId}`);
   invalidateCatalogCaches(true);
   invalidate('uploader:', false);
@@ -793,6 +821,7 @@ export async function deleteOwnBook(
   invalidateCatalogCaches(true);
   invalidate('uploader:', false);
   invalidate('libcounts', false);
+  invalidate('quota:', false);
   return res;
 }
 
@@ -815,6 +844,7 @@ export async function adminDeleteBook(
   invalidateCatalogCaches(true);
   invalidate('uploader:', false);
   invalidate('libcounts', false);
+  invalidate('quota:', false);
   return res;
 }
 

@@ -66,7 +66,7 @@ import {
   getUserNotifications,
   markAllNotificationsRead,
 } from '../../api/supabase';
-import { invalidate } from '../../api/cache';
+import { emitBooksChanged, invalidate, userCacheKey } from '../../api/cache';
 import { getMyQuota, setBookVisibility, deleteOwnBook } from '../../api/worker';
 import {
   getMyCollections,
@@ -704,6 +704,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         }
       }
 
+      invalidate('profile:');
+      invalidate(userCacheKey(user.id, 'profile'));
+      invalidate('collections:owner:');
       invalidate('authors:');
       await refreshProfile();
       setAuthorPhotoFile(null);
@@ -749,7 +752,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           ? `"${book.title}" সবার জন্য উন্মুক্ত করা হয়েছে।`
           : `"${book.title}" is now public.`
       );
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showFeedbackToast(
         toUserFriendlyError(
@@ -782,7 +785,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           ? `"${target.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
           : `"${target.title}" was permanently deleted.`
       );
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showFeedbackToast(
         toUserFriendlyError(
@@ -2879,7 +2882,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   {n.body && <p className="text-xs text-[var(--muted)] leading-relaxed">{n.body}</p>}
                   {n.link && (
                     <a
-                      href={`#${n.link}`}
+                      href={`#/${n.link.replace(/^#?\/+/, '')}`}
                       onClick={() => setIsNotifModalOpen(false)}
                       className="text-xs font-semibold text-[var(--brand)] hover:underline mt-1 self-start"
                     >

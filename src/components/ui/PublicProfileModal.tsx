@@ -149,9 +149,16 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
         return;
       }
 
+      const hasInlineFollowState =
+        typeof profileData?.follower_count === 'number' && typeof profileData?.i_follow === 'boolean';
       const [uploaderStats, followState] = await Promise.all([
         getPublicUploaderStats(targetId),
-        getCreatorFollowState(targetId, user?.id),
+        hasInlineFollowState
+          ? Promise.resolve({
+              followerCount: profileData!.follower_count!,
+              iFollow: profileData!.i_follow!,
+            })
+          : getCreatorFollowState(targetId, user?.id),
       ]);
       if (seq !== headerSeqRef.current) return;
 

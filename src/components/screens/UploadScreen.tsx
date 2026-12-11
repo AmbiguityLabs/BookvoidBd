@@ -24,7 +24,7 @@ import {
   saveBookArchiveMeta,
   saveAuthorPhoto,
 } from '../../api/supabase';
-import { subscribeCacheKey } from '../../api/cache';
+import { emitBooksChanged, subscribeCacheKey } from '../../api/cache';
 import { getTurnstileToken } from '../../utils/turnstile';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
@@ -996,7 +996,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       setUploadPercent(100);
       setStep('completed');
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       // Refresh saved sessions list so partial progress shows up if user returns to form
       setSavedSessions(listActiveUploadSessions());
@@ -1136,7 +1136,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       }
 
       setStep('completed');
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       const friendlyRetryError = toUserFriendlyError(
         err,
@@ -1203,7 +1203,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       const cdnCoverUrl = await uploadBookCover(token, completedResult.book_id, coverResult.blob);
       lastSavedCoverUrlRef.current = cdnCoverUrl;
       setUploadedCoverUrl(cdnCoverUrl);
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (covErr: any) {
       setCoverUploadError(
         toUserFriendlyError(

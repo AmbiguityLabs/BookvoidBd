@@ -30,6 +30,7 @@ import {
 } from '../../api/supabase';
 import { setBookVisibility, deleteOwnBook } from '../../api/worker';
 import { getMyCollections, createCollection } from '../../api/collections';
+import { emitBooksChanged } from '../../api/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
@@ -233,7 +234,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           ? `"${book.title}" সবার জন্য উন্মুক্ত করা হয়েছে।`
           : `"${book.title}" is now public.`
       );
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showToast(
         toUserFriendlyError(
@@ -266,7 +267,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           ? `"${target.title}" স্থায়ীভাবে মুছে ফেলা হয়েছে।`
           : `"${target.title}" was permanently deleted.`
       );
-      window.dispatchEvent(new CustomEvent('ebookbd:books_changed'));
+      emitBooksChanged();
     } catch (err: any) {
       showToast(
         toUserFriendlyError(

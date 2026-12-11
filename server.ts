@@ -134,12 +134,30 @@ async function startServer() {
     try {
       const forwardHeaders: Record<string, string> = {};
 
-      // 1. Forward any plan headers passed from client
-      if (req.headers['x-forward-headers']) {
+      // 1. Forward safe plan headers passed from client (strip hop-by-hop & privileged headers)
+      const rawForward = req.headers['x-forward-headers'];
+      if (typeof rawForward === 'string' && rawForward.length <= 8192) {
         try {
-          const parsed = JSON.parse(req.headers['x-forward-headers'] as string);
-          if (parsed && typeof parsed === 'object') {
-            Object.assign(forwardHeaders, parsed);
+          const parsed = JSON.parse(rawForward);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const BLOCKED_HEADERS = new Set([
+              'host', 'content-length', 'connection', 'transfer-encoding', 'keep-alive',
+              'upgrade', 'te', 'trailer', 'expect', 'origin', 'referer', 'cookie',
+              'user-agent', 'accept-encoding', 'authorization',
+            ]);
+            for (const [k, v] of Object.entries(parsed)) {
+              const lk = k.toLowerCase();
+              if (
+                BLOCKED_HEADERS.has(lk) ||
+                lk.startsWith('cf-') ||
+                lk.startsWith('x-forwarded') ||
+                lk.startsWith('proxy-')
+              ) {
+                continue;
+              }
+              if (v === null || v === undefined || typeof v === 'object') continue;
+              forwardHeaders[k] = String(v);
+            }
           }
         } catch (e) {
           console.warn('Could not parse x-forward-headers:', e);
@@ -200,13 +218,20 @@ async function startServer() {
   });
 
   // Secure streaming / download endpoint for private PDFs (deprecated)
-  // Proxies directly to the Worker's GET /file/:bookId or Hugging Face
+  // Proxies directly to the Worker's GET /file/:bookId
   app.get('/api/file/:bookId', async (req, res) => {
     console.warn('[deprecated] /api/file hit');
     const { bookId } = req.params;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookId)) {
+      return res.status(400).json({ error: 'Invalid book ID' });
+    }
     const isDownload = req.query.dl === '1' || req.query.download === '1';
     const workerBase = process.env.VITE_WORKER_URL || 'https://e-bookbdbackend.pasamaraooo49.workers.dev';
-    const targetUrl = `${workerBase.replace(/\/$/, '')}/file/${bookId}${isDownload ? '?dl=1' : ''}`;
+    const fwdParams = new URLSearchParams();
+    if (typeof req.query.t === 'string' && req.query.t) fwdParams.set('t', req.query.t);
+    if (isDownload) fwdParams.set('dl', '1');
+    const qs = fwdParams.toString();
+    const targetUrl = `${workerBase.replace(/\/$/, '')}/file/${encodeURIComponent(bookId.toLowerCase())}${qs ? `?${qs}` : ''}`;
 
     const ac = new AbortController();
     req.on('close', () => ac.abort());

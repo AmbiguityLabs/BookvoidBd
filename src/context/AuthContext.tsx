@@ -7,7 +7,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, getProfile, updateProfilePreferences } from '../api/supabase';
-import { invalidate, invalidateUserCaches, setAuthCacheScope } from '../api/cache';
+import { invalidate, invalidateUserCaches, setAuthCacheScope, userCacheKey } from '../api/cache';
 import { getActiveLang, toUserFriendlyError } from '../utils/errorMessage';
 import type { Profile, UserRole, UserPreferences } from '../types';
 
@@ -392,8 +392,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) throw error;
 
-      invalidate(`profile:${user.id}`);
-      invalidate(`u:${user.id}:profile`);
+      invalidate('profile:');
+      invalidate(userCacheKey(user.id, 'profile'));
+      invalidate('collections:owner:');
 
       setUser(prev => prev ? {
         ...prev,
@@ -417,8 +418,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshProfile = useCallback(async () => {
     if (user?.id) {
-      invalidate(`profile:${user.id}`);
-      invalidate(`u:${user.id}:profile`);
+      invalidate('profile:');
+      invalidate(userCacheKey(user.id, 'profile'));
+      invalidate('collections:owner:');
       await loadProfile(user.id, user.email);
     }
   }, [user, loadProfile]);

@@ -287,6 +287,17 @@ function MainApp() {
   const titlesRef = useRef(t.titles);
   titlesRef.current = t.titles;
   const syncSeqRef = useRef(0);
+  const initialHashNorm = typeof window !== 'undefined' && window.location.hash ? window.location.hash : '#/';
+  const initialPathLower = initialHashNorm.replace(/^#\/?/, '').trim().split('?')[0].toLowerCase();
+  const lastSafeHashRef = useRef<string>(
+    initialPathLower.startsWith('book/') || initialPathLower.startsWith('read/') ? '#/' : initialHashNorm
+  );
+  const lastBeforePublicProfileHashRef = useRef<string>(
+    initialPathLower.startsWith('u/') || initialPathLower.startsWith('user/') || initialPathLower.startsWith('read/')
+      ? '#/'
+      : initialHashNorm
+  );
+  const pendingBookRouteRef = useRef<{ type: 'book' | 'read'; id: string } | null>(null);
 
   // Keep browser tab title strictly synced with active language & route
   useEffect(() => {
@@ -351,6 +362,14 @@ function MainApp() {
       const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
       const [path, queryStr] = rawHash.split('?');
       const cleanPath = (path || '').toLowerCase();
+      const normalizedFullHash = window.location.hash || '#/';
+
+      if (!cleanPath.startsWith('book/') && !cleanPath.startsWith('read/')) {
+        lastSafeHashRef.current = normalizedFullHash;
+      }
+      if (!cleanPath.startsWith('u/') && !cleanPath.startsWith('user/') && !cleanPath.startsWith('read/')) {
+        lastBeforePublicProfileHashRef.current = normalizedFullHash;
+      }
 
       // Check if it's an in-app PDF reader route: read/:id
       if (cleanPath.startsWith('read/')) {
@@ -365,6 +384,7 @@ function MainApp() {
               : null);
 
           if (cachedBook) {
+            pendingBookRouteRef.current = null;
             readingBookRef.current = cachedBook;
             setReadingBook(cachedBook);
             setResolvingRoute(false);
@@ -375,40 +395,34 @@ function MainApp() {
           try {
             const fetched = await getBookById(bookId);
             if (seq !== syncSeqRef.current) return;
-            const resolvedBook: Book = fetched || {
-              id: bookId,
-              title: 'e-bookBd',
-              author: '',
-              category: '',
-              description: null,
-              language: 'bn',
-              pages: null,
-              size_bytes: 0,
-              sha256: '',
-              file_url: '',
-              cover_url: null,
-              status: 'approved',
-              reject_reason: null,
-              uploader_id: '',
-              is_featured: false,
-              featured_order: null,
-              view_count: 0,
-              download_count: 0,
-              like_count: 0,
-              bookmark_count: 0,
-              rating_count: 0,
-              rating_avg: 0,
-              created_at: '',
-            };
-            readingBookRef.current = resolvedBook;
-            setReadingBook(resolvedBook);
-            setResolvingRoute(false);
-            return;
+            if (fetched) {
+              pendingBookRouteRef.current = null;
+              readingBookRef.current = fetched;
+              setReadingBook(fetched);
+              setResolvingRoute(false);
+              return;
+            }
+            if (authRef.current.authLoading) {
+              pendingBookRouteRef.current = { type: 'read', id: bookId };
+              return;
+            }
           } catch (e) {
             console.warn('Failed to load book for reader route:', e);
           } finally {
-            if (seq === syncSeqRef.current) setResolvingRoute(false);
+            if (seq === syncSeqRef.current && !pendingBookRouteRef.current) {
+              setResolvingRoute(false);
+            }
           }
+          // Book could not be resolved after auth settled -> normalize to home cleanly
+          if (seq === syncSeqRef.current) {
+            pendingBookRouteRef.current = null;
+            readingBookRef.current = null;
+            setReadingBook(null);
+            setCurrentTab('home');
+            window.history.replaceState(null, '', '#/');
+            document.title = titlesRef.current.home;
+          }
+          return;
         }
       }
 
@@ -421,6 +435,7 @@ function MainApp() {
         const bookId = rawHash.split('/')[1]?.split('?')[0];
         if (bookId) {
           if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
+            pendingBookRouteRef.current = null;
             setSelectedBook(selectedBookRef.current);
             setResolvingRoute(false);
             document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | e-bookBd`;
@@ -432,20 +447,38 @@ function MainApp() {
             const fetched = await getBookById(bookId);
             if (seq !== syncSeqRef.current) return;
             if (fetched) {
+              pendingBookRouteRef.current = null;
               selectedBookRef.current = fetched;
               setSelectedBook(fetched);
               setResolvingRoute(false);
               document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | e-bookBd`;
               return;
             }
+            if (authRef.current.authLoading) {
+              pendingBookRouteRef.current = { type: 'book', id: bookId };
+              return;
+            }
           } catch (e) {
             console.warn('Failed to load book from route:', e);
           } finally {
-            if (seq === syncSeqRef.current) setResolvingRoute(false);
+            if (seq === syncSeqRef.current && !pendingBookRouteRef.current) {
+              setResolvingRoute(false);
+            }
           }
+          // Book not found/accessible after auth settled -> return cleanly to lastSafeHash or home
+          if (seq === syncSeqRef.current) {
+            pendingBookRouteRef.current = null;
+            selectedBookRef.current = null;
+            setSelectedBook(null);
+            setCurrentTab('home');
+            window.history.replaceState(null, '', '#/');
+            document.title = titlesRef.current.home;
+          }
+          return;
         }
       }
 
+      pendingBookRouteRef.current = null;
       if (seq !== syncSeqRef.current) return;
       setResolvingRoute(false);
 
@@ -515,12 +548,12 @@ function MainApp() {
           if (!curLoading && !curUser) {
             openAuthModal('signin');
             setCurrentTab('home');
-            window.location.hash = '#/';
+            window.history.replaceState(null, '', '#/');
             return;
           }
           if (!curLoading && curUser && !curAdmin) {
             setCurrentTab('home');
-            window.location.hash = '#/';
+            window.history.replaceState(null, '', '#/');
             return;
           }
         }
@@ -567,7 +600,28 @@ function MainApp() {
           targetTab === 'public_profile'
             ? titlesRef.current.home
             : titlesRef.current[targetTab] || titlesRef.current.home;
+        return;
       }
+
+      // Fallback for unknown hash routes: normalize cleanly to Home
+      setBrowseCategory('');
+      setActiveAuthorName(null);
+      setActiveCollectionKey(null);
+      setActivePublicProfileKey(null);
+      setUploadEditionOf(null);
+      setUploadAuthor(null);
+      setUploadTitle(null);
+      selectedBookRef.current = null;
+      setSelectedBook(null);
+      readingBookRef.current = null;
+      setReadingBook(null);
+      readerPlaylistRef.current = null;
+      setReaderPlaylist(null);
+      setCurrentTab('home');
+      lastSafeHashRef.current = '#/';
+      lastBeforePublicProfileHashRef.current = '#/';
+      window.history.replaceState(null, '', '#/');
+      document.title = titlesRef.current.home;
     };
 
     window.addEventListener('hashchange', syncHash);
@@ -581,6 +635,44 @@ function MainApp() {
       window.removeEventListener('hashchange', syncHash);
     };
   }, [openAuthModal, initialRoute.resolvingBookRoute]);
+
+  // Retry initial book/reader deep link once auth settles (handles private or pending books)
+  useEffect(() => {
+    if (authLoading || !pendingBookRouteRef.current) return;
+    const pending = pendingBookRouteRef.current;
+    pendingBookRouteRef.current = null;
+    const seq = ++syncSeqRef.current;
+    setResolvingRoute(true);
+    getBookById(pending.id)
+      .then((fetched) => {
+        if (seq !== syncSeqRef.current) return;
+        if (fetched) {
+          if (pending.type === 'read') {
+            readingBookRef.current = fetched;
+            setReadingBook(fetched);
+          } else {
+            selectedBookRef.current = fetched;
+            setSelectedBook(fetched);
+          }
+          setResolvingRoute(false);
+          return;
+        }
+        selectedBookRef.current = null;
+        setSelectedBook(null);
+        readingBookRef.current = null;
+        setReadingBook(null);
+        setResolvingRoute(false);
+        setCurrentTab('home');
+        window.history.replaceState(null, '', '#/');
+        document.title = titlesRef.current.home;
+      })
+      .catch(() => {
+        if (seq !== syncSeqRef.current) return;
+        setResolvingRoute(false);
+        setCurrentTab('home');
+        window.history.replaceState(null, '', '#/');
+      });
+  }, [authLoading, user?.id]);
 
   // Handlers
   const handleSelectBook = useCallback((book: Book) => {
@@ -642,25 +734,35 @@ function MainApp() {
     setReaderPlaylist(null);
     if (!selectedBookRef.current && pl?.collection) {
       const colKey = pl.collection.slug || pl.collection.id;
-      window.location.hash = `#/collection/${encodeURIComponent(colKey)}`;
+      const target = `#/collection/${encodeURIComponent(colKey)}`;
+      window.location.hash = target;
     } else if (book) {
-      window.location.hash = `#/book/${book.id}`;
-    } else if (window.history.length > 1) {
-      window.history.back();
+      if (!selectedBookRef.current) {
+        selectedBookRef.current = book;
+        setSelectedBook(book);
+      }
+      window.history.replaceState(null, '', `#/book/${book.id}`);
     } else {
-      window.location.hash = '#/';
+      window.location.hash = lastSafeHashRef.current || '#/';
     }
   }, []);
 
   const handleBackFromBook = () => {
     readingBookRef.current = null;
     setReadingBook(null);
+    readerPlaylistRef.current = null;
+    setReaderPlaylist(null);
     selectedBookRef.current = null;
     setSelectedBook(null);
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      window.location.hash = `#/${currentTab === 'home' ? '' : currentTab}`;
+    const safeTarget = lastSafeHashRef.current;
+    const isUnsafeTarget =
+      !safeTarget ||
+      safeTarget.toLowerCase().startsWith('#/book/') ||
+      safeTarget.toLowerCase().startsWith('#/read/');
+    const fallbackTabHash = `#/${currentTab === 'home' ? '' : currentTab}`;
+    const targetHash = isUnsafeTarget ? fallbackTabHash : safeTarget;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
     }
   };
 
@@ -679,6 +781,10 @@ function MainApp() {
       return;
     }
 
+    readingBookRef.current = null;
+    setReadingBook(null);
+    readerPlaylistRef.current = null;
+    setReaderPlaylist(null);
     selectedBookRef.current = null;
     setSelectedBook(null);
     setResolvingRoute(false);
@@ -695,6 +801,7 @@ function MainApp() {
     if (tab === 'upload') {
       setUploadEditionOf(null);
       setUploadAuthor(null);
+      setUploadTitle(null);
     }
     if (tab === 'home' && currentTab === 'home') {
       emitBooksChanged();
@@ -843,10 +950,12 @@ function MainApp() {
                   onSelectBook={handleSelectBook}
                   onBack={() => {
                     setActivePublicProfileKey(null);
-                    if (window.history.length > 1) {
-                      window.history.back();
-                    } else {
+                    const target = lastBeforePublicProfileHashRef.current || '#/';
+                    const lower = target.toLowerCase();
+                    if (lower.startsWith('#/u/') || lower.startsWith('#/user/') || lower.startsWith('#/read/')) {
                       handleTabChange('home');
+                    } else {
+                      window.location.hash = target;
                     }
                   }}
                 />

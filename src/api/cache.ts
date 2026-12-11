@@ -416,6 +416,14 @@ export const emitCollectionsChanged = () => {
   }
 };
 
+export const emitCategoriesChanged = () => {
+  invalidate('categories', true);
+  invalidate('admin:categories', true);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ebookbd:categories_changed'));
+  }
+};
+
 // Invalidate catalog caches when external callers manually dispatch books_changed, and prune stale L2 entries on idle
 if (typeof window !== 'undefined') {
   window.addEventListener('ebookbd:books_changed', (ev: Event) => {

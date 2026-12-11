@@ -61,6 +61,7 @@ import { BookDownloadSignature } from '../ui/BookDownloadSignature';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
 import { getCollectionKindLabel } from '../ui/CollectionCard';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
   lazy(() => f().then((m) => ({ default: m[k] })));
@@ -114,6 +115,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<ReportReason>('broken_file');
   const [reportDetails, setReportDetails] = useState('');
+  const [reportError, setReportError] = useState<string | null>(null);
   const [reportSuccess, setReportSuccess] = useState(false);
 
   // Feedback banner & live download signature state
@@ -144,6 +146,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
   const [isCoverEditorOpen, setIsCoverEditorOpen] = useState(false);
   const [isUpdatingCover, setIsUpdatingCover] = useState(false);
   const [isDeleteCoverOpen, setIsDeleteCoverOpen] = useState(false);
+  const {
+    isArmed: isDeleteCoverArmed,
+    trigger: triggerDeleteCoverDouble,
+    onDoubleClick: onDeleteCoverDouble,
+  } = useDoubleClickConfirm();
   const [coverFileForEditor, setCoverFileForEditor] = useState<File | null>(null);
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -531,10 +538,21 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
     }
 
     const cleanDetails = reportDetails.trim();
-    if (cleanDetails.length > 500) {
-      showToast(lang === 'bn' ? 'অভিযোগের বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Report details cannot exceed 500 characters.');
+    if (reportReason === 'other' && cleanDetails.length < 3) {
+      setReportError(
+        lang === 'bn'
+          ? '"অন্যান্য কারণ" নির্বাচন করলে সমস্যাটি নির্দিষ্ট করে লিখুন।'
+          : 'Please specify the reason when selecting "Other reason".'
+      );
       return;
     }
+    if (cleanDetails.length > 500) {
+      setReportError(
+        lang === 'bn' ? 'অভিযোগের বিবরণ ৫০০ অক্ষরের বেশি হতে পারবে না।' : 'Report details cannot exceed 500 characters.'
+      );
+      return;
+    }
+    setReportError(null);
 
     try {
       await submitReport(user.id, 'book', book.id, reportReason, cleanDetails);
@@ -671,11 +689,28 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       <button
                         type="button"
                         disabled={isUpdatingCover}
-                        onClick={() => setIsDeleteCoverOpen(true)}
-                        className="w-full py-1.5 px-3 bg-red-600/80 hover:bg-red-600 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        onClick={() =>
+                          triggerDeleteCoverDouble('detail-cover-del', () => setIsDeleteCoverOpen(true))
+                        }
+                        onDoubleClick={() =>
+                          onDeleteCoverDouble('detail-cover-del', () => setIsDeleteCoverOpen(true))
+                        }
+                        className={`w-full py-1.5 px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                          isDeleteCoverArmed('detail-cover-del')
+                            ? 'bg-red-600 text-white ring-2 ring-white/80'
+                            : 'bg-red-600/80 hover:bg-red-600 text-white'
+                        }`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>{lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}</span>
+                        <span>
+                          {isDeleteCoverArmed('detail-cover-del')
+                            ? lang === 'bn'
+                              ? 'আবার ক্লিক (মুছুন)'
+                              : 'Click again'
+                            : lang === 'bn'
+                            ? 'কভার মুছুন'
+                            : 'Remove Cover'}
+                        </span>
                       </button>
                     </>
                   )}
@@ -714,12 +749,24 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     <button
                       type="button"
                       disabled={isUpdatingCover}
-                      onClick={() => setIsDeleteCoverOpen(true)}
-                      className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--danger-bg)] text-[var(--muted)] hover:text-[var(--danger)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      onClick={() =>
+                        triggerDeleteCoverDouble('detail-cover-del', () => setIsDeleteCoverOpen(true))
+                      }
+                      onDoubleClick={() =>
+                        onDeleteCoverDouble('detail-cover-del', () => setIsDeleteCoverOpen(true))
+                      }
+                      className={`group min-h-[30px] py-1 rounded-full flex items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                        isDeleteCoverArmed('detail-cover-del')
+                          ? 'px-2.5 bg-[var(--danger)] text-white'
+                          : 'px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--danger-bg)] text-[var(--muted)] hover:text-[var(--danger)]'
+                      }`}
                       title={lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}
                       aria-label={lang === 'bn' ? 'কভার মুছুন' : 'Remove Cover'}
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3 h-3 shrink-0" />
+                      {isDeleteCoverArmed('detail-cover-del') && (
+                        <span>{lang === 'bn' ? 'আবার ক্লিক' : 'Again'}</span>
+                      )}
                     </button>
                   </>
                 )}
@@ -730,16 +777,19 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           {/* Mobile-only Title/Author right next to the cover */}
           <div className="md:hidden flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
             {(book.category || book.is_private) && (
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
                 {book.category && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] truncate">
+                  <span className="inline-flex items-center gap-1 text-[var(--brand)] truncate">
                     <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
                     <span className="truncate">{book.category}</span>
                   </span>
                 )}
+                {book.category && book.is_private && (
+                  <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                )}
                 {book.is_private && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
-                    <Lock className="w-2.5 h-2.5 shrink-0" />
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                    <Lock className="w-3 h-3 shrink-0" />
                     <span>{lang === 'bn' ? 'ব্যক্তিগত' : 'Private'}</span>
                   </span>
                 )}
@@ -767,7 +817,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 </span>
               )}
               {book.edition_label && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink)] bg-[var(--surface-subtle)] px-1.5 py-0.5 rounded">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink)]">
                   <Layers className="w-3 h-3 shrink-0 text-[var(--brand)]" />
                   <span>{book.edition_label}</span>
                 </span>
@@ -823,15 +873,18 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           {/* Desktop Title & Metadata */}
           <div className="hidden md:flex flex-col gap-1.5">
             {(book.category || book.is_private) && (
-              <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap text-xs font-semibold">
                 {book.category && (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+                  <span className="inline-flex items-center gap-1 text-[var(--brand)]">
                     <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3.5 h-3.5" />
                     <span>{book.category}</span>
                   </span>
                 )}
+                {book.category && book.is_private && (
+                  <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                )}
                 {book.is_private && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
                     <Lock className="w-3 h-3 shrink-0" />
                     <span>{lang === 'bn' ? 'ব্যক্তিগত (শুধু আমি)' : 'Private (Only Me)'}</span>
                   </span>
@@ -869,7 +922,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 </span>
               )}
               {book.edition_label && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--ink)]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
                   <Layers className="w-3.5 h-3.5 text-[var(--brand)]" />
                   <span>{book.edition_label}</span>
                 </span>
@@ -1327,7 +1380,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       {/* Report Modal */}
       <Modal
         isOpen={isReportOpen}
-        onClose={() => setIsReportOpen(false)}
+        onClose={() => {
+          setIsReportOpen(false);
+          setReportError(null);
+        }}
         title={t.book.report}
       >
         {reportSuccess ? (
@@ -1339,7 +1395,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <Select
               label={lang === 'bn' ? 'অভিযোগের ধরন' : 'Reason for Report'}
               value={reportReason}
-              onChange={(e) => setReportReason(e.target.value as ReportReason)}
+              onChange={(e) => {
+                setReportReason(e.target.value as ReportReason);
+                setReportError(null);
+              }}
               options={[
                 { value: 'broken_file', label: lang === 'bn' ? 'পিডিএফ পাতা বা ফাইল ত্রুটিপূর্ণ' : 'Damaged or unreadable PDF file' },
                 { value: 'copyright', label: lang === 'bn' ? 'কপিরাইট লঙ্ঘন' : 'Copyright infringement' },
@@ -1350,10 +1409,31 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             />
 
             <Textarea
-              label={lang === 'bn' ? 'বিস্তারিত তথ্য' : 'Additional Details'}
+              label={
+                reportReason === 'other'
+                  ? lang === 'bn'
+                    ? 'কোন ধরনের সমস্যা? নির্দিষ্ট করে লিখুন *'
+                    : 'Specify the issue *'
+                  : lang === 'bn'
+                  ? 'বিস্তারিত তথ্য'
+                  : 'Additional Details'
+              }
               value={reportDetails}
-              onChange={(e) => setReportDetails(e.target.value)}
-              placeholder={lang === 'bn' ? 'সমস্যার বিবরণ লিখুন...' : 'Describe the issue in detail...'}
+              onChange={(e) => {
+                setReportDetails(e.target.value);
+                if (reportError) setReportError(null);
+              }}
+              placeholder={
+                reportReason === 'other'
+                  ? lang === 'bn'
+                    ? 'কোন কারণ বা সমস্যার কথা বলতে চাইছেন তা লিখুন...'
+                    : 'Please explain the exact reason for this report...'
+                  : lang === 'bn'
+                  ? 'সমস্যার বিবরণ লিখুন...'
+                  : 'Describe the issue in detail...'
+              }
+              error={reportError || undefined}
+              required={reportReason === 'other'}
               rows={3}
             />
 
@@ -1414,37 +1494,21 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
       )}
 
       {/* Confirm Cover Delete Modal */}
-      <Modal
+      <ConfirmWarningModal
         isOpen={isDeleteCoverOpen}
         onClose={() => !isUpdatingCover && setIsDeleteCoverOpen(false)}
+        onConfirm={handleDeleteCover}
         title={lang === 'bn' ? 'কভার ছবি মুছে ফেলবেন?' : 'Delete Book Cover?'}
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-[var(--muted)] leading-relaxed">
-            {lang === 'bn'
-              ? 'শুধুমাত্র এই বইটির কভার ছবি মুছে ফেলা হবে এবং ডিফল্ট প্রচ্ছদ দেখাবে। মূল পিডিএফ ফাইল অপরিবর্তিত থাকবে।'
-              : 'Only this book cover image will be removed and replaced by the default cover. The PDF file itself will remain unchanged.'}
-          </p>
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={isUpdatingCover}
-              onClick={() => setIsDeleteCoverOpen(false)}
-            >
-              {t.states.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              loading={isUpdatingCover}
-              onClick={handleDeleteCover}
-            >
-              {lang === 'bn' ? 'কভার মুছুন' : 'Delete Cover'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        targetLabel={book.title}
+        description={
+          lang === 'bn'
+            ? 'শুধুমাত্র এই বইটির কভার ছবি মুছে ফেলা হবে এবং ডিফল্ট প্রচ্ছদ দেখাবে। মূল পিডিএফ ফাইল অপরিবর্তিত থাকবে।'
+            : 'Only this book cover image will be removed and replaced by the default cover. The PDF file itself will remain unchanged.'
+        }
+        confirmLabel={lang === 'bn' ? 'কভার মুছুন' : 'Delete Cover'}
+        tone="danger"
+        isLoading={isUpdatingCover}
+      />
 
       {/* Add to Booklist Modal */}
       {isAddToCollectionOpen && (

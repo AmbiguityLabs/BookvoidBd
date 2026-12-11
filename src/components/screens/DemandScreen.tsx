@@ -22,9 +22,12 @@ import {
   createBookRequest,
   uploadRequestCoverImage,
   getCategories,
+  ensureUserCategory,
+  isOtherCategoryPlaceholder,
   getBookById,
 } from '../../api/supabase';
 import { subscribeCacheKey } from '../../api/cache';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -163,7 +166,14 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
   const [newTitle, setNewTitle] = useState('');
   const [newAuthor, setNewAuthor] = useState('');
   const [newCatId, setNewCatId] = useState<string>('');
+  const [customCategoryName, setCustomCategoryName] = useState('');
   const [newNote, setNewNote] = useState('');
+  const [confirmRemoveCoverOpen, setConfirmRemoveCoverOpen] = useState(false);
+  const {
+    isArmed: isCoverRemoveArmed,
+    trigger: triggerCoverRemoveDouble,
+    onDoubleClick: onCoverRemoveDouble,
+  } = useDoubleClickConfirm();
 
   // Cover image attachment state for request drawer
   const [coverSourceFile, setCoverSourceFile] = useState<File | null>(null);
@@ -205,6 +215,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
     setNewTitle('');
     setNewAuthor('');
     setNewCatId('');
+    setCustomCategoryName('');
     setNewNote('');
     setCoverSourceFile(null);
     setCoverBlob(null);
@@ -321,17 +332,22 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
 
   useEffect(() => {
     let active = true;
-    getCategories()
-      .then((cats) => {
-        if (active) setCategories(cats);
-      })
-      .catch(console.warn);
+    const loadCats = () => {
+      getCategories()
+        .then((cats) => {
+          if (active) setCategories(cats);
+        })
+        .catch(console.warn);
+    };
+    loadCats();
     const unsub = subscribeCacheKey<Category[]>('categories', (cats) => {
       if (active) setCategories(cats);
     });
+    window.addEventListener('ebookbd:categories_changed', loadCats);
     return () => {
       active = false;
       unsub();
+      window.removeEventListener('ebookbd:categories_changed', loadCats);
     };
   }, []);
 
@@ -574,10 +590,47 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       return;
     }
 
+    const selectedCatObj =
+      newCatId && newCatId !== '__other__'
+        ? categories.find((c) => String(c.id) === newCatId)
+        : undefined;
+    const isOtherSelected =
+      newCatId === '__other__' ||
+      Boolean(selectedCatObj && isOtherCategoryPlaceholder(selectedCatObj.name));
+    const cleanCustomCat = customCategoryName.trim();
+
+    if (isOtherSelected) {
+      if (cleanCustomCat.length < 2) {
+        setFormError(
+          lang === 'bn'
+            ? '"অন্যান্য" নির্বাচন করলে নতুন ক্যাটাগরির নাম লিখুন।'
+            : 'Please specify the exact category name when selecting "Other".'
+        );
+        return;
+      }
+      if (cleanCustomCat.length > 50 || isOtherCategoryPlaceholder(cleanCustomCat)) {
+        setFormError(
+          lang === 'bn'
+            ? 'সঠিক ক্যাটাগরির নাম লিখুন (২-৫০ অক্ষর, "অন্যান্য" নয়)।'
+            : 'Enter a specific category name (2-50 chars, not "Other").'
+        );
+        return;
+      }
+    }
+
     setSubmitting(true);
     setFormError(null);
 
     try {
+      let resolvedCatId: number | null = newCatId && newCatId !== '__other__' ? parseInt(newCatId, 10) : null;
+      if (isOtherSelected) {
+        const created = await ensureUserCategory(cleanCustomCat);
+        if (created.id) {
+          resolvedCatId = created.id;
+          getCategories().then(setCategories).catch(() => {});
+        }
+      }
+
       let uploadedCoverUrl: string | null = null;
       if (coverBlob) {
         setUploadingCover(true);
@@ -588,11 +641,10 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
         }
       }
 
-      const parsedCatId = newCatId ? parseInt(newCatId, 10) : null;
       await createBookRequest({
         title: cleanTitle,
         author: cleanAuthor,
-        categoryId: parsedCatId,
+        categoryId: resolvedCatId,
         note: cleanNote,
         coverUrl: uploadedCoverUrl,
       });
@@ -1116,13 +1168,32 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
 
                           <button
                             type="button"
-                            onClick={handleRemoveCover}
+                            onClick={() =>
+                              triggerCoverRemoveDouble('demand-remove-cover', () =>
+                                setConfirmRemoveCoverOpen(true)
+                              )
+                            }
+                            onDoubleClick={() =>
+                              onCoverRemoveDouble('demand-remove-cover', () =>
+                                setConfirmRemoveCoverOpen(true)
+                              )
+                            }
                             disabled={submitting}
                             aria-label={t.demand.removeCover}
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-bg)] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                            className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                              isCoverRemoveArmed('demand-remove-cover')
+                                ? 'bg-[var(--danger)] text-white'
+                                : 'text-[var(--danger)] hover:bg-[var(--danger-bg)]'
+                            }`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>{t.demand.removeCover}</span>
+                            <span>
+                              {isCoverRemoveArmed('demand-remove-cover')
+                                ? lang === 'bn'
+                                  ? 'আবার ক্লিক'
+                                  : 'Click again'
+                                : t.demand.removeCover}
+                            </span>
                           </button>
                         </div>
                       </>
@@ -1169,15 +1240,55 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
               <Select
                 label={t.demand.categoryOptional}
                 value={newCatId}
-                onChange={(e) => setNewCatId(e.target.value)}
+                onChange={(e) => {
+                  setNewCatId(e.target.value);
+                  const chosen = categories.find((c) => String(c.id) === e.target.value);
+                  if (e.target.value !== '__other__' && !(chosen && isOtherCategoryPlaceholder(chosen.name))) {
+                    setCustomCategoryName('');
+                  }
+                }}
                 options={[
                   { value: '', label: lang === 'bn' ? 'বিভাগ নির্বাচন করুন' : 'Select a topic' },
                   ...categories.map((c) => ({
                     value: String(c.id),
                     label: c.name,
                   })),
+                  ...(!categories.some((c) => isOtherCategoryPlaceholder(c.name))
+                    ? [
+                        {
+                          value: '__other__',
+                          label:
+                            t.demand.otherCategoryOption ||
+                            (lang === 'bn' ? 'অন্যান্য (লিখে দিন)' : 'Other (specify)'),
+                        },
+                      ]
+                    : []),
                 ]}
               />
+
+              {(() => {
+                const chosenCat = categories.find((c) => String(c.id) === newCatId);
+                const needsSpec =
+                  newCatId === '__other__' ||
+                  Boolean(chosenCat && isOtherCategoryPlaceholder(chosenCat.name));
+                if (!needsSpec) return null;
+                return (
+                  <div className="p-3 rounded-xl border border-[var(--brand)]/35 bg-[var(--brand-50)]/50 animate-fade-in">
+                    <Input
+                      label={`${t.demand.otherCategorySpecifyLabel || (lang === 'bn' ? 'কোন ধরনের বই / নতুন ক্যাটাগরি?' : 'Specify exact category')} *`}
+                      value={customCategoryName}
+                      onChange={(e) => setCustomCategoryName(e.target.value)}
+                      placeholder={
+                        lang === 'bn'
+                          ? 'যেমন: অনুবাদ সাহিত্য, দর্শন, ভ্রমণকাহিনী...'
+                          : 'e.g. Translated Fiction, Philosophy, Travelogue...'
+                      }
+                      maxLength={50}
+                      required
+                    />
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-col gap-1">
                 <Textarea
@@ -1393,6 +1504,23 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
         initialImageFile={coverSourceFile}
         initialImageUrl={!coverSourceFile ? coverPreviewUrl : null}
         mode="cover"
+      />
+
+      <ConfirmWarningModal
+        isOpen={confirmRemoveCoverOpen}
+        onClose={() => setConfirmRemoveCoverOpen(false)}
+        onConfirm={() => {
+          handleRemoveCover();
+          setConfirmRemoveCoverOpen(false);
+        }}
+        title={lang === 'bn' ? 'সংযুক্ত কভার ছবি মুছে ফেলবেন?' : 'Remove attached cover image?'}
+        description={
+          lang === 'bn'
+            ? 'অনুরোধ ফর্ম থেকে বর্তমান কভার ছবিটি সরিয়ে ফেলা হবে।'
+            : 'The current cover image will be removed from your book request.'
+        }
+        confirmLabel={t.demand.removeCover}
+        tone="warning"
       />
     </div>
   );

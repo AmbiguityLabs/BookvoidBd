@@ -11,6 +11,7 @@ import { makePortraitCover } from '../utils/image';
 import {
   cached,
   cachedSWR,
+  emitCategoriesChanged,
   emitRequestsChanged,
   getAuthCacheScope,
   invalidate,
@@ -26,6 +27,9 @@ import type {
   BookReview,
   ContinueReadingItem,
   Bookmark,
+  PageMark,
+  PageMarkColor,
+  NormalizedRect,
   Report,
   AdminStats,
   Announcement,
@@ -622,18 +626,28 @@ export function getCategories(): Promise<Category[]> {
   );
 }
 
+const OTHER_CATEGORY_SENTINELS = new Set(['অন্যান্য', 'other', 'others']);
+
+export function isOtherCategoryPlaceholder(rawName: string): boolean {
+  const clean = rawName.trim().toLowerCase();
+  return OTHER_CATEGORY_SENTINELS.has(clean);
+}
+
 /**
- * Resolve or gracefully create a custom category during upload.
- * Matches existing categories case-insensitively; if new, attempts to persist in `categories`
- * and falls back seamlessly to plain string `books.category` if RLS limits table writes.
+ * Resolve or gracefully create a custom category during upload or request creation.
+ * Rejects unspecific "অন্যান্য" / "Other" placeholders so callers must specify the exact category.
+ * Handles Bangla/non-Latin slugs cleanly, retries 23505 collisions, and notifies subscribers.
  */
 export async function ensureUserCategory(
   rawName: string,
   parentId?: number | null
 ): Promise<{ name: string; id?: number }> {
-  const cleanName = rawName.trim().slice(0, 50);
+  const cleanName = rawName.trim().replace(/\s+/g, ' ').slice(0, 50);
   if (!cleanName) {
     throw new Error('Category name is required');
+  }
+  if (isOtherCategoryPlaceholder(cleanName)) {
+    throw new Error('Please specify the exact category instead of "Other"');
   }
 
   try {
@@ -645,41 +659,80 @@ export async function ensureUserCategory(
       return { name: match.name, id: match.id ?? undefined };
     }
   } catch {
-    // Continue to best-effort creation
+    // Continue to direct lookup / creation
   }
-
-  const slugBase = cleanName
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
-    .trim()
-    .replace(/\s+/g, '-')
-    .slice(0, 48);
-  const slug = slugBase || `topic-${Date.now().toString(36)}`;
 
   try {
-    const { data, error } = await supabase
+    const { data: exactDb } = await supabase
       .from('categories')
-      .insert({
-        name: cleanName,
-        slug,
-        parent_id: parentId ?? null,
-        kind: 'topic',
-        sort_order: 200,
-        is_active: true,
-      })
       .select('id, name')
-      .single();
-
-    if (!error && data) {
-      invalidate('categories');
-      invalidate('admin:categories');
-      return { name: data.name, id: data.id };
+      .ilike('name', cleanName)
+      .limit(1)
+      .maybeSingle();
+    if (exactDb) {
+      return { name: exactDb.name, id: exactDb.id };
     }
   } catch {
-    // RLS or duplicate slug fallback: worker.js stores `books.category` directly when category_id is omitted
+    // Continue to insert
   }
 
-  invalidate('categories');
+  let hash = 0;
+  for (let i = 0; i < cleanName.length; i++) {
+    hash = ((hash << 5) - hash + cleanName.charCodeAt(i)) | 0;
+  }
+  const asciiSlug = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 38);
+  const slugBase = asciiSlug || `topic-${Math.abs(hash).toString(36)}`;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const slug =
+      attempt === 0
+        ? slugBase
+        : `${slugBase.slice(0, 32)}-${Math.random().toString(36).slice(2, 6)}`;
+    try {
+      const { data, error } = await supabase
+        .from('categories')
+        .insert({
+          name: cleanName,
+          slug,
+          parent_id: parentId ?? null,
+          kind: 'topic',
+          sort_order: 200,
+          is_active: true,
+        })
+        .select('id, name')
+        .single();
+
+      if (!error && data) {
+        emitCategoriesChanged();
+        return { name: data.name, id: data.id };
+      }
+
+      if (error?.code === '23505') {
+        const { data: existingAfterConflict } = await supabase
+          .from('categories')
+          .select('id, name')
+          .ilike('name', cleanName)
+          .limit(1)
+          .maybeSingle();
+        if (existingAfterConflict) {
+          emitCategoriesChanged();
+          return { name: existingAfterConflict.name, id: existingAfterConflict.id };
+        }
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  emitCategoriesChanged();
   return { name: cleanName, id: undefined };
 }
 
@@ -1050,6 +1103,168 @@ export async function isBookmarked(userId: string, bookId: string): Promise<bool
   } catch {
     return false;
   }
+}
+
+/**
+ * Page Marks ("দাগানো পৃষ্ঠা") — DB-persisted per-page bookmarks & normalized area highlights
+ */
+function normalizeRectPayload(rect: NormalizedRect): NormalizedRect {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+  const x = clamp01(rect.x);
+  const y = clamp01(rect.y);
+  const w = clamp01(Math.min(1 - x, Math.max(0.01, rect.w)));
+  const h = clamp01(Math.min(1 - y, Math.max(0.01, rect.h)));
+  return {
+    x: Number(x.toFixed(4)),
+    y: Number(y.toFixed(4)),
+    w: Number(w.toFixed(4)),
+    h: Number(h.toFixed(4)),
+  };
+}
+
+export async function getBookPageMarks(userId: string, bookId: string): Promise<PageMark[]> {
+  try {
+    return await cached(userCacheKey(userId, `pagemarks:${bookId}`), 60_000, async () => {
+      const { data, error } = await supabase
+        .from('page_marks')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('book_id', bookId)
+        .order('page_number', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data || []) as PageMark[];
+    });
+  } catch (err) {
+    console.warn('getBookPageMarks error:', err);
+    return [];
+  }
+}
+
+export async function upsertPageBookmark(
+  userId: string,
+  bookId: string,
+  pageNumber: number,
+  color: PageMarkColor = 'amber',
+  note: string | null = null
+): Promise<PageMark> {
+  const cleanNote = note ? note.trim().slice(0, 500) : null;
+  const page = Math.max(1, Math.floor(pageNumber));
+
+  const { data: existing, error: selErr } = await supabase
+    .from('page_marks')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('book_id', bookId)
+    .eq('page_number', page)
+    .eq('mark_type', 'bookmark')
+    .maybeSingle();
+  if (selErr) throw selErr;
+
+  let saved: PageMark;
+  if (existing) {
+    const { data, error } = await supabase
+      .from('page_marks')
+      .update({ color, note: cleanNote })
+      .eq('id', existing.id)
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    saved = data as PageMark;
+  } else {
+    const { data, error } = await supabase
+      .from('page_marks')
+      .insert({
+        user_id: userId,
+        book_id: bookId,
+        page_number: page,
+        mark_type: 'bookmark',
+        color,
+        note: cleanNote,
+        rect: null,
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    saved = data as PageMark;
+  }
+
+  invalidate(userCacheKey(userId, `pagemarks:${bookId}`), false);
+  return saved;
+}
+
+export async function createPageHighlight(
+  userId: string,
+  bookId: string,
+  pageNumber: number,
+  color: PageMarkColor,
+  rect: NormalizedRect,
+  note: string | null = null
+): Promise<PageMark> {
+  const cleanNote = note ? note.trim().slice(0, 500) : null;
+  const page = Math.max(1, Math.floor(pageNumber));
+  const cleanRect = normalizeRectPayload(rect);
+
+  const { data, error } = await supabase
+    .from('page_marks')
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      page_number: page,
+      mark_type: 'highlight',
+      color,
+      note: cleanNote,
+      rect: cleanRect,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  invalidate(userCacheKey(userId, `pagemarks:${bookId}`), false);
+  return data as PageMark;
+}
+
+export async function updatePageMark(
+  userId: string,
+  bookId: string,
+  markId: string,
+  patch: { color?: PageMarkColor; note?: string | null; rect?: NormalizedRect | null }
+): Promise<PageMark> {
+  const payload: Record<string, unknown> = {};
+  if (patch.color !== undefined) payload.color = patch.color;
+  if (patch.note !== undefined) {
+    payload.note = patch.note ? patch.note.trim().slice(0, 500) : null;
+  }
+  if (patch.rect !== undefined) {
+    payload.rect = patch.rect ? normalizeRectPayload(patch.rect) : null;
+  }
+
+  const { data, error } = await supabase
+    .from('page_marks')
+    .update(payload)
+    .eq('id', markId)
+    .eq('user_id', userId)
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  invalidate(userCacheKey(userId, `pagemarks:${bookId}`), false);
+  return data as PageMark;
+}
+
+export async function deletePageMark(
+  userId: string,
+  bookId: string,
+  markId: string
+): Promise<void> {
+  const { error } = await supabase
+    .from('page_marks')
+    .delete()
+    .eq('id', markId)
+    .eq('user_id', userId);
+  if (error) throw error;
+  invalidate(userCacheKey(userId, `pagemarks:${bookId}`), false);
 }
 
 /**

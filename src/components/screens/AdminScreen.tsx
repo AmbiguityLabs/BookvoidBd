@@ -42,6 +42,7 @@ import { useAppConfig } from '../../context/AppConfigContext';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
@@ -51,15 +52,20 @@ import { BookCoverVisual } from '../ui/BookCard';
 import { AnimatedIcon } from '../ui/AnimatedIcon';
 import {
   ArrowUp,
+  Ban,
   BookOpen,
   CheckCircle2,
+  Download,
   Flag,
   Folder,
   Globe,
   Lock,
   Plus,
+  Power,
   Settings,
+  Trash2,
   Users,
+  XCircle,
 } from 'lucide-react';
 
 type AdminTab = 'approvals' | 'catalog' | 'requests' | 'categories' | 'users' | 'settings' | 'reports';
@@ -125,6 +131,19 @@ export const AdminScreen: React.FC = () => {
   const [reportsPage, setReportsPage] = useState(1);
   const [reportsHasMore, setReportsHasMore] = useState(false);
   const [actionInProgress, setActionInProgress] = useState(false);
+  type AdminConfirmAction =
+    | { kind: 'approve'; book: Book }
+    | { kind: 'visibility'; book: Book }
+    | { kind: 'category_active'; cat: Category }
+    | { kind: 'user_ban'; targetUser: Profile }
+    | { kind: 'setting'; key: keyof SiteSettings }
+    | { kind: 'resolve_report'; rep: Report };
+  const [pendingAdminConfirm, setPendingAdminConfirm] = useState<AdminConfirmAction | null>(null);
+  const {
+    isArmed,
+    trigger: triggerDouble,
+    onDoubleClick: onDoubleTrigger,
+  } = useDoubleClickConfirm();
 
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
@@ -557,6 +576,40 @@ export const AdminScreen: React.FC = () => {
     }
   };
 
+  const handleExecutePendingConfirm = async () => {
+    if (!pendingAdminConfirm) return;
+    if (pendingAdminConfirm.kind === 'approve') {
+      await handleApprove(pendingAdminConfirm.book);
+    } else if (pendingAdminConfirm.kind === 'visibility') {
+      await handleToggleVisibility(pendingAdminConfirm.book);
+    } else if (pendingAdminConfirm.kind === 'category_active') {
+      await handleToggleCategoryActive(pendingAdminConfirm.cat);
+    } else if (pendingAdminConfirm.kind === 'user_ban') {
+      await handleToggleUserBan(pendingAdminConfirm.targetUser);
+    } else if (pendingAdminConfirm.kind === 'setting') {
+      await handleToggleSetting(pendingAdminConfirm.key);
+    } else if (pendingAdminConfirm.kind === 'resolve_report') {
+      const rep = pendingAdminConfirm.rep;
+      setActionInProgress(true);
+      try {
+        await adminResolveReport(rep.id, 'resolved');
+        setReports((prev) => prev.filter((r) => r.id !== rep.id));
+        showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
+      } catch (err: any) {
+        showError(
+          toUserFriendlyError(
+            err,
+            lang,
+            lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন ব্যর্থ হয়েছে।' : 'Failed to resolve report.'
+          )
+        );
+      } finally {
+        setActionInProgress(false);
+      }
+    }
+    setPendingAdminConfirm(null);
+  };
+
   const [exportingBackup, setExportingBackup] = useState(false);
 
   const handleDownloadBackup = async () => {
@@ -650,91 +703,129 @@ export const AdminScreen: React.FC = () => {
           {t.admin?.title || 'Moderation'}
         </h1>
 
-        {/* Tab switcher */}
+        {/* Tab switcher (Icon-first click-to-show) */}
         <div className="flex items-center gap-1 p-1 bg-[var(--surface-subtle)]/85 rounded-full overflow-x-auto max-w-full select-none no-scrollbar">
           <button
+            type="button"
             onClick={() => setActiveTab('approvals')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={t.admin?.pendingQueue || 'Approvals'}
+            aria-label={t.admin?.pendingQueue || 'Approvals'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'approvals'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={CheckCircle2} motion="pop" hoverOnly={activeTab !== 'approvals'} className="w-3.5 h-3.5" />
-            <span>{t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}</span>
+            <AnimatedIcon icon={CheckCircle2} motion="pop" hoverOnly={activeTab !== 'approvals'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'approvals' && (
+              <span className="ml-1.5 animate-fade-in">
+                {t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}
+              </span>
+            )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={lang === 'bn' ? 'সব বই' : 'All Books'}
+            aria-label={lang === 'bn' ? 'সব বই' : 'All Books'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'catalog'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly={activeTab !== 'catalog'} className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'সব বই' : 'All Books'}</span>
+            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly={activeTab !== 'catalog'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'catalog' && (
+              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'সব বই' : 'All Books'}</span>
+            )}
           </button>
           <a
             href="#/upload"
-            className="group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center gap-1.5"
+            title={lang === 'bn' ? 'আপলোড' : 'Upload'}
+            aria-label={lang === 'bn' ? 'আপলোড' : 'Upload'}
+            className="group min-h-[38px] px-2.5 py-1.5 text-xs sm:text-sm font-medium rounded-full text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center justify-center shrink-0"
           >
-            <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'আপলোড' : 'Upload'}</span>
+            <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4 shrink-0" />
           </a>
           <button
+            type="button"
             onClick={() => setActiveTab('requests')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={lang === 'bn' ? 'চাহিদা' : 'Requests'}
+            aria-label={lang === 'bn' ? 'চাহিদা' : 'Requests'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'requests'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={ArrowUp} motion="bounce" hoverOnly={activeTab !== 'requests'} className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'চাহিদা' : 'Requests'}</span>
+            <AnimatedIcon icon={ArrowUp} motion="bounce" hoverOnly={activeTab !== 'requests'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'requests' && (
+              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'চাহিদা' : 'Requests'}</span>
+            )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('categories')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+            aria-label={lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'categories'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Folder} motion="float" hoverOnly={activeTab !== 'categories'} className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}</span>
+            <AnimatedIcon icon={Folder} motion="float" hoverOnly={activeTab !== 'categories'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'categories' && (
+              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}</span>
+            )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('users')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={lang === 'bn' ? 'পাঠক' : 'Readers'}
+            aria-label={lang === 'bn' ? 'পাঠক' : 'Readers'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'users'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Users} motion="pop" hoverOnly={activeTab !== 'users'} className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'পাঠক' : 'Readers'}</span>
+            <AnimatedIcon icon={Users} motion="pop" hoverOnly={activeTab !== 'users'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'users' && (
+              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'পাঠক' : 'Readers'}</span>
+            )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('settings')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={t.admin?.statistics || 'Metrics & Settings'}
+            aria-label={t.admin?.statistics || 'Metrics & Settings'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'settings'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Settings} motion="wiggle" hoverOnly={activeTab !== 'settings'} className="w-3.5 h-3.5" />
-            <span>{t.admin?.statistics || 'Metrics & Settings'}</span>
+            <AnimatedIcon icon={Settings} motion="wiggle" hoverOnly={activeTab !== 'settings'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'settings' && (
+              <span className="ml-1.5 animate-fade-in">{t.admin?.statistics || 'Metrics & Settings'}</span>
+            )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('reports')}
-            className={`group min-h-[38px] px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            title={t.admin?.reportsQueue || 'Reports'}
+            aria-label={t.admin?.reportsQueue || 'Reports'}
+            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'reports'
-                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Flag} motion="wiggle" hoverOnly={activeTab !== 'reports'} className="w-3.5 h-3.5" />
-            <span>{t.admin?.reportsQueue || 'Reports'}</span>
+            <AnimatedIcon icon={Flag} motion="wiggle" hoverOnly={activeTab !== 'reports'} className="w-4 h-4 shrink-0" />
+            {activeTab === 'reports' && (
+              <span className="ml-1.5 animate-fade-in">{t.admin?.reportsQueue || 'Reports'}</span>
+            )}
           </button>
         </div>
       </div>
@@ -779,8 +870,8 @@ export const AdminScreen: React.FC = () => {
                               {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Review'}
                             </span>
                             {book.is_private && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
-                                <Lock className="w-2.5 h-2.5" />
+                              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                                <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                                 <span>{t.book.privateBadge}</span>
                               </span>
                             )}
@@ -797,65 +888,132 @@ export const AdminScreen: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 flex-wrap">
-                        <Button
-                          size="sm"
-                          variant="secondary"
+                      <div className="flex items-center gap-1.5 shrink-0 pt-2 md:pt-0 flex-wrap">
+                        <button
+                          type="button"
                           onClick={() => handleDownloadPendingFile(book)}
+                          title={lang === 'bn' ? 'ফাইল ডাউনলোড' : 'Download File'}
+                          aria-label={lang === 'bn' ? 'ফাইল ডাউনলোড' : 'Download File'}
+                          className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)] inline-flex items-center justify-center transition-colors cursor-pointer"
                         >
-                          {lang === 'bn' ? 'ফাইল ডাউনলোড' : 'Download File'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={visibilityUpdatingId === book.id}
-                          disabled={Boolean(visibilityUpdatingId)}
-                          onClick={() => handleToggleVisibility(book)}
-                          icon={
-                            book.is_private ? (
-                              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                              <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                            )
-                          }
-                        >
-                          {book.is_private
-                            ? lang === 'bn'
-                              ? 'পাবলিক'
-                              : 'Make Public'
-                            : lang === 'bn'
-                            ? 'ব্যক্তিগত'
-                            : 'Make Private'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => handleApprove(book)}
-                          loading={actionInProgress}
-                        >
-                          {t.admin?.approve || 'Approve'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => {
-                            setRejectingBook(book);
-                            setRejectReason('');
-                          }}
-                          disabled={actionInProgress}
-                        >
-                          {t.admin?.reject || 'Decline'}
-                        </Button>
-                        {isAdmin && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDeletingBook(book)}
-                            disabled={actionInProgress}
-                          >
-                            {lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete'}
-                          </Button>
-                        )}
+                          <Download className="w-4 h-4 shrink-0" />
+                        </button>
+                        {(() => {
+                          const visArmed = isArmed(`adm-app-vis-${book.id}`);
+                          const appArmed = isArmed(`adm-app-ok-${book.id}`);
+                          const rejArmed = isArmed(`adm-app-rej-${book.id}`);
+                          const delArmed = isArmed(`adm-app-del-${book.id}`);
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(visibilityUpdatingId)}
+                                onClick={() => triggerDouble(`adm-app-vis-${book.id}`, () => setPendingAdminConfirm({ kind: 'visibility', book }))}
+                                onDoubleClick={() => onDoubleTrigger(`adm-app-vis-${book.id}`, () => setPendingAdminConfirm({ kind: 'visibility', book }))}
+                                title={
+                                  book.is_private
+                                    ? lang === 'bn'
+                                      ? 'পাবলিক করতে ডাবল ক্লিক'
+                                      : 'Double-click to make public'
+                                    : lang === 'bn'
+                                    ? 'ব্যক্তিগত করতে ডাবল ক্লিক'
+                                    : 'Double-click to make private'
+                                }
+                                className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                  visArmed
+                                    ? 'px-3 bg-amber-500 text-stone-950 shadow-xs'
+                                    : 'w-9 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                }`}
+                              >
+                                {book.is_private ? (
+                                  <Globe className={`w-4 h-4 shrink-0 ${visArmed ? '' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                ) : (
+                                  <Lock className={`w-4 h-4 shrink-0 ${visArmed ? '' : 'text-amber-600 dark:text-amber-400'}`} />
+                                )}
+                                {visArmed && (
+                                  <span className="ml-1.5 animate-fade-in">
+                                    {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={actionInProgress}
+                                onClick={() => triggerDouble(`adm-app-ok-${book.id}`, () => setPendingAdminConfirm({ kind: 'approve', book }))}
+                                onDoubleClick={() => onDoubleTrigger(`adm-app-ok-${book.id}`, () => setPendingAdminConfirm({ kind: 'approve', book }))}
+                                title={lang === 'bn' ? 'অনুমোদন করতে ডাবল ক্লিক' : 'Double-click to approve'}
+                                aria-label={t.admin?.approve || 'Approve'}
+                                className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                  appArmed
+                                    ? 'px-3 bg-emerald-600 text-white shadow-xs'
+                                    : 'w-9 bg-[var(--brand)]/15 text-[var(--brand)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)]'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                {appArmed && (
+                                  <span className="ml-1.5 animate-fade-in">
+                                    {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={actionInProgress}
+                                onClick={() =>
+                                  triggerDouble(`adm-app-rej-${book.id}`, () => {
+                                    setRejectingBook(book);
+                                    setRejectReason('');
+                                  })
+                                }
+                                onDoubleClick={() =>
+                                  onDoubleTrigger(`adm-app-rej-${book.id}`, () => {
+                                    setRejectingBook(book);
+                                    setRejectReason('');
+                                  })
+                                }
+                                title={lang === 'bn' ? 'প্রত্যাখ্যান করতে ডাবল ক্লিক' : 'Double-click to decline'}
+                                aria-label={t.admin?.reject || 'Decline'}
+                                className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                  rejArmed
+                                    ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                    : 'w-9 bg-[var(--danger-bg)]/80 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white'
+                                }`}
+                              >
+                                <XCircle className="w-4 h-4 shrink-0" />
+                                {rejArmed && (
+                                  <span className="ml-1.5 animate-fade-in">
+                                    {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                  </span>
+                                )}
+                              </button>
+
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={actionInProgress}
+                                  onClick={() => triggerDouble(`adm-app-del-${book.id}`, () => setDeletingBook(book))}
+                                  onDoubleClick={() => onDoubleTrigger(`adm-app-del-${book.id}`, () => setDeletingBook(book))}
+                                  title={lang === 'bn' ? 'স্থায়ীভাবে মুছতে ডাবল ক্লিক' : 'Double-click to permanently delete'}
+                                  aria-label={lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete'}
+                                  className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                    delArmed
+                                      ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                      : 'w-9 bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]'
+                                  }`}
+                                >
+                                  <Trash2 className="w-4 h-4 shrink-0" />
+                                  {delArmed && (
+                                    <span className="ml-1.5 animate-fade-in">
+                                      {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                    </span>
+                                  )}
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}
@@ -923,8 +1081,8 @@ export const AdminScreen: React.FC = () => {
                               {book.status}
                             </span>
                             {book.is_private && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
-                                <Lock className="w-2.5 h-2.5" />
+                              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                                <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                                 <span>{t.book.privateBadge}</span>
                               </span>
                             )}
@@ -941,39 +1099,68 @@ export const AdminScreen: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={visibilityUpdatingId === book.id}
-                          disabled={Boolean(visibilityUpdatingId)}
-                          onClick={() => handleToggleVisibility(book)}
-                          icon={
-                            book.is_private ? (
-                              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                              <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                            )
-                          }
-                        >
-                          {book.is_private
-                            ? lang === 'bn'
-                              ? 'পাবলিক করুন'
-                              : 'Make Public'
-                            : lang === 'bn'
-                            ? 'ব্যক্তিগত করুন'
-                            : 'Make Private'}
-                        </Button>
-                        {isAdmin && (
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            onClick={() => setDeletingBook(book)}
-                            disabled={actionInProgress}
-                          >
-                            {lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete Permanently'}
-                          </Button>
-                        )}
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {(() => {
+                          const catVisArmed = isArmed(`adm-cat-vis-${book.id}`);
+                          const catDelArmed = isArmed(`adm-cat-del-${book.id}`);
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(visibilityUpdatingId)}
+                                onClick={() => triggerDouble(`adm-cat-vis-${book.id}`, () => setPendingAdminConfirm({ kind: 'visibility', book }))}
+                                onDoubleClick={() => onDoubleTrigger(`adm-cat-vis-${book.id}`, () => setPendingAdminConfirm({ kind: 'visibility', book }))}
+                                title={
+                                  book.is_private
+                                    ? lang === 'bn'
+                                      ? 'পাবলিক করতে ডাবল ক্লিক'
+                                      : 'Double-click to make public'
+                                    : lang === 'bn'
+                                    ? 'ব্যক্তিগত করতে ডাবল ক্লিক'
+                                    : 'Double-click to make private'
+                                }
+                                className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                  catVisArmed
+                                    ? 'px-3 bg-amber-500 text-stone-950 shadow-xs'
+                                    : 'w-9 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                }`}
+                              >
+                                {book.is_private ? (
+                                  <Globe className={`w-4 h-4 shrink-0 ${catVisArmed ? '' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                ) : (
+                                  <Lock className={`w-4 h-4 shrink-0 ${catVisArmed ? '' : 'text-amber-600 dark:text-amber-400'}`} />
+                                )}
+                                {catVisArmed && (
+                                  <span className="ml-1.5 animate-fade-in">
+                                    {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                  </span>
+                                )}
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={actionInProgress}
+                                  onClick={() => triggerDouble(`adm-cat-del-${book.id}`, () => setDeletingBook(book))}
+                                  onDoubleClick={() => onDoubleTrigger(`adm-cat-del-${book.id}`, () => setDeletingBook(book))}
+                                  title={lang === 'bn' ? 'স্থায়ীভাবে মুছতে ডাবল ক্লিক' : 'Double-click to permanently delete'}
+                                  aria-label={lang === 'bn' ? 'স্থায়ী মুছুন' : 'Delete Permanently'}
+                                  className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                    catDelArmed
+                                      ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                      : 'w-9 bg-[var(--danger-bg)]/80 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white'
+                                  }`}
+                                >
+                                  <Trash2 className="w-4 h-4 shrink-0" />
+                                  {catDelArmed && (
+                                    <span className="ml-1.5 animate-fade-in">
+                                      {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                    </span>
+                                  )}
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}
@@ -1049,16 +1236,40 @@ export const AdminScreen: React.FC = () => {
                         >
                           {lang === 'bn' ? 'বই লিঙ্ক করুন' : 'Link Book'}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => {
-                            setRejectingReq(req);
-                            setReqRejectReason('');
-                          }}
-                        >
-                          {lang === 'bn' ? 'বাতিল' : 'Dismiss'}
-                        </Button>
+                        {(() => {
+                          const reqDismissArmed = isArmed(`adm-req-rej-${req.id}`);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerDouble(`adm-req-rej-${req.id}`, () => {
+                                  setRejectingReq(req);
+                                  setReqRejectReason('');
+                                })
+                              }
+                              onDoubleClick={() =>
+                                onDoubleTrigger(`adm-req-rej-${req.id}`, () => {
+                                  setRejectingReq(req);
+                                  setReqRejectReason('');
+                                })
+                              }
+                              title={lang === 'bn' ? 'বাতিল করতে ডাবল ক্লিক' : 'Double-click to dismiss'}
+                              aria-label={lang === 'bn' ? 'বাতিল' : 'Dismiss'}
+                              className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer ${
+                                reqDismissArmed
+                                  ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                  : 'w-9 bg-[var(--danger-bg)]/80 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white'
+                              }`}
+                            >
+                              <XCircle className="w-4 h-4 shrink-0" />
+                              {reqDismissArmed && (
+                                <span className="ml-1.5 animate-fade-in">
+                                  {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}
@@ -1163,25 +1374,48 @@ export const AdminScreen: React.FC = () => {
                           <td className="p-3.5 text-[var(--muted)]">{cat.kind || 'general'}</td>
                           <td className="p-3.5">
                             <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                              className={`text-xs font-semibold ${
                                 cat.is_active
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-[var(--bg)] text-[var(--muted)]'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--muted)]'
                               }`}
                             >
                               {cat.is_active ? (lang === 'bn' ? 'সক্রিয়' : 'Active') : (lang === 'bn' ? 'নিষ্ক্রিয়' : 'Inactive')}
                             </span>
                           </td>
                           <td className="p-3.5 text-right">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleToggleCategoryActive(cat)}
-                            >
-                              {cat.is_active
-                                ? (lang === 'bn' ? 'নিষ্ক্রিয় করুন' : 'Deactivate')
-                                : (lang === 'bn' ? 'সক্রিয় করুন' : 'Activate')}
-                            </Button>
+                            {(() => {
+                              const catKey = `adm-cat-tog-${cat.id ?? cat.slug}`;
+                              const armed = isArmed(catKey);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => triggerDouble(catKey, () => setPendingAdminConfirm({ kind: 'category_active', cat }))}
+                                  onDoubleClick={() => onDoubleTrigger(catKey, () => setPendingAdminConfirm({ kind: 'category_active', cat }))}
+                                  title={
+                                    cat.is_active
+                                      ? lang === 'bn'
+                                        ? 'নিষ্ক্রিয় করতে ডাবল ক্লিক'
+                                        : 'Double-click to deactivate'
+                                      : lang === 'bn'
+                                      ? 'সক্রিয় করতে ডাবল ক্লিক'
+                                      : 'Double-click to activate'
+                                  }
+                                  className={`min-h-[32px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer ${
+                                    armed
+                                      ? 'px-3 bg-amber-500 text-stone-950 shadow-xs'
+                                      : 'w-8 h-8 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                  }`}
+                                >
+                                  <Power className={`w-3.5 h-3.5 shrink-0 ${cat.is_active ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                  {armed && (
+                                    <span className="ml-1.5 animate-fade-in">
+                                      {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })()}
                           </td>
                         </tr>
                       ))}
@@ -1243,25 +1477,50 @@ export const AdminScreen: React.FC = () => {
                           </td>
                           <td className="p-3.5">
                             {u.banned ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                              <span className="text-xs font-semibold text-red-700 dark:text-red-400">
                                 {lang === 'bn' ? 'ব্যানড' : 'Banned'}
                               </span>
                             ) : (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                                 {lang === 'bn' ? 'স্বাভাবিক' : 'Active'}
                               </span>
                             )}
                           </td>
                           <td className="p-3.5 text-right">
-                            {u.id !== user?.id && (
-                              <Button
-                                size="sm"
-                                variant={u.banned ? 'secondary' : 'danger'}
-                                onClick={() => handleToggleUserBan(u)}
-                              >
-                                {u.banned ? (lang === 'bn' ? 'আনব্যান' : 'Unban') : (lang === 'bn' ? 'ব্যান করুন' : 'Ban')}
-                              </Button>
-                            )}
+                            {u.id !== user?.id && (() => {
+                              const banArmed = isArmed(`adm-ban-${u.id}`);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => triggerDouble(`adm-ban-${u.id}`, () => setPendingAdminConfirm({ kind: 'user_ban', targetUser: u }))}
+                                  onDoubleClick={() => onDoubleTrigger(`adm-ban-${u.id}`, () => setPendingAdminConfirm({ kind: 'user_ban', targetUser: u }))}
+                                  title={
+                                    u.banned
+                                      ? lang === 'bn'
+                                        ? 'আনব্যান করতে ডাবল ক্লিক'
+                                        : 'Double-click to unban'
+                                      : lang === 'bn'
+                                      ? 'ব্যান করতে ডাবল ক্লিক'
+                                      : 'Double-click to ban'
+                                  }
+                                  aria-label={u.banned ? (lang === 'bn' ? 'আনব্যান' : 'Unban') : (lang === 'bn' ? 'ব্যান করুন' : 'Ban')}
+                                  className={`min-h-[32px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer ${
+                                    banArmed
+                                      ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                      : u.banned
+                                      ? 'w-8 h-8 bg-[var(--surface-subtle)] text-emerald-600 dark:text-emerald-400 hover:bg-[var(--brand)]/15'
+                                      : 'w-8 h-8 bg-[var(--danger-bg)]/80 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white'
+                                  }`}
+                                >
+                                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                                  {banArmed && (
+                                    <span className="ml-1.5 animate-fade-in">
+                                      {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })()}
                           </td>
                         </tr>
                       ))}
@@ -1336,57 +1595,72 @@ export const AdminScreen: React.FC = () => {
                     {lang === 'bn' ? 'সাইট সেটিংস' : 'Site Settings'}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--surface-subtle)]/50">
-                      <span className="text-sm font-semibold text-[var(--ink)]">
-                        {lang === 'bn' ? 'নিবন্ধন' : 'Public Registration'}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={settings.registration_open ? 'primary' : 'secondary'}
-                        onClick={() => handleToggleSetting('registration_open')}
-                      >
-                        {settings.registration_open ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--surface-subtle)]/50">
-                      <span className="text-sm font-semibold text-[var(--ink)]">
-                        {lang === 'bn' ? 'বই আপলোড' : 'Community Uploads'}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={settings.uploads_enabled ? 'primary' : 'secondary'}
-                        onClick={() => handleToggleSetting('uploads_enabled')}
-                      >
-                        {settings.uploads_enabled ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--surface-subtle)]/50">
-                      <span className="text-sm font-semibold text-[var(--ink)]">
-                        {lang === 'bn' ? 'রিভিউ ও রেটিং' : 'Reviews & Ratings'}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={settings.reviews_enabled ? 'primary' : 'secondary'}
-                        onClick={() => handleToggleSetting('reviews_enabled')}
-                      >
-                        {settings.reviews_enabled ? (lang === 'bn' ? 'চালু' : 'Enabled') : (lang === 'bn' ? 'বন্ধ' : 'Disabled')}
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--surface-subtle)]/50">
-                      <span className="text-sm font-semibold text-[var(--ink)]">
-                        {lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode'}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={settings.maintenance_mode ? 'danger' : 'secondary'}
-                        onClick={() => handleToggleSetting('maintenance_mode')}
-                      >
-                        {settings.maintenance_mode ? (lang === 'bn' ? 'সক্রিয়' : 'Active') : (lang === 'bn' ? 'নিষ্ক্রিয়' : 'Off')}
-                      </Button>
-                    </div>
+                    {(
+                      [
+                        {
+                          key: 'registration_open' as const,
+                          label: lang === 'bn' ? 'নিবন্ধন' : 'Public Registration',
+                          activeText: lang === 'bn' ? 'চালু' : 'Enabled',
+                          inactiveText: lang === 'bn' ? 'বন্ধ' : 'Disabled',
+                          dangerWhenOn: false,
+                        },
+                        {
+                          key: 'uploads_enabled' as const,
+                          label: lang === 'bn' ? 'বই আপলোড' : 'Community Uploads',
+                          activeText: lang === 'bn' ? 'চালু' : 'Enabled',
+                          inactiveText: lang === 'bn' ? 'বন্ধ' : 'Disabled',
+                          dangerWhenOn: false,
+                        },
+                        {
+                          key: 'reviews_enabled' as const,
+                          label: lang === 'bn' ? 'রিভিউ ও রেটিং' : 'Reviews & Ratings',
+                          activeText: lang === 'bn' ? 'চালু' : 'Enabled',
+                          inactiveText: lang === 'bn' ? 'বন্ধ' : 'Disabled',
+                          dangerWhenOn: false,
+                        },
+                        {
+                          key: 'maintenance_mode' as const,
+                          label: lang === 'bn' ? 'মেইনটেন্যান্স মোড' : 'Maintenance Mode',
+                          activeText: lang === 'bn' ? 'সক্রিয়' : 'Active',
+                          inactiveText: lang === 'bn' ? 'নিষ্ক্রিয়' : 'Off',
+                          dangerWhenOn: true,
+                        },
+                      ]
+                    ).map((st) => {
+                      const val = Boolean(settings[st.key]);
+                      const armed = isArmed(`adm-set-${st.key}`);
+                      return (
+                        <div key={st.key} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--surface-subtle)]/50">
+                          <span className="text-sm font-semibold text-[var(--ink)]">{st.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => triggerDouble(`adm-set-${st.key}`, () => setPendingAdminConfirm({ kind: 'setting', key: st.key }))}
+                            onDoubleClick={() => onDoubleTrigger(`adm-set-${st.key}`, () => setPendingAdminConfirm({ kind: 'setting', key: st.key }))}
+                            title={lang === 'bn' ? 'পরিবর্তন করতে ডাবল ক্লিক করুন' : 'Double-click to toggle'}
+                            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                              armed
+                                ? 'bg-amber-500 text-stone-950 shadow-xs'
+                                : val
+                                ? st.dangerWhenOn
+                                  ? 'bg-[var(--danger)] text-white'
+                                  : 'bg-[var(--brand)] text-[var(--brand-ink)]'
+                                : 'bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)]'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {armed
+                                ? lang === 'bn'
+                                  ? 'আবার ক্লিক'
+                                  : 'Click again'
+                                : val
+                                ? st.activeText
+                                : st.inactiveText}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
 
                     {/* Catalog Backup Export */}
                     <div className="sm:col-span-2 mt-2 pt-5 border-t border-[var(--line-subtle)]">
@@ -1426,11 +1700,13 @@ export const AdminScreen: React.FC = () => {
                       className="py-4 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/45 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
-                            {rep.reason}
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 font-semibold text-red-700 dark:text-red-400">
+                            <Flag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>{rep.reason}</span>
                           </span>
-                          <span className="text-xs text-[var(--muted)]">
+                          <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                          <span className="text-[var(--muted)]">
                             {rep.target_type} ({rep.target_id})
                           </span>
                         </div>
@@ -1442,27 +1718,30 @@ export const AdminScreen: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={async () => {
-                            try {
-                              await adminResolveReport(rep.id, 'resolved');
-                              setReports((prev) => prev.filter((r) => r.id !== rep.id));
-                              showToast(lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন হয়েছে।' : 'Report marked as resolved.');
-                            } catch (err: any) {
-                              showError(
-                                toUserFriendlyError(
-                                  err,
-                                  lang,
-                                  lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন ব্যর্থ হয়েছে।' : 'Failed to resolve report.'
-                                )
-                              );
-                            }
-                          }}
-                        >
-                          {t.admin?.resolve || 'Resolve'}
-                        </Button>
+                        {(() => {
+                          const repArmed = isArmed(`adm-rep-${rep.id}`);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => triggerDouble(`adm-rep-${rep.id}`, () => setPendingAdminConfirm({ kind: 'resolve_report', rep }))}
+                              onDoubleClick={() => onDoubleTrigger(`adm-rep-${rep.id}`, () => setPendingAdminConfirm({ kind: 'resolve_report', rep }))}
+                              title={lang === 'bn' ? 'নিষ্পন্ন করতে ডাবল ক্লিক' : 'Double-click to resolve'}
+                              aria-label={t.admin?.resolve || 'Resolve'}
+                              className={`min-h-[36px] rounded-full text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer ${
+                                repArmed
+                                  ? 'px-3 bg-emerald-600 text-white shadow-xs'
+                                  : 'w-9 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-emerald-600'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              {repArmed && (
+                                <span className="ml-1.5 animate-fade-in">
+                                  {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}
@@ -1622,39 +1901,117 @@ export const AdminScreen: React.FC = () => {
         </form>
       </Modal>
       {/* Permanent Delete Confirmation Modal (Admin only — /admin/delete) */}
-      <Modal
+      <ConfirmWarningModal
         isOpen={Boolean(deletingBook)}
         onClose={() => !actionInProgress && setDeletingBook(null)}
+        onConfirm={handleConfirmDeleteBook}
+        tone="danger"
+        isLoading={actionInProgress}
         title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
-            {lang === 'bn'
-              ? `"${deletingBook?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
-              : `"${deletingBook?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
-          </p>
-          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeletingBook(null)}
-              disabled={actionInProgress}
-            >
-              {t.states.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              loading={actionInProgress}
-              onClick={handleConfirmDeleteBook}
-            >
-              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        targetLabel={deletingBook?.title}
+        description={
+          lang === 'bn'
+            ? 'স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।'
+            : 'Permanent action: this book will be completely erased from all storage and cannot be recovered.'
+        }
+        confirmLabel={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+      />
+
+      <ConfirmWarningModal
+        isOpen={Boolean(pendingAdminConfirm)}
+        onClose={() => !actionInProgress && !visibilityUpdatingId && setPendingAdminConfirm(null)}
+        onConfirm={handleExecutePendingConfirm}
+        tone={
+          pendingAdminConfirm?.kind === 'user_ban' && !pendingAdminConfirm.targetUser.banned
+            ? 'danger'
+            : 'warning'
+        }
+        isLoading={actionInProgress || Boolean(visibilityUpdatingId)}
+        title={(() => {
+          if (!pendingAdminConfirm) return '';
+          switch (pendingAdminConfirm.kind) {
+            case 'approve':
+              return lang === 'bn' ? 'বইটি অনুমোদন করবেন?' : 'Approve this book?';
+            case 'visibility':
+              return pendingAdminConfirm.book.is_private
+                ? lang === 'bn'
+                  ? 'বইটি পাবলিক করবেন?'
+                  : 'Make book public?'
+                : lang === 'bn'
+                ? 'বইটি ব্যক্তিগত করবেন?'
+                : 'Make book private?';
+            case 'category_active':
+              return lang === 'bn' ? 'ক্যাটাগরি স্ট্যাটাস পরিবর্তন?' : 'Change category status?';
+            case 'user_ban':
+              return pendingAdminConfirm.targetUser.banned
+                ? lang === 'bn'
+                  ? 'ব্যবহারকারীকে আনব্যান করবেন?'
+                  : 'Unban reader?'
+                : lang === 'bn'
+                ? 'ব্যবহারকারীকে ব্যান করবেন?'
+                : 'Ban reader?';
+            case 'setting':
+              return lang === 'bn' ? 'সাইট সেটিংস পরিবর্তন করবেন?' : 'Change site setting?';
+            case 'resolve_report':
+              return lang === 'bn' ? 'রিপোর্ট নিষ্পন্ন করবেন?' : 'Resolve report?';
+          }
+        })()}
+        targetLabel={(() => {
+          if (!pendingAdminConfirm) return null;
+          switch (pendingAdminConfirm.kind) {
+            case 'approve':
+            case 'visibility':
+              return pendingAdminConfirm.book.title;
+            case 'category_active':
+              return pendingAdminConfirm.cat.name;
+            case 'user_ban':
+              return `${pendingAdminConfirm.targetUser.display_name} (@${pendingAdminConfirm.targetUser.username})`;
+            case 'setting': {
+              const lbl = settingLabelMap[String(pendingAdminConfirm.key)];
+              return lbl ? lbl[lang] : String(pendingAdminConfirm.key);
+            }
+            case 'resolve_report':
+              return `${pendingAdminConfirm.rep.reason} (${pendingAdminConfirm.rep.target_type})`;
+          }
+        })()}
+        description={(() => {
+          if (!pendingAdminConfirm) return '';
+          switch (pendingAdminConfirm.kind) {
+            case 'approve':
+              return lang === 'bn'
+                ? 'অনুমোদন করলে বইটি সাথে সাথে লাইব্রেরির পাবলিক ক্যাটালগে প্রকাশিত হবে।'
+                : 'Approving publishes this book immediately to the catalog.';
+            case 'visibility':
+              return pendingAdminConfirm.book.is_private
+                ? lang === 'bn'
+                  ? 'বইটি সবার জন্য উন্মুক্ত করা হবে।'
+                  : 'Book will become visible to all readers.'
+                : lang === 'bn'
+                ? 'বইটি পাবলিক তালিকা থেকে লুকানো হবে।'
+                : 'Book will be hidden from public catalog.';
+            case 'category_active':
+              return lang === 'bn'
+                ? `"${pendingAdminConfirm.cat.name}" ক্যাটাগরিটি ${pendingAdminConfirm.cat.is_active ? 'নিষ্ক্রিয়' : 'সক্রিয়'} করা হবে।`
+                : `Category "${pendingAdminConfirm.cat.name}" will be marked ${pendingAdminConfirm.cat.is_active ? 'inactive' : 'active'}.`;
+            case 'user_ban':
+              return pendingAdminConfirm.targetUser.banned
+                ? lang === 'bn'
+                  ? 'এই পাঠক পুনরায় লগইন ও বই ব্যবহার করতে পারবেন।'
+                  : 'This reader will regain account access.'
+                : lang === 'bn'
+                ? 'ব্যান করলে এই পাঠক লগইন, আপলোড ও রিভিউ থেকে বিরত থাকবেন।'
+                : 'Banning blocks this reader from signing in, uploading, and reviewing.';
+            case 'setting':
+              return lang === 'bn'
+                ? 'এই পরিবর্তনটি তাৎক্ষণিকভাবে পুরো সাইটের সকল ব্যবহারকারীর জন্য কার্যকর হবে।'
+                : 'This change takes effect immediately across the entire site.';
+            case 'resolve_report':
+              return lang === 'bn'
+                ? 'রিপোর্টটি নিষ্পন্ন হিসেবে চিহ্নিত করে কিউ থেকে সরানো হবে।'
+                : 'This report will be marked resolved and removed from the open queue.';
+          }
+        })()}
+      />
     </div>
   );
 };

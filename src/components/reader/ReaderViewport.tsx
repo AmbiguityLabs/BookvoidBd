@@ -24,6 +24,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { NormalizedRect, PageMark, PageMarkColor } from '../../types';
 import { PdfPageSlot } from './PdfPageSlot';
 import type { PdfRenderQueue } from './PdfRenderQueue';
 import {
@@ -67,6 +68,14 @@ interface ReaderViewportProps {
   onToggleChrome: () => void;
   onDismissPopovers: () => boolean;
   onPagePainted?: (pageNum: number) => void;
+  bookmarksByPage?: Record<number, PageMark>;
+  highlightsByPage?: Record<number, PageMark[]>;
+  highlightMode?: boolean;
+  activeHighlightColor?: PageMarkColor;
+  selectedMarkId?: string | null;
+  onSelectMark?: (mark: PageMark) => void;
+  onBookmarkRibbonClick?: (pageNum: number) => void;
+  onCreateHighlight?: (pageNum: number, rect: NormalizedRect) => void;
 }
 
 interface PendingHandoff {
@@ -137,6 +146,14 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onToggleChrome,
       onDismissPopovers,
       onPagePainted,
+      bookmarksByPage = {},
+      highlightsByPage = {},
+      highlightMode = false,
+      activeHighlightColor = 'amber',
+      selectedMarkId = null,
+      onSelectMark,
+      onBookmarkRibbonClick,
+      onCreateHighlight,
     },
     ref
   ) => {
@@ -200,7 +217,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         setContainerSize((prev) => {
           const wChanged = Math.abs(prev.w - w) > 2;
           const hChanged =
-            (fitModeRef.current === 'page' || viewModeRef.current === 'single') &&
+            (fitModeRef.current === 'page' || viewModeRef.current !== 'scroll') &&
             Math.abs(prev.h - h) > 4;
           if (!wChanged && !hChanged) return prev;
           return { w: wChanged ? w : prev.w, h: hChanged ? h : prev.h };
@@ -226,9 +243,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       };
     }, []);
 
-    // Refresh height immediately if user switches to Fit Page or Single Page
+    // Refresh height immediately if user switches to Fit Page or paged modes
     useEffect(() => {
-      if (fitMode !== 'page' && viewMode !== 'single') return;
+      if (fitMode !== 'page' && viewMode === 'scroll') return;
       const node = containerRef.current;
       if (!node) return;
       const h = Math.max(240, Math.floor(node.clientHeight));
@@ -258,20 +275,44 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const currentPageRot = getEffectiveRotation(currentPage);
     const rotatedDefaultAspect = getDefaultAspectForRot(currentPageRot);
 
+    // Spread mode active on tablet/desktop width (>=768px); otherwise gracefully single page
+    const isSpreadActive = viewMode === 'spread' && containerSize.w >= 768;
+    const isSpreadRef = useRef(isSpreadActive);
+    isSpreadRef.current = isSpreadActive;
+    const highlightModeRef = useRef(highlightMode);
+    highlightModeRef.current = highlightMode;
+
+    const spreadLeftPage =
+      isSpreadActive && currentPage > 1
+        ? currentPage % 2 === 0
+          ? currentPage
+          : currentPage - 1
+        : currentPage;
+    const spreadRightPage =
+      isSpreadActive && currentPage > 1 && spreadLeftPage + 1 <= numPages
+        ? spreadLeftPage + 1
+        : null;
+
     // Document geometry (single source of truth for layout, centering, virtualization, and scroll math)
     const padX = containerSize.w < 640 ? 10 : 28;
     const padTop = 74;
     const padBottom = 104;
     const innerW = Math.max(200, containerSize.w - padX * 2);
-    const fitWidthPx = Math.min(MAX_DESKTOP_PAGE_WIDTH, innerW);
+    const hasTwoUp = isSpreadActive && spreadRightPage !== null;
+    const fitWidthPx = hasTwoUp
+      ? Math.min(MAX_DESKTOP_PAGE_WIDTH, Math.max(160, Math.floor((innerW - PAGE_GAP_PX) / 2)))
+      : Math.min(MAX_DESKTOP_PAGE_WIDTH, innerW);
     const fitPagePx = Math.max(
       180,
       Math.floor((containerSize.h - 136) / Math.max(0.35, rotatedDefaultAspect))
     );
-    const basePageWidth = fitMode === 'page' ? Math.min(fitWidthPx, fitPagePx) : fitWidthPx;
+    const basePageWidth =
+      fitMode === 'page' || isSpreadActive ? Math.min(fitWidthPx, fitPagePx) : fitWidthPx;
     const pageWidth = Math.max(120, Math.floor(basePageWidth * zoom));
-    const stageWidth = Math.max(containerSize.w, pageWidth + padX * 2);
-    const pageLeft = Math.floor((stageWidth - pageWidth) / 2);
+    const spreadTotalWidth = hasTwoUp ? pageWidth * 2 + PAGE_GAP_PX : pageWidth;
+    const stageWidth = Math.max(containerSize.w, spreadTotalWidth + padX * 2);
+    const pageLeft = Math.floor((stageWidth - spreadTotalWidth) / 2);
+    const rightPageLeft = pageLeft + pageWidth + PAGE_GAP_PX;
 
     // Cumulative vertical layout for Scroll mode (respects individual rotated pages)
     const layout = useMemo(() => {
@@ -301,14 +342,21 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       heights: layout.heights,
     });
 
-    // Single-page vertical position
+    // Single / spread vertical position
     const singlePageHeight = useMemo(() => {
-      const pRot = getEffectiveRotation(currentPage);
-      const ratio = aspectMap[`${currentPage}:${pRot}`] ?? getDefaultAspectForRot(pRot);
+      const pRot = getEffectiveRotation(spreadLeftPage);
+      const ratio = aspectMap[`${spreadLeftPage}:${pRot}`] ?? getDefaultAspectForRot(pRot);
       return Math.max(120, Math.floor(pageWidth * ratio));
-    }, [aspectMap, currentPage, getEffectiveRotation, getDefaultAspectForRot, pageWidth]);
-    const singleStageHeight = Math.max(containerSize.h, padTop + singlePageHeight + padBottom);
-    const singlePageTop = Math.max(padTop, Math.floor((singleStageHeight - singlePageHeight) / 2));
+    }, [aspectMap, spreadLeftPage, getEffectiveRotation, getDefaultAspectForRot, pageWidth]);
+    const rightSpreadPageHeight = useMemo(() => {
+      if (!spreadRightPage) return singlePageHeight;
+      const pRot = getEffectiveRotation(spreadRightPage);
+      const ratio = aspectMap[`${spreadRightPage}:${pRot}`] ?? getDefaultAspectForRot(pRot);
+      return Math.max(120, Math.floor(pageWidth * ratio));
+    }, [aspectMap, spreadRightPage, getEffectiveRotation, getDefaultAspectForRot, pageWidth, singlePageHeight]);
+    const maxPagedHeight = Math.max(singlePageHeight, rightSpreadPageHeight);
+    const singleStageHeight = Math.max(containerSize.h, padTop + maxPagedHeight + padBottom);
+    const singlePageTop = Math.max(padTop, Math.floor((singleStageHeight - maxPagedHeight) / 2));
 
     // Debounced PDF.js rasterization width (CSS scales instantly at 60fps; crisp DPR swaps in after settle)
     const [renderWidth, setRenderWidth] = useState<number>(pageWidth);
@@ -366,7 +414,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         const container = containerRef.current;
         if (!container || numPagesRef.current <= 0) return;
         const clamped = Math.max(1, Math.min(numPagesRef.current, Math.floor(pageNum)));
-        if (viewModeRef.current === 'single') {
+        if (viewModeRef.current !== 'scroll') {
           container.scrollTo({ top: 0, behavior: 'auto' });
           return;
         }
@@ -501,11 +549,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       setScrollRange({ first: target, last: target });
     }, [numPages, initialStartPage, viewMode, layout.tops, setScrollSuppression]);
 
-    // Preserve active page when switching from single-page mode back to scroll mode
+    // Preserve active page when switching from single/spread mode back to scroll mode
     useLayoutEffect(() => {
       const prev = prevViewModeRef.current;
       prevViewModeRef.current = viewMode;
-      if (prev === 'single' && viewMode === 'scroll') {
+      if (prev !== 'scroll' && viewMode === 'scroll') {
         const container = containerRef.current;
         const target = currentPageRef.current;
         if (container && target >= 1 && target <= numPages) {
@@ -813,7 +861,23 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       return list;
     }, [viewMode, numPages, scrollRange]);
 
+    const stepPagedBy = (dir: 1 | -1) => {
+      const cur = currentPageRef.current;
+      if (isSpreadRef.current) {
+        if (dir === 1) {
+          const next = cur === 1 ? 2 : (cur % 2 === 0 ? cur + 2 : cur + 1);
+          return Math.min(numPagesRef.current, next);
+        } else {
+          if (cur <= 2) return 1;
+          const left = cur % 2 === 0 ? cur : cur - 1;
+          return Math.max(1, left - 2);
+        }
+      }
+      return Math.max(1, Math.min(numPagesRef.current, cur + dir));
+    };
+
     const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (highlightModeRef.current) return;
       if (Date.now() < ignoreClicksUntilRef.current) return;
       const down = pointerDownRef.current;
       pointerDownRef.current = null;
@@ -828,7 +892,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
       if (onDismissPopovers()) return;
       const target = e.target as HTMLElement;
-      if (target.closest('button, input, a, aside, header, footer')) return;
+      if (target.closest('button, input, textarea, select, a, aside, header, footer, .reader-mark-overlay')) {
+        return;
+      }
 
       // Double-tap / double-click smooth zoom centered on tapped word
       const now = Date.now();
@@ -848,16 +914,16 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       if (singleTapTimerRef.current !== null) window.clearTimeout(singleTapTimerRef.current);
       singleTapTimerRef.current = window.setTimeout(() => {
         singleTapTimerRef.current = null;
-        if (viewModeRef.current === 'single' && zoomRef.current <= 1.05) {
+        if (viewModeRef.current !== 'scroll' && zoomRef.current <= 1.05) {
           const rect = containerRef.current?.getBoundingClientRect();
           if (rect) {
             const relX = (clickX - rect.left) / rect.width;
             if (relX < 0.24 && currentPageRef.current > 1) {
-              onPageChange(currentPageRef.current - 1);
+              onPageChange(stepPagedBy(-1));
               return;
             }
             if (relX > 0.76 && currentPageRef.current < numPagesRef.current) {
-              onPageChange(currentPageRef.current + 1);
+              onPageChange(stepPagedBy(1));
               return;
             }
           }
@@ -882,7 +948,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onClick={handleClick}
         onTouchStart={(e) => {
-          if (viewMode !== 'single' || e.touches.length !== 1 || zoomRef.current > 1.05) {
+          if (highlightMode || viewMode === 'scroll' || e.touches.length !== 1 || zoomRef.current > 1.05) {
             singleSwipeStartRef.current = null;
             return;
           }
@@ -893,7 +959,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onTouchEnd={(e) => {
           if (
-            viewMode !== 'single' ||
+            highlightMode ||
+            viewMode === 'scroll' ||
             !singleSwipeStartRef.current ||
             e.changedTouches.length !== 1 ||
             Date.now() < ignoreClicksUntilRef.current
@@ -905,8 +972,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           const dy = e.changedTouches[0].clientY - singleSwipeStartRef.current.y;
           singleSwipeStartRef.current = null;
           if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.45) {
-            if (dx < 0 && currentPage < numPages) onPageChange(currentPage + 1);
-            else if (dx > 0 && currentPage > 1) onPageChange(currentPage - 1);
+            if (dx < 0 && currentPage < numPages) onPageChange(stepPagedBy(1));
+            else if (dx > 0 && currentPage > 1) onPageChange(stepPagedBy(-1));
           }
         }}
       >
@@ -943,28 +1010,74 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   brightness={brightness}
                   lang={lang}
                   onMeasureAspect={handleMeasureAspect}
+                  pageBookmark={bookmarksByPage[p] || null}
+                  pageHighlights={highlightsByPage[p]}
+                  highlightMode={highlightMode}
+                  activeHighlightColor={activeHighlightColor}
+                  selectedMarkId={selectedMarkId}
+                  onSelectMark={onSelectMark}
+                  onBookmarkRibbonClick={onBookmarkRibbonClick}
+                  onCreateHighlight={onCreateHighlight}
                 />
               );
             })
           ) : (
-            <PdfPageSlot
-              key={currentPage}
-              queue={queue}
-              pageNum={currentPage}
-              shouldRender
-              priority={0}
-              left={pageLeft}
-              top={singlePageTop}
-              width={pageWidth}
-              height={singlePageHeight}
-              renderWidth={renderWidth}
-              rotation={getEffectiveRotation(currentPage)}
-              theme={theme}
-              invertInDark={invertInDark}
-              brightness={brightness}
-              lang={lang}
-              onMeasureAspect={handleMeasureAspect}
-            />
+            <>
+              <PdfPageSlot
+                key={spreadLeftPage}
+                queue={queue}
+                pageNum={spreadLeftPage}
+                shouldRender
+                priority={0}
+                left={pageLeft}
+                top={singlePageTop}
+                width={pageWidth}
+                height={singlePageHeight}
+                renderWidth={renderWidth}
+                rotation={getEffectiveRotation(spreadLeftPage)}
+                theme={theme}
+                invertInDark={invertInDark}
+                brightness={brightness}
+                lang={lang}
+                onMeasureAspect={handleMeasureAspect}
+                pageBookmark={bookmarksByPage[spreadLeftPage] || null}
+                pageHighlights={highlightsByPage[spreadLeftPage]}
+                highlightMode={highlightMode}
+                activeHighlightColor={activeHighlightColor}
+                selectedMarkId={selectedMarkId}
+                onSelectMark={onSelectMark}
+                onBookmarkRibbonClick={onBookmarkRibbonClick}
+                onCreateHighlight={onCreateHighlight}
+              />
+              {spreadRightPage && (
+                <PdfPageSlot
+                  key={spreadRightPage}
+                  queue={queue}
+                  pageNum={spreadRightPage}
+                  shouldRender
+                  priority={1}
+                  left={rightPageLeft}
+                  top={singlePageTop}
+                  width={pageWidth}
+                  height={rightSpreadPageHeight}
+                  renderWidth={renderWidth}
+                  rotation={getEffectiveRotation(spreadRightPage)}
+                  theme={theme}
+                  invertInDark={invertInDark}
+                  brightness={brightness}
+                  lang={lang}
+                  onMeasureAspect={handleMeasureAspect}
+                  pageBookmark={bookmarksByPage[spreadRightPage] || null}
+                  pageHighlights={highlightsByPage[spreadRightPage]}
+                  highlightMode={highlightMode}
+                  activeHighlightColor={activeHighlightColor}
+                  selectedMarkId={selectedMarkId}
+                  onSelectMark={onSelectMark}
+                  onBookmarkRibbonClick={onBookmarkRibbonClick}
+                  onCreateHighlight={onCreateHighlight}
+                />
+              )}
+            </>
           )}
         </div>
       </div>

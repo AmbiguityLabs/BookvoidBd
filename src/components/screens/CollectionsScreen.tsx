@@ -57,7 +57,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { Input } from '../ui/Input';
 import { BookCoverVisual } from '../ui/BookCard';
 import { EmptyState, ErrorState } from '../ui/States';
@@ -123,6 +123,26 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   const [editingCollection, setEditingCollection] = useState<BookCollection | null>(null);
   const [isAddBookOpen, setIsAddBookOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [pendingRemoveItem, setPendingRemoveItem] = useState<CollectionBookItem | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [pendingVisibilityEdit, setPendingVisibilityEdit] = useState<{
+    collection: BookCollection;
+    values: {
+      name: string;
+      author_focus: string;
+      description: string;
+      kind: CollectionKind;
+      accent_tone: CollectionAccentTone;
+      is_public: boolean;
+    };
+  } | null>(null);
+  const [visibilitySaveBusy, setVisibilitySaveBusy] = useState(false);
+  const {
+    isArmed,
+    trigger: triggerDouble,
+    onDoubleClick: onDoubleTrigger,
+  } = useDoubleClickConfirm();
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [curatorModalTarget, setCuratorModalTarget] = useState<{
     id: string;
@@ -379,6 +399,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     }
 
     if (editingCollection) {
+      if (editingCollection.is_public !== values.is_public) {
+        setPendingVisibilityEdit({ collection: editingCollection, values });
+        return;
+      }
       const updated = await updateCollection(editingCollection.id, user.id, values);
       setActiveCollection((prev) =>
         prev && prev.id === updated.id ? { ...prev, ...updated } : prev
@@ -391,8 +415,28 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     }
   };
 
+  const handleConfirmVisibilityEdit = async () => {
+    if (!user || !pendingVisibilityEdit || visibilitySaveBusy) return;
+    setVisibilitySaveBusy(true);
+    try {
+      const { collection, values } = pendingVisibilityEdit;
+      const updated = await updateCollection(collection.id, user.id, values);
+      setActiveCollection((prev) =>
+        prev && prev.id === updated.id ? { ...prev, ...updated } : prev
+      );
+      setPendingVisibilityEdit(null);
+      setEditingCollection(null);
+      showToast(lang === 'bn' ? 'বুকলিস্ট আপডেট করা হয়েছে!' : 'Booklist updated!');
+    } catch (err: any) {
+      showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    } finally {
+      setVisibilitySaveBusy(false);
+    }
+  };
+
   const handleDelete = async () => {
-    if (!user || !activeCollection) return;
+    if (!user || !activeCollection || deleteBusy) return;
+    setDeleteBusy(true);
     try {
       await deleteCollection(activeCollection.id, user.id);
       setIsDeleteModalOpen(false);
@@ -400,6 +444,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       backToDirectory();
     } catch (err: any) {
       showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -474,8 +520,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
     }
   };
 
-  const handleRemoveBook = async (item: CollectionBookItem) => {
-    if (!user || !activeCollection) return;
+  const handleConfirmRemoveBook = async () => {
+    const item = pendingRemoveItem;
+    if (!user || !activeCollection || !item || removeBusy) return;
+    setRemoveBusy(true);
     try {
       await removeBookFromCollection(activeCollection.id, item.book_id, user.id);
       setActiveCollection((cur) => {
@@ -487,9 +535,12 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           items: nextItems,
         };
       });
+      setPendingRemoveItem(null);
       showToast(lang === 'bn' ? 'বুকলিস্ট থেকে বইটি সরানো হয়েছে।' : 'Removed from booklist.');
     } catch (err: any) {
       showToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    } finally {
+      setRemoveBusy(false);
     }
   };
 
@@ -851,15 +902,36 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         {t.collections.editCollection}
                       </Button>
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="group"
-                        onClick={() => setIsDeleteModalOpen(true)}
-                        icon={<AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-[var(--danger)]" />}
-                      >
-                        {t.collections.deleteCollection}
-                      </Button>
+                      {(() => {
+                        const delCollArmed = isArmed(`delete-collection-${activeCollection.id}`);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => triggerDouble(`delete-collection-${activeCollection.id}`, () => setIsDeleteModalOpen(true))}
+                            onDoubleClick={() => onDoubleTrigger(`delete-collection-${activeCollection.id}`, () => setIsDeleteModalOpen(true))}
+                            title={
+                              lang === 'bn'
+                                ? 'বুকলিস্ট মুছতে ডাবল ক্লিক করুন'
+                                : 'Double-click to delete booklist'
+                            }
+                            aria-label={t.collections.deleteCollection}
+                            className={`group min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                              delCollArmed
+                                ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                : 'px-3 text-[var(--danger)] hover:bg-[var(--danger-bg)]/70'
+                            }`}
+                          >
+                            <AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly={!delCollArmed} className="w-3.5 h-3.5 shrink-0" />
+                            <span className="ml-1.5">
+                              {delCollArmed
+                                ? lang === 'bn'
+                                  ? 'আবার ক্লিক'
+                                  : 'Click again'
+                                : t.collections.deleteCollection}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -1174,15 +1246,34 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                       </button>
                                     </>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveBook(item)}
-                                    aria-label={t.collections.removeBook}
-                                    title={t.collections.removeBook}
-                                    className="group w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
-                                  >
-                                    <AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
-                                  </button>
+                                  {(() => {
+                                    const remArmed = isArmed(`remove-book-${item.book_id}`);
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerDouble(`remove-book-${item.book_id}`, () => setPendingRemoveItem(item))}
+                                        onDoubleClick={() => onDoubleTrigger(`remove-book-${item.book_id}`, () => setPendingRemoveItem(item))}
+                                        aria-label={t.collections.removeBook}
+                                        title={
+                                          lang === 'bn'
+                                            ? 'বইটি সরাতে ডাবল ক্লিক করুন'
+                                            : 'Double-click to remove from list'
+                                        }
+                                        className={`group min-h-[32px] rounded-full flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                          remArmed
+                                            ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                            : 'w-8 bg-[var(--surface-subtle)] text-[var(--danger)] hover:bg-[var(--danger-bg)]'
+                                        }`}
+                                      >
+                                        <AnimatedIcon icon={Trash2} motion="wiggle" hoverOnly={!remArmed} className="w-3.5 h-3.5 shrink-0" />
+                                        {remArmed && (
+                                          <span className="ml-1.5 animate-fade-in">
+                                            {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })()}
                                 </>
                               ) : (
                                 <>
@@ -1190,18 +1281,21 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handlePlayBook(bk, idx)}
-                                      className="group min-h-[34px] px-3.5 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold hover:opacity-90 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+                                      title={t.home.readNow}
+                                      aria-label={`${t.home.readNow}: ${bk.title}`}
+                                      className="group w-9 h-9 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
                                     >
-                                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
-                                      <span>{t.home.readNow}</span>
+                                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
                                     </button>
                                   )}
                                   <button
                                     type="button"
                                     onClick={() => onSelectBook(bk)}
-                                    className="hidden sm:inline-flex items-center min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line)]/50 text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer transition-colors"
+                                    title={lang === 'bn' ? 'বিস্তারিত' : 'Details'}
+                                    aria-label={`${lang === 'bn' ? 'বিস্তারিত' : 'Details'}: ${bk.title}`}
+                                    className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--line)]/50 text-[var(--muted)] hover:text-[var(--ink)] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                                   >
-                                    {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
+                                    <Info className="w-4 h-4" aria-hidden="true" />
                                   </button>
                                 </>
                               )}
@@ -1282,24 +1376,61 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           }}
         />
 
-        <Modal
+        <ConfirmWarningModal
           isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
+          onClose={() => !deleteBusy && setIsDeleteModalOpen(false)}
+          onConfirm={handleDelete}
+          tone="danger"
+          isLoading={deleteBusy}
           title={t.collections.deleteCollection}
-          maxWidth="sm"
-        >
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-[var(--ink)]">{t.collections.confirmDelete}</p>
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="ghost" onClick={() => setIsDeleteModalOpen(false)}>
-                {t.states.cancel}
-              </Button>
-              <Button variant="danger" onClick={handleDelete}>
-                {t.collections.deleteCollection}
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          targetLabel={activeCollection?.name}
+          description={t.collections.confirmDelete}
+          confirmLabel={t.collections.deleteCollection}
+        />
+
+        <ConfirmWarningModal
+          isOpen={Boolean(pendingRemoveItem)}
+          onClose={() => !removeBusy && setPendingRemoveItem(null)}
+          onConfirm={handleConfirmRemoveBook}
+          tone="danger"
+          isLoading={removeBusy}
+          title={t.collections.removeBook}
+          targetLabel={pendingRemoveItem?.book?.title}
+          description={
+            lang === 'bn'
+              ? 'এই বইটি বুকলিস্ট থেকে সরিয়ে ফেলতে চান? লাইব্রেরির মূল বই অক্ষত থাকবে।'
+              : 'Remove this book from the booklist? The book itself remains in the library.'
+          }
+          confirmLabel={t.collections.removeBook}
+        />
+
+        <ConfirmWarningModal
+          isOpen={Boolean(pendingVisibilityEdit)}
+          onClose={() => !visibilitySaveBusy && setPendingVisibilityEdit(null)}
+          onConfirm={handleConfirmVisibilityEdit}
+          tone="warning"
+          isLoading={visibilitySaveBusy}
+          title={
+            pendingVisibilityEdit?.values.is_public
+              ? lang === 'bn'
+                ? 'বুকলিস্টটি পাবলিক করবেন?'
+                : 'Make booklist public?'
+              : lang === 'bn'
+              ? 'বুকলিস্টটি ব্যক্তিগত করবেন?'
+              : 'Make booklist private?'
+          }
+          targetLabel={pendingVisibilityEdit?.values.name}
+          description={
+            pendingVisibilityEdit?.values.is_public
+              ? lang === 'bn'
+                ? 'পাবলিক করলে সকল পাঠক এই বুকলিস্টটি দেখতে ও সংরক্ষণ করতে পারবেন।'
+                : 'Making this booklist public makes it visible to all readers in the directory.'
+              : lang === 'bn'
+              ? 'ব্যক্তিগত করলে বুকলিস্টটি অন্য পাঠকদের কাছ থেকে আড়ালে থাকবে।'
+              : 'Making this booklist private hides it from public visitors.'
+          }
+          confirmLabel={t.states.save}
+        />
 
         <BooklistGuideModal
           isOpen={isGuideOpen}

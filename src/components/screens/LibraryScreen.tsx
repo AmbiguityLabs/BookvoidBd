@@ -39,7 +39,7 @@ import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
@@ -89,6 +89,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [toastMsg, showToast] = useToast(3000);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [clearInProgress, setClearInProgress] = useState(false);
+  const [pendingVisibilityBook, setPendingVisibilityBook] = useState<Book | null>(null);
+  const {
+    isArmed,
+    trigger: triggerDouble,
+    onDoubleClick: onDoubleTrigger,
+  } = useDoubleClickConfirm();
 
   const uid = user?.id;
   const countsSeqRef = useRef(0);
@@ -193,7 +200,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   }, [activeTab]);
 
   const handleClearHistory = async () => {
-    if (!user) return;
+    if (!user || clearInProgress) return;
+    setClearInProgress(true);
     try {
       await clearUserHistory(user.id);
       setHistoryItems([]);
@@ -212,11 +220,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         ),
         4000
       );
+    } finally {
+      setClearInProgress(false);
     }
   };
 
-  const handleToggleUploadVisibility = async (book: Book) => {
-    if (!token || visibilityUpdatingId) return;
+  const handleConfirmToggleUploadVisibility = async () => {
+    const book = pendingVisibilityBook;
+    if (!book || !token || visibilityUpdatingId) return;
     const nextPrivate = !book.is_private;
     setVisibilityUpdatingId(book.id);
     try {
@@ -225,6 +236,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       setMyUploads((prev) =>
         prev.map((item) => (item.id === book.id ? { ...item, is_private: resolvedPrivate } : item))
       );
+      setPendingVisibilityBook(null);
       showToast(
         resolvedPrivate
           ? lang === 'bn'
@@ -385,8 +397,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`group relative min-h-[42px] py-2.5 text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
                     active
-                      ? 'px-2 text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
-                      : 'px-2 text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'px-3 text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
+                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
                   <AnimatedIcon
@@ -397,10 +409,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                       active ? 'text-[var(--brand)]' : ''
                     }`}
                   />
-                  <span className="ml-1.5 whitespace-nowrap">
-                    {tab.label}
-                    {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
-                  </span>
+                  {active && (
+                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                      {tab.label}
+                      {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -487,10 +501,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => (onQuickRead ? onQuickRead(bookProxy) : onSelectBook(bookProxy))}
-                          className="group min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                          title={t.home.readNow}
+                          aria-label={`${t.home.readNow}: ${item.title}`}
+                          className="group w-9 h-9 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                         >
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
-                          <span>{t.home.readNow}</span>
+                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
                         </button>
                       </div>
                     );
@@ -618,13 +633,34 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             <div className="flex flex-col gap-4">
               {(historyItems.length > 0 || counts.history > 0) && (
                 <div className="flex justify-end">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setIsClearModalOpen(true)}
-                  >
-                    {t.library.clearHistory}
-                  </Button>
+                  {(() => {
+                    const armed = isArmed('clear-history');
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => triggerDouble('clear-history', () => setIsClearModalOpen(true))}
+                        onDoubleClick={() => onDoubleTrigger('clear-history', () => setIsClearModalOpen(true))}
+                        title={
+                          lang === 'bn'
+                            ? 'মুছে ফেলতে ডাবল ক্লিক করুন'
+                            : 'Double-click to clear history'
+                        }
+                        aria-label={t.library.clearHistory}
+                        className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                          armed
+                            ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                            : 'px-2.5 bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--danger)]'
+                        }`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {armed && (
+                          <span className="ml-1.5 animate-fade-in">
+                            {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -766,8 +802,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                                   {b.is_private && (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
-                                        <Lock className="w-2.5 h-2.5" />
+                                      <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
+                                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                                         <span>{t.book.privateBadge}</span>
                                       </span>
                                     </>
@@ -784,46 +820,78 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                loading={visibilityUpdatingId === b.id}
-                                disabled={Boolean(visibilityUpdatingId)}
-                                onClick={() => handleToggleUploadVisibility(b)}
-                                icon={
-                                  b.is_private ? (
-                                    <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                  ) : (
-                                    <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                                  )
-                                }
-                              >
-                                {b.is_private
+                            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                              {(() => {
+                                const visArmed = isArmed(`upload-vis-${b.id}`);
+                                const delArmed = isArmed(`upload-del-${b.id}`);
+                                const visTitle = b.is_private
                                   ? lang === 'bn'
-                                    ? 'পাবলিক'
-                                    : 'Make Public'
+                                    ? 'পাবলিক করতে ডাবল ক্লিক করুন'
+                                    : 'Double-click to make public'
                                   : lang === 'bn'
-                                  ? 'ব্যক্তিগত'
-                                  : 'Make Private'}
-                              </Button>
-                              <button
-                                type="button"
-                                onClick={() => setDeletingUpload(b)}
-                                aria-label={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
-                                title={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
-                                className="min-h-[32px] w-8 rounded-full inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]/70 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                                  ? 'ব্যক্তিগত করতে ডাবল ক্লিক করুন'
+                                  : 'Double-click to make private';
+                                const delTitle =
+                                  lang === 'bn'
+                                    ? 'স্থায়ীভাবে মুছতে ডাবল ক্লিক করুন'
+                                    : 'Double-click to permanently delete';
+                                return (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(visibilityUpdatingId)}
+                                      onClick={() => triggerDouble(`upload-vis-${b.id}`, () => setPendingVisibilityBook(b))}
+                                      onDoubleClick={() => onDoubleTrigger(`upload-vis-${b.id}`, () => setPendingVisibilityBook(b))}
+                                      title={visTitle}
+                                      aria-label={visTitle}
+                                      className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                        visArmed
+                                          ? 'px-3 bg-amber-500 text-stone-950 shadow-xs'
+                                          : 'w-8 h-8 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                      }`}
+                                    >
+                                      {b.is_private ? (
+                                        <Globe className={`w-3.5 h-3.5 shrink-0 ${visArmed ? '' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                      ) : (
+                                        <Lock className={`w-3.5 h-3.5 shrink-0 ${visArmed ? '' : 'text-amber-600 dark:text-amber-400'}`} />
+                                      )}
+                                      {visArmed && (
+                                        <span className="ml-1.5 animate-fade-in">
+                                          {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                        </span>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => triggerDouble(`upload-del-${b.id}`, () => setDeletingUpload(b))}
+                                      onDoubleClick={() => onDoubleTrigger(`upload-del-${b.id}`, () => setDeletingUpload(b))}
+                                      aria-label={delTitle}
+                                      title={delTitle}
+                                      className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                        delArmed
+                                          ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
+                                          : 'w-8 h-8 text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]/70'
+                                      }`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                      {delArmed && (
+                                        <span className="ml-1.5 animate-fade-in">
+                                          {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                        </span>
+                                      )}
+                                    </button>
+                                  </>
+                                );
+                              })()}
                               {b.status === 'approved' && (
                                 <button
                                   type="button"
                                   onClick={() => onSelectBook(b)}
-                                  className="text-xs font-semibold text-[var(--brand)] hover:underline shrink-0 whitespace-nowrap cursor-pointer"
+                                  title={lang === 'bn' ? 'বইয়ের পাতা' : 'View book'}
+                                  aria-label={`${lang === 'bn' ? 'বইয়ের পাতা' : 'View book'}: ${b.title}`}
+                                  className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--brand)] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                                 >
-                                  {lang === 'bn' ? 'বইয়ের পাতা →' : 'View book →'}
+                                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
                               )}
                             </div>
@@ -857,26 +925,16 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </div>
       )}
 
-      {/* Clear History Confirmation Modal */}
-      <Modal
+      <ConfirmWarningModal
         isOpen={isClearModalOpen}
-        onClose={() => setIsClearModalOpen(false)}
+        onClose={() => !clearInProgress && setIsClearModalOpen(false)}
+        onConfirm={handleClearHistory}
+        tone="danger"
+        isLoading={clearInProgress}
         title={t.library.clearHistory}
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-[var(--ink)]">
-            {t.library.confirmClearHistory}
-          </p>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={() => setIsClearModalOpen(false)}>
-              {t.states.cancel}
-            </Button>
-            <Button variant="danger" onClick={handleClearHistory}>
-              {t.library.clearHistory}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        description={t.library.confirmClearHistory}
+        confirmLabel={t.library.clearHistory}
+      />
       <CollectionFormModal
         isOpen={isCollectionFormOpen}
         onClose={() => setIsCollectionFormOpen(false)}
@@ -895,41 +953,57 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         }}
       />
 
-      {/* Permanent Delete Confirmation Modal (POST /book/delete) */}
-      <Modal
+      <ConfirmWarningModal
+        isOpen={Boolean(pendingVisibilityBook)}
+        onClose={() => !visibilityUpdatingId && setPendingVisibilityBook(null)}
+        onConfirm={handleConfirmToggleUploadVisibility}
+        tone="warning"
+        isLoading={Boolean(visibilityUpdatingId)}
+        title={
+          pendingVisibilityBook?.is_private
+            ? lang === 'bn'
+              ? 'বইটি পাবলিক করবেন?'
+              : 'Make this book public?'
+            : lang === 'bn'
+            ? 'বইটি ব্যক্তিগত করবেন?'
+            : 'Make this book private?'
+        }
+        targetLabel={pendingVisibilityBook?.title}
+        description={
+          pendingVisibilityBook?.is_private
+            ? lang === 'bn'
+              ? 'পাবলিক করলে বইটি সকল পাঠকের জন্য ক্যাটালগে দৃশ্যমান হবে।'
+              : 'Making this book public allows all readers to discover and read it.'
+            : lang === 'bn'
+            ? 'ব্যক্তিগত করলে বইটি শুধু আপনার প্রোফাইল ও লাইব্রেরিতে থাকবে; অন্যরা খুঁজে পাবে না।'
+            : 'Making this book private hides it from public browse and search results.'
+        }
+        confirmLabel={
+          pendingVisibilityBook?.is_private
+            ? lang === 'bn'
+              ? 'পাবলিক করুন'
+              : 'Make Public'
+            : lang === 'bn'
+            ? 'ব্যক্তিগত করুন'
+            : 'Make Private'
+        }
+      />
+
+      <ConfirmWarningModal
         isOpen={Boolean(deletingUpload)}
         onClose={() => !deleteInProgress && setDeletingUpload(null)}
+        onConfirm={handleConfirmDeleteUpload}
+        tone="danger"
+        isLoading={deleteInProgress}
         title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
-        maxWidth="sm"
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
-            {lang === 'bn'
-              ? `"${deletingUpload?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
-              : `"${deletingUpload?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
-          </p>
-          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeletingUpload(null)}
-              disabled={deleteInProgress}
-            >
-              {t.states.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              loading={deleteInProgress}
-              onClick={handleConfirmDeleteUpload}
-            >
-              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        targetLabel={deletingUpload?.title}
+        description={
+          lang === 'bn'
+            ? 'স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।'
+            : 'Permanent action: this book will be completely erased from all storage and cannot be recovered.'
+        }
+        confirmLabel={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+      />
     </div>
   );
 };

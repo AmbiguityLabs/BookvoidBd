@@ -598,12 +598,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       loadCollections();
       loadAuthors();
     };
+    const handleCategoriesChanged = () => {
+      loadCategories();
+    };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
+    window.addEventListener('ebookbd:categories_changed', handleCategoriesChanged);
     return () => {
       unsubTrending();
       unsubCats();
       unsubNewest();
       window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
+      window.removeEventListener('ebookbd:categories_changed', handleCategoriesChanged);
     };
   }, [loadTrending, loadCategories, loadLatestBooks, loadCollections, loadAuthors]);
 

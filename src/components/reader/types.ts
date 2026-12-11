@@ -2,10 +2,98 @@
  * Shared types, theme tokens, and rendering constants for the native-grade PDF reader.
  */
 
+import type { NormalizedRect, PageMarkColor } from '../../types';
+
 export type ReaderTheme = 'paper' | 'sepia' | 'slate' | 'night';
-export type ViewMode = 'scroll' | 'single';
+export type ViewMode = 'scroll' | 'single' | 'spread';
 export type FitMode = 'width' | 'page';
 export type PageRotation = 0 | 90 | 180 | 270;
+
+export const PAGE_MARK_COLORS: PageMarkColor[] = ['amber', 'emerald', 'sky', 'rose'];
+
+export interface PageMarkColorToken {
+  labelBn: string;
+  labelEn: string;
+  swatchClass: string;
+  ribbonClass: string;
+  tickClass: string;
+  fillLight: string;
+  fillDark: string;
+  ringClass: string;
+}
+
+export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> = {
+  amber: {
+    labelBn: 'সোনালি',
+    labelEn: 'Amber',
+    swatchClass: 'bg-amber-400',
+    ribbonClass: 'bg-amber-500 text-white border-amber-600/40',
+    tickClass: 'bg-amber-500',
+    fillLight: 'rgba(251, 191, 36, 0.34)',
+    fillDark: 'rgba(251, 191, 36, 0.26)',
+    ringClass: 'ring-amber-500 border-amber-500',
+  },
+  emerald: {
+    labelBn: 'সবুজ',
+    labelEn: 'Emerald',
+    swatchClass: 'bg-emerald-500',
+    ribbonClass: 'bg-emerald-600 text-white border-emerald-700/40',
+    tickClass: 'bg-emerald-500',
+    fillLight: 'rgba(52, 211, 153, 0.30)',
+    fillDark: 'rgba(52, 211, 153, 0.24)',
+    ringClass: 'ring-emerald-500 border-emerald-500',
+  },
+  sky: {
+    labelBn: 'আকাশি',
+    labelEn: 'Sky',
+    swatchClass: 'bg-sky-500',
+    ribbonClass: 'bg-sky-600 text-white border-sky-700/40',
+    tickClass: 'bg-sky-500',
+    fillLight: 'rgba(56, 189, 248, 0.30)',
+    fillDark: 'rgba(56, 189, 248, 0.24)',
+    ringClass: 'ring-sky-500 border-sky-500',
+  },
+  rose: {
+    labelBn: 'গোলাপি',
+    labelEn: 'Rose',
+    swatchClass: 'bg-rose-500',
+    ribbonClass: 'bg-rose-600 text-white border-rose-700/40',
+    tickClass: 'bg-rose-500',
+    fillLight: 'rgba(251, 113, 133, 0.30)',
+    fillDark: 'rgba(251, 113, 133, 0.24)',
+    ringClass: 'ring-rose-500 border-rose-500',
+  },
+};
+
+/** Transform an unrotated (rotation=0) normalized rect into rotated page display coords */
+export function fromBaseRect(rect: NormalizedRect, rotation: PageRotation): NormalizedRect {
+  const { x, y, w, h } = rect;
+  if (rotation === 90) {
+    return { x: Math.max(0, 1 - (y + h)), y: x, w: h, h: w };
+  }
+  if (rotation === 180) {
+    return { x: Math.max(0, 1 - (x + w)), y: Math.max(0, 1 - (y + h)), w, h };
+  }
+  if (rotation === 270) {
+    return { x: y, y: Math.max(0, 1 - (x + w)), w: h, h: w };
+  }
+  return rect;
+}
+
+/** Transform a rotated display normalized rect back into unrotated (rotation=0) base page coords */
+export function toBaseRect(viewRect: NormalizedRect, rotation: PageRotation): NormalizedRect {
+  const { x, y, w, h } = viewRect;
+  if (rotation === 90) {
+    return { x: y, y: Math.max(0, 1 - (x + w)), w: h, h: w };
+  }
+  if (rotation === 180) {
+    return { x: Math.max(0, 1 - (x + w)), y: Math.max(0, 1 - (y + h)), w, h };
+  }
+  if (rotation === 270) {
+    return { x: Math.max(0, 1 - (y + h)), y: x, w: h, h: w };
+  }
+  return viewRect;
+}
 
 export interface OutlineItem {
   title: string;

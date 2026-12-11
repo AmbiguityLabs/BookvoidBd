@@ -150,6 +150,33 @@ export interface Bookmark {
   book?: Book;
 }
 
+export type PageMarkType = 'bookmark' | 'highlight';
+export type PageMarkColor = 'amber' | 'emerald' | 'sky' | 'rose';
+
+export interface NormalizedRect {
+  /** Normalized horizontal offset (0..1) in unrotated rotation=0 base page coordinates */
+  x: number;
+  /** Normalized vertical offset (0..1) in unrotated rotation=0 base page coordinates */
+  y: number;
+  /** Normalized width (0..1) in unrotated rotation=0 base page coordinates */
+  w: number;
+  /** Normalized height (0..1) in unrotated rotation=0 base page coordinates */
+  h: number;
+}
+
+export interface PageMark {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  mark_type: PageMarkType;
+  color: PageMarkColor;
+  note: string | null;
+  rect: NormalizedRect | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BookReview {
   id: string;
   book_id: string;

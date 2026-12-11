@@ -453,8 +453,15 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       setCurrentPage(1);
       setRefreshNonce((n) => n + 1);
     };
+    const handleCategoriesChanged = () => {
+      getCategories().then(setCategories).catch(console.warn);
+    };
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
-    return () => window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
+    window.addEventListener('ebookbd:categories_changed', handleCategoriesChanged);
+    return () => {
+      window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
+      window.removeEventListener('ebookbd:categories_changed', handleCategoriesChanged);
+    };
   }, []);
 
   const handleSelectCategory = (catValue: string) => {
@@ -906,14 +913,16 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   title={t.browse.viewGrid}
                   aria-label={t.browse.viewGrid}
                   aria-pressed={viewMode === 'grid'}
-                  className={`group min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`group min-h-[30px] py-1 rounded-full inline-flex items-center justify-center text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     viewMode === 'grid'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'px-3 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <AnimatedIcon icon={LayoutGrid} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.browse.viewGrid}</span>
+                  <AnimatedIcon icon={LayoutGrid} motion="pop" hoverOnly={viewMode !== 'grid'} className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'grid' ? 'text-[var(--brand)]' : ''}`} />
+                  {viewMode === 'grid' && (
+                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">{t.browse.viewGrid}</span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -921,14 +930,16 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                   title={t.browse.viewList}
                   aria-label={t.browse.viewList}
                   aria-pressed={viewMode === 'list'}
-                  className={`group min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`group min-h-[30px] py-1 rounded-full inline-flex items-center justify-center text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     viewMode === 'list'
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'px-3 bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
+                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <AnimatedIcon icon={List} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.browse.viewList}</span>
+                  <AnimatedIcon icon={List} motion="bounce" hoverOnly={viewMode !== 'list'} className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'list' ? 'text-[var(--brand)]' : ''}`} />
+                  {viewMode === 'list' && (
+                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">{t.browse.viewList}</span>
+                  )}
                 </button>
               </div>
 
@@ -1092,10 +1103,11 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                             e.stopPropagation();
                             onQuickRead(book);
                           }}
-                          className="min-h-[34px] px-3.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                          title={t.book.readOnline}
+                          aria-label={`${t.book.readOnline}: ${book.title}`}
+                          className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                         >
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">{t.book.readOnline}</span>
+                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
                         </button>
                       )}
                     </div>

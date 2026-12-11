@@ -17,6 +17,7 @@ import {
 import {
   getCategories,
   ensureUserCategory,
+  isOtherCategoryPlaceholder,
   supabase,
   getBookById,
   getBookEditions,
@@ -48,6 +49,7 @@ import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import { BookUploadManuscript } from '../ui/BookUploadManuscript';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { quickCrop, type ImageEditorResult } from '../../utils/image';
 import {
   Image as ImageIcon,
@@ -111,6 +113,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [category, setCategory] = useState('');
+  const [customOtherCategory, setCustomOtherCategory] = useState('');
   const [description, setDescription] = useState('');
   const [showDescInput, setShowDescInput] = useState(false);
   const [publishedYear, setPublishedYear] = useState('');
@@ -155,6 +158,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const authorPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [showAllCats, setShowAllCats] = useState(false);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const {
+    isArmed: isResetArmed,
+    trigger: triggerResetDoubleClick,
+    onDoubleClick: onResetDoubleClick,
+  } = useDoubleClickConfirm();
 
   // Page count state for accurate upload manuscript syncing
   const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
@@ -517,25 +526,24 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   useEffect(() => {
     let active = true;
     setSavedSessions(listActiveUploadSessions());
-    getCategories()
-      .then((cats) => {
-        if (!active) return;
-        setCategories(cats);
-        if (cats.length > 0) {
-          setCategory((prev) => prev || cats[0].name);
-        }
-      })
-      .catch(console.warn);
+    const loadCats = () => {
+      getCategories()
+        .then((cats) => {
+          if (!active) return;
+          setCategories(cats);
+        })
+        .catch(console.warn);
+    };
+    loadCats();
     const unsub = subscribeCacheKey<Category[]>('categories', (cats) => {
       if (!active) return;
       setCategories(cats);
-      if (cats.length > 0) {
-        setCategory((prev) => prev || cats[0].name);
-      }
     });
+    window.addEventListener('ebookbd:categories_changed', loadCats);
     return () => {
       active = false;
       unsub();
+      window.removeEventListener('ebookbd:categories_changed', loadCats);
     };
   }, []);
 
@@ -665,10 +673,30 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       errors.description = lang === 'bn' ? 'বিবরণ সর্বোচ্চ ১০০০ অক্ষরের হতে পারবে' : 'Description cannot exceed 1000 characters';
     }
 
+    const isOtherSelected = isOtherCategoryPlaceholder(category);
+    const cleanCustomOther = customOtherCategory.trim();
+
     if (!category.trim()) {
       errors.category = t.upload?.categoryRequired || (lang === 'bn' ? 'ক্যাটাগরি নির্বাচন বা লিখুন' : 'Category is required');
     } else if (category.trim().length > 50) {
       errors.category = lang === 'bn' ? 'ক্যাটাগরি সর্বোচ্চ ৫০ অক্ষরের হতে পারবে' : 'Category cannot exceed 50 characters';
+    } else if (isOtherSelected) {
+      if (!cleanCustomOther || cleanCustomOther.length < 2) {
+        errors.customOtherCategory =
+          t.upload?.otherCategorySpecifyRequired ||
+          (lang === 'bn'
+            ? 'অনুগ্রহ করে "অন্যান্য" এর সুনির্দিষ্ট বিষয় বা ক্যাটাগরির নাম লিখুন'
+            : 'Please specify the exact category instead of "Other"');
+      } else if (cleanCustomOther.length > 50) {
+        errors.customOtherCategory =
+          lang === 'bn' ? 'ক্যাটাগরি সর্বোচ্চ ৫০ অক্ষরের হতে পারবে' : 'Category cannot exceed 50 characters';
+      } else if (isOtherCategoryPlaceholder(cleanCustomOther)) {
+        errors.customOtherCategory =
+          t.upload?.otherCategorySpecifyRequired ||
+          (lang === 'bn'
+            ? 'অনুগ্রহ করে "অন্যান্য" না লিখে প্রকৃত বিষয়টির নাম লিখুন'
+            : 'Please enter a specific category name instead of "Other"');
+      }
     }
     if (!file) errors.file = lang === 'bn' ? 'অনুগ্রহ করে একটি পিডিএফ ফাইল নির্বাচন করুন' : 'Please select a PDF file';
     if (!coverResult && !matchedSession?.meta?.coverPublicUrl && !(isEditionMode && parentBook?.cover_url)) {
@@ -706,7 +734,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
     abortControllerRef.current = new AbortController();
 
-    const cleanCatInput = category.trim();
+    const cleanCatInput = isOtherSelected ? cleanCustomOther : category.trim();
     const matchedLocal = categories.find(
       (c) => c.name.trim().toLowerCase() === cleanCatInput.toLowerCase()
     );
@@ -1156,6 +1184,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setHeadBase64('');
     setTitle('');
     setAuthor('');
+    setCategory('');
+    setCustomOtherCategory('');
     setDescription('');
     setPublishedYear('');
     setPublishedDate('');
@@ -1667,23 +1697,23 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             />
           </div>
 
-          {/* Flexible Existing or Custom Category Picker */}
+          {/* Dynamic User-Driven Category Picker + Mandatory "Other" Specification */}
           {(() => {
             const cleanCat = category.trim();
-            const fallbackCatNames = ['Literature', 'Novel', 'Poetry', 'Science', 'History'];
-            const availableCats: Array<{ name: string; id?: number }> =
-              categories.length > 0
-                ? categories
-                : fallbackCatNames.map((n) => ({ name: n }));
+            const isOtherSelected = isOtherCategoryPlaceholder(cleanCat);
+            const cleanCustomOther = customOtherCategory.trim();
+            const availableCats: Array<{ name: string; id?: number }> = categories;
             const lowerTyped = cleanCat.toLowerCase();
             const exactExisting = availableCats.find(
               (c) => c.name.trim().toLowerCase() === lowerTyped
             );
             const filteredCats =
-              cleanCat && !exactExisting
+              cleanCat && !exactExisting && !isOtherSelected
                 ? availableCats.filter((c) => c.name.toLowerCase().includes(lowerTyped))
                 : availableCats;
             const displayedCats = showAllCats ? filteredCats : filteredCats.slice(0, 12);
+            const otherChipLabel = lang === 'bn' ? 'অন্যান্য' : 'Other';
+            const hasOtherInList = displayedCats.some((c) => isOtherCategoryPlaceholder(c.name));
 
             return (
               <div className="flex flex-col gap-2.5 min-w-0">
@@ -1701,10 +1731,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       maxLength={50}
                       onChange={(e) => {
                         setCategory(e.target.value);
-                        if (formErrors.category) {
+                        if (!isOtherCategoryPlaceholder(e.target.value)) {
+                          setCustomOtherCategory('');
+                        }
+                        if (formErrors.category || formErrors.customOtherCategory) {
                           setFormErrors((prev) => {
                             const next = { ...prev };
                             delete next.category;
+                            delete next.customOtherCategory;
                             return next;
                           });
                         }
@@ -1716,7 +1750,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   {category && (
                     <button
                       type="button"
-                      onClick={() => setCategory('')}
+                      onClick={() => {
+                        setCategory('');
+                        setCustomOtherCategory('');
+                      }}
                       aria-label={lang === 'bn' ? 'ক্যাটাগরি মুছুন' : 'Clear category'}
                       title={lang === 'bn' ? 'মুছে নতুন লিখুন' : 'Clear to type custom'}
                       className="min-h-[42px] px-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--brand)] text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
@@ -1727,7 +1764,47 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   )}
                 </div>
 
-                {cleanCat && !exactExisting && (
+                {isOtherSelected && (
+                  <div className="p-3.5 rounded-xl border border-[var(--brand)]/35 bg-[var(--brand-50)]/55 flex flex-col gap-2 animate-fade-in">
+                    <Input
+                      label={`${t.upload?.otherCategorySpecifyLabel || (lang === 'bn' ? 'অন্যান্য কোন বিষয়? নির্দিষ্ট করে লিখুন' : 'Specify which category')} *`}
+                      placeholder={
+                        t.upload?.otherCategorySpecifyPlaceholder ||
+                        (lang === 'bn'
+                          ? 'যেমন: মুক্তিযুদ্ধ, ইসলামি দর্শন, রোবোটিক্স, জীবনী...'
+                          : 'e.g. Philosophy, Robotics, Biography, Folklore...')
+                      }
+                      value={customOtherCategory}
+                      maxLength={50}
+                      onChange={(e) => {
+                        setCustomOtherCategory(e.target.value);
+                        if (formErrors.customOtherCategory) {
+                          setFormErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.customOtherCategory;
+                            return next;
+                          });
+                        }
+                      }}
+                      error={formErrors.customOtherCategory}
+                      required
+                    />
+                    {cleanCustomOther && !isOtherCategoryPlaceholder(cleanCustomOther) && (
+                      <p className="text-xs text-[var(--brand)] font-medium inline-flex items-center gap-1.5">
+                        <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {t.upload?.customCategoryNotice
+                            ? t.upload.customCategoryNotice(cleanCustomOther)
+                            : lang === 'bn'
+                            ? `"${cleanCustomOther}" স্বয়ংক্রিয়ভাবে নতুন ক্যাটাগরি হিসেবে ডাটাবেজে যুক্ত হবে।`
+                            : `"${cleanCustomOther}" will be saved automatically to the category catalog.`}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {cleanCat && !isOtherSelected && !exactExisting && (
                   <p className="text-xs text-[var(--brand)] font-medium inline-flex items-center gap-1.5">
                     <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>
@@ -1741,32 +1818,66 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  {displayedCats.map((c) => {
-                    const selected = cleanCat.toLowerCase() === c.name.trim().toLowerCase();
-                    return (
-                      <button
-                        key={c.id ?? c.name}
-                        type="button"
-                        onClick={() => {
-                          setCategory(c.name);
-                          if (formErrors.category) {
-                            setFormErrors((prev) => {
-                              const next = { ...prev };
-                              delete next.category;
-                              return next;
-                            });
-                          }
-                        }}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)] font-semibold'
-                            : 'bg-[var(--surface-subtle)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]'
-                        }`}
-                      >
-                        {c.name}
-                      </button>
-                    );
-                  })}
+                  {displayedCats.length === 0 ? (
+                    <span className="text-xs text-[var(--muted)]">
+                      {lang === 'bn'
+                        ? 'উপরের ঘরে নতুন বিষয়ের নাম লিখুন — ডাটাবেজে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
+                        : 'Type a topic above to add it directly to the live category list.'}
+                    </span>
+                  ) : (
+                    displayedCats.map((c) => {
+                      const selected = cleanCat.toLowerCase() === c.name.trim().toLowerCase();
+                      return (
+                        <button
+                          key={c.id ?? c.name}
+                          type="button"
+                          onClick={() => {
+                            setCategory(c.name);
+                            if (!isOtherCategoryPlaceholder(c.name)) {
+                              setCustomOtherCategory('');
+                            }
+                            if (formErrors.category || formErrors.customOtherCategory) {
+                              setFormErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.category;
+                                delete next.customOtherCategory;
+                                return next;
+                              });
+                            }
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                            selected
+                              ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)] font-semibold'
+                              : 'bg-[var(--surface-subtle)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })
+                  )}
+
+                  {!hasOtherInList && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory(otherChipLabel);
+                        setFormErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.category;
+                          return next;
+                        });
+                      }}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                        isOtherSelected
+                          ? 'bg-[var(--brand)] text-[var(--brand-ink)] border-[var(--brand)] font-semibold'
+                          : 'bg-[var(--surface)] text-[var(--muted)] border-dashed border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {lang === 'bn' ? 'অন্যান্য (লিখে দিন)' : 'Other (specify)'}
+                    </button>
+                  )}
+
                   {filteredCats.length > 12 && (
                     <button
                       type="button"
@@ -2092,8 +2203,36 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           {/* Actions */}
           <div className="flex justify-end gap-3 pt-3 border-t border-[var(--line)]">
-            <Button type="button" variant="ghost" size="md" onClick={handleReset}>
-              {lang === 'bn' ? 'রিসেট' : 'Reset'}
+            <Button
+              type="button"
+              variant={isResetArmed('upload-reset') ? 'danger' : 'ghost'}
+              size="md"
+              onClick={() => {
+                const hasDirtyData = Boolean(
+                  file || title.trim() || author.trim() || coverResult || description.trim() || customOtherCategory.trim()
+                );
+                if (!hasDirtyData) {
+                  handleReset();
+                  return;
+                }
+                triggerResetDoubleClick('upload-reset', () => setIsResetConfirmOpen(true));
+              }}
+              onDoubleClick={() => {
+                const hasDirtyData = Boolean(
+                  file || title.trim() || author.trim() || coverResult || description.trim() || customOtherCategory.trim()
+                );
+                if (!hasDirtyData) return;
+                onResetDoubleClick('upload-reset', () => setIsResetConfirmOpen(true));
+              }}
+              className="whitespace-nowrap shrink-0"
+            >
+              {isResetArmed('upload-reset')
+                ? lang === 'bn'
+                  ? 'আবার ক্লিক (রিসেট)'
+                  : 'Click again (Reset)'
+                : lang === 'bn'
+                ? 'রিসেট'
+                : 'Reset'}
             </Button>
             <Button type="submit" variant="primary" size="md" loading={isHashing} disabled={!user || isHashing}>
               {!user
@@ -2342,6 +2481,23 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           setAuthorPhotoResult(r);
           setIsAuthorEditorOpen(false);
         }}
+      />
+
+      <ConfirmWarningModal
+        isOpen={isResetConfirmOpen}
+        onClose={() => setIsResetConfirmOpen(false)}
+        onConfirm={() => {
+          handleReset();
+          setIsResetConfirmOpen(false);
+        }}
+        title={lang === 'bn' ? 'ফর্মের সব তথ্য মুছে ফেলবেন?' : 'Clear all upload fields?'}
+        description={
+          lang === 'bn'
+            ? 'নির্বাচিত পিডিএফ, কভার ছবি ও লেখা তথ্যগুলো মুছে ফেলা হবে।'
+            : 'Selected PDF file, cover image, and entered book details will be cleared.'
+        }
+        confirmLabel={lang === 'bn' ? 'হ্যাঁ, সব মুছুন' : 'Yes, Reset Form'}
+        tone="warning"
       />
     </div>
   );

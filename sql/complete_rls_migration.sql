@@ -641,6 +641,35 @@ drop trigger if exists reviews_guard_trg on public.book_reviews;
 create trigger reviews_guard_trg before update on public.book_reviews
   for each row execute function public.reviews_guard();
 
+-- Per-user PDF page bookmarks & normalized area highlights ("দাগানো পৃষ্ঠা")
+create table if not exists public.page_marks (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  book_id     uuid not null references public.books(id)    on delete cascade,
+  page_number int  not null check (page_number > 0),
+  mark_type   text not null check (mark_type in ('bookmark','highlight')),
+  color       text not null default 'amber' check (color in ('amber','emerald','sky','rose')),
+  note        text check (note is null or char_length(note) <= 500),
+  rect        jsonb null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint page_marks_rect_chk check (
+    (mark_type = 'bookmark' and rect is null)
+    or (mark_type = 'highlight' and rect is not null and jsonb_typeof(rect) = 'object')
+  )
+);
+
+create unique index if not exists page_marks_bookmark_uq
+  on public.page_marks (user_id, book_id, page_number)
+  where mark_type = 'bookmark';
+
+create index if not exists page_marks_user_book_idx
+  on public.page_marks (user_id, book_id, page_number, created_at);
+
+drop trigger if exists page_marks_touch_trg on public.page_marks;
+create trigger page_marks_touch_trg before update on public.page_marks
+  for each row execute function public.touch_updated_at();
+
 -- ── 5. Authors, Author Follows & Creator Follows ─────────────────────────────
 create table if not exists public.authors (
   id              uuid primary key default gen_random_uuid(),
@@ -2005,6 +2034,7 @@ alter table public.reading_progress enable row level security;
 alter table public.book_likes       enable row level security;
 alter table public.bookmarks        enable row level security;
 alter table public.book_reviews     enable row level security;
+alter table public.page_marks       enable row level security;
 alter table public.authors          enable row level security;
 alter table public.author_follows   enable row level security;
 alter table public.creator_follows  enable row level security;
@@ -2029,7 +2059,7 @@ do $$ declare r record; begin
     where schemaname = 'public'
       and tablename = any (array[
         'profiles','site_settings','audit_log','categories','tags','books','book_tags',
-        'notifications','history','reading_progress','book_likes','bookmarks','book_reviews',
+        'notifications','history','reading_progress','book_likes','bookmarks','book_reviews','page_marks',
         'authors','author_follows','creator_follows','book_requests','request_votes',
         'collections','collection_books','collection_saves','reports','announcements','jobs',
         'hf_accounts','file_tickets','embed_events','book_hot'
@@ -2164,6 +2194,26 @@ create policy bm_insert on public.bookmarks
 create policy bm_update on public.bookmarks
   for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy bm_delete on public.bookmarks for delete using (user_id = (select auth.uid()));
+
+-- Page Marks (per-user PDF page bookmarks & normalized area highlights)
+create policy pm_select on public.page_marks
+  for select using (user_id = (select auth.uid()));
+create policy pm_insert on public.page_marks
+  for insert with check (
+    user_id = (select auth.uid())
+    and not (select public.is_banned())
+    and exists (
+      select 1 from public.books b
+      where b.id = book_id and b.status = 'approved'
+        and (not coalesce(b.is_private, false) or b.uploader_id = (select auth.uid()) or (select public.is_staff()))
+    )
+  );
+create policy pm_update on public.page_marks
+  for update
+  using (user_id = (select auth.uid()) and not (select public.is_banned()))
+  with check (user_id = (select auth.uid()) and not (select public.is_banned()));
+create policy pm_delete on public.page_marks
+  for delete using (user_id = (select auth.uid()));
 
 -- Book Reviews (hide reviews on private books from unauthorized users)
 create policy reviews_select on public.book_reviews
@@ -2411,7 +2461,7 @@ do $$ declare r record; begin
       and c.relkind in ('r','v')
       and c.relname = any (array[
         'profiles','site_settings','audit_log','categories','tags','books','book_tags',
-        'notifications','history','reading_progress','book_likes','bookmarks','book_reviews',
+        'notifications','history','reading_progress','book_likes','bookmarks','book_reviews','page_marks',
         'authors','author_follows','creator_follows','book_requests','request_votes',
         'collections','collection_books','collection_saves','reports','announcements','jobs',
         'hf_accounts','file_tickets','embed_events','book_hot',
@@ -2447,7 +2497,7 @@ grant select, insert, update on public.authors, public.profiles, public.site_set
 grant select, insert, update, delete on
   public.books, public.categories, public.tags, public.book_tags,
   public.notifications, public.history, public.reading_progress,
-  public.book_likes, public.bookmarks, public.book_reviews,
+  public.book_likes, public.bookmarks, public.book_reviews, public.page_marks,
   public.author_follows, public.creator_follows,
   public.book_requests, public.request_votes,
   public.collections, public.collection_books, public.collection_saves,

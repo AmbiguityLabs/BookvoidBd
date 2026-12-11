@@ -136,16 +136,29 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
       <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
         <BookCoverVisual book={book} size="md" priority={priority} />
 
+        {(book.is_private || book.status === 'pending') && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-black/60 to-transparent pointer-events-none z-10"
+          />
+        )}
+
         {book.is_private && (
-          <div className="absolute top-2 right-2 bg-stone-900/85 text-amber-200 text-[10px] font-semibold px-2 py-0.5 rounded z-20 inline-flex items-center gap-1 backdrop-blur-xs">
-            <Lock className="w-2.5 h-2.5" />
+          <div
+            title={t.book.privateBadge}
+            className="absolute top-1.5 right-2 z-20 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+          >
+            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{t.book.privateBadge}</span>
           </div>
         )}
 
         {book.status === 'pending' && (
-          <div className="absolute top-2 left-3 bg-amber-800/90 text-white text-[10px] font-medium px-2 py-0.5 rounded z-20 inline-flex items-center gap-1">
-            <AnimatedIcon icon={Clock} motion="sway" className="w-3 h-3" />
+          <div
+            title={t.book.pendingWarning}
+            className="absolute top-1.5 left-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+          >
+            <AnimatedIcon icon={Clock} motion="sway" className="w-3 h-3 shrink-0" />
             <span>{t.book.pendingWarning}</span>
           </div>
         )}

@@ -76,6 +76,7 @@ import {
   reorderProfileCollections,
 } from '../../api/collections';
 import { Modal } from '../ui/Modal';
+import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Textarea } from '../ui/Textarea';
@@ -180,6 +181,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
   const [deletingBook, setDeletingBook] = useState<Book | null>(null);
   const [deleteInProgress, setDeleteInProgress] = useState(false);
+  const [pendingBookVisibility, setPendingBookVisibility] = useState<Book | null>(null);
+  const [pendingCollVisibility, setPendingCollVisibility] = useState<BookCollection | null>(null);
+  const [pendingCollVisibilityEdit, setPendingCollVisibilityEdit] = useState<{
+    collection: BookCollection;
+    values: {
+      name: string;
+      author_focus: string;
+      description: string;
+      kind: CollectionKind;
+      accent_tone: CollectionAccentTone;
+      is_public: boolean;
+    };
+  } | null>(null);
+  const [collVisibilityEditBusy, setCollVisibilityEditBusy] = useState(false);
+  const [pendingRemoveBanner, setPendingRemoveBanner] = useState(false);
+  const [removeBannerBusy, setRemoveBannerBusy] = useState(false);
+  const [pendingRemoveAuthorPhoto, setPendingRemoveAuthorPhoto] = useState(false);
+  const [pendingSignOut, setPendingSignOut] = useState(false);
+  const {
+    isArmed,
+    trigger: triggerDouble,
+    onDoubleClick: onDoubleTrigger,
+  } = useDoubleClickConfirm();
   const uploadsSectionRef = useRef<HTMLDivElement>(null);
 
   // Notifications Modal
@@ -531,12 +555,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   };
 
   const handleRemoveBanner = async () => {
-    if (bannerPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(bannerPreviewUrl);
-    setBannerFile(null);
-    setBannerPreviewUrl(null);
+    setRemoveBannerBusy(true);
+    try {
+      if (bannerPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(bannerPreviewUrl);
+      setBannerFile(null);
+      setBannerPreviewUrl(null);
 
-    if (!isEditModalOpen && user) {
-      try {
+      if (!isEditModalOpen && user) {
         const newPrefs = { ...(user.preferences || {}), banner_url: null };
         await updatePreferences(newPrefs);
         try {
@@ -547,9 +572,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         } catch {}
         await refreshProfile();
         showFeedbackToast(lang === 'bn' ? 'ডিফল্ট ব্যানার সক্রিয় করা হয়েছে।' : 'Default banner restored.');
-      } catch (err) {
-        console.warn('Remove banner error:', err);
       }
+      setPendingRemoveBanner(false);
+    } catch (err) {
+      console.warn('Remove banner error:', err);
+    } finally {
+      setRemoveBannerBusy(false);
     }
   };
 
@@ -730,8 +758,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     user?.username?.trim()?.charAt(0)?.toUpperCase() ||
     'ব';
 
-  const handleToggleVisibility = async (book: Book) => {
-    if (!token || visibilityUpdatingId) return;
+  const handleConfirmToggleVisibility = async () => {
+    const book = pendingBookVisibility;
+    if (!book || !token || visibilityUpdatingId) return;
     const nextPrivate = !book.is_private;
     setVisibilityUpdatingId(book.id);
     try {
@@ -743,6 +772,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       setSpotlightBook((prev) =>
         prev && prev.id === book.id ? { ...prev, is_private: resolvedPrivate } : prev
       );
+      setPendingBookVisibility(null);
       showFeedbackToast(
         resolvedPrivate
           ? lang === 'bn'
@@ -820,6 +850,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   }) => {
     if (!user) return;
     if (editingCollection) {
+      if (editingCollection.is_public !== values.is_public) {
+        setPendingCollVisibilityEdit({ collection: editingCollection, values });
+        return;
+      }
       const updated = await updateCollection(editingCollection.id, user.id, values);
       setOwnedCollections((prev) =>
         sortProfileOwnedCollections(
@@ -834,6 +868,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
     setEditingCollection(null);
     void fetchCollectionsSummary();
+  };
+
+  const handleConfirmCollVisibilityEdit = async () => {
+    if (!user || !pendingCollVisibilityEdit || collVisibilityEditBusy) return;
+    setCollVisibilityEditBusy(true);
+    try {
+      const { collection, values } = pendingCollVisibilityEdit;
+      const updated = await updateCollection(collection.id, user.id, values);
+      setOwnedCollections((prev) =>
+        sortProfileOwnedCollections(
+          prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
+        )
+      );
+      setPendingCollVisibilityEdit(null);
+      setEditingCollection(null);
+      showFeedbackToast(lang === 'bn' ? 'বুকলিস্ট আপডেট করা হয়েছে!' : 'Booklist updated!');
+      void fetchCollectionsSummary();
+    } catch (err: any) {
+      showFeedbackToast(toUserFriendlyError(err, lang, t.states.errorDefault));
+    } finally {
+      setCollVisibilityEditBusy(false);
+    }
   };
 
   const handleToggleCollectionPin = async (coll: BookCollection) => {
@@ -863,8 +919,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     }
   };
 
-  const handleToggleCollectionVisibility = async (coll: BookCollection) => {
-    if (!user || collectionBusyId) return;
+  const handleConfirmToggleCollectionVisibility = async () => {
+    const coll = pendingCollVisibility;
+    if (!coll || !user || collectionBusyId) return;
     const nextPublic = !coll.is_public;
     setCollectionBusyId(coll.id);
     try {
@@ -872,6 +929,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       setOwnedCollections((prev) =>
         prev.map((c) => (c.id === coll.id ? { ...c, ...updated, is_public: nextPublic } : c))
       );
+      setPendingCollVisibility(null);
       showFeedbackToast(
         nextPublic
           ? lang === 'bn'
@@ -1162,7 +1220,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {
                 label: lang === 'bn' ? 'ডিফল্ট ব্যানারে ফিরুন' : 'Reset banner',
                 icon: Trash2,
-                onClick: handleRemoveBanner,
+                onClick: () => setPendingRemoveBanner(true),
               },
             ]
           : []),
@@ -1180,7 +1238,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         {
           label: t.profile.logout,
           icon: LogOut,
-          onClick: signOut,
+          onClick: () => setPendingSignOut(true),
           danger: true,
         },
       ]
@@ -1525,18 +1583,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           <div className="flex flex-col gap-2 min-w-0">
                             <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
                               <BookCoverVisual book={b} size="md" />
+                              {(b.is_private || b.status !== 'approved') && (
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/60 to-transparent pointer-events-none z-10"
+                                />
+                              )}
                               {b.is_private && (
-                                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-stone-900/85 text-amber-200 text-[10px] font-semibold z-20 inline-flex items-center gap-1 backdrop-blur-xs">
-                                  <Lock className="w-2.5 h-2.5" />
+                                <span
+                                  title={t.book.privateBadge}
+                                  className="absolute top-1.5 right-2 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] z-20 inline-flex items-center gap-1"
+                                >
+                                  <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                                   <span>{t.book.privateBadge}</span>
                                 </span>
                               )}
                               {b.status !== 'approved' && (
                                 <span
-                                  className={`absolute top-2 left-3 px-1.5 py-0.5 rounded-md text-[10px] font-semibold z-20 ${
-                                    b.status === 'pending'
-                                      ? 'bg-amber-800/90 text-white'
-                                      : 'bg-red-800/90 text-white'
+                                  className={`absolute top-1.5 left-2.5 text-[10px] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] z-20 ${
+                                    b.status === 'pending' ? 'text-amber-200' : 'text-red-200'
                                   }`}
                                 >
                                   {b.status === 'pending'
@@ -1780,16 +1845,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           aria-label={f.label}
                           title={f.label}
                           onClick={() => handleFilterChange(f.id)}
-                          className={`group min-h-[36px] px-3 py-1 rounded-lg text-xs transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                          className={`group min-h-[36px] py-1 rounded-lg text-xs transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                             active
-                              ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--line)] shadow-2xs'
-                              : 'bg-[var(--surface-subtle)]/75 border border-transparent text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
+                              ? 'px-3 bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--line)] shadow-2xs'
+                              : 'px-2.5 bg-[var(--surface-subtle)]/75 border border-transparent text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                           }`}
                         >
                           <AnimatedIcon icon={f.icon} motion={f.motion} hoverOnly={!active} className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`} />
-                          <span className="ml-1.5 whitespace-nowrap">
-                            {f.label}
-                          </span>
+                          {active && (
+                            <span className="ml-1.5 whitespace-nowrap animate-fade-in">
+                              {f.label}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -1899,19 +1966,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             >
                               <BookCoverVisual book={b} size="md" />
 
+                              {(b.is_private || b.status !== 'approved') && (
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/60 to-transparent pointer-events-none z-10"
+                                />
+                              )}
+
                               {b.is_private && (
-                                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-stone-900/85 text-amber-200 text-[10px] font-semibold z-20 inline-flex items-center gap-1 backdrop-blur-xs">
-                                  <Lock className="w-2.5 h-2.5" />
+                                <span
+                                  title={t.book.privateBadge}
+                                  className="absolute top-1.5 right-2 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] z-20 inline-flex items-center gap-1"
+                                >
+                                  <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                                   <span>{t.book.privateBadge}</span>
                                 </span>
                               )}
 
                               {b.status !== 'approved' && (
                                 <span
-                                  className={`absolute top-2 left-3 px-1.5 py-0.5 rounded-md text-[10px] font-semibold z-20 ${
-                                    b.status === 'pending'
-                                      ? 'bg-amber-800/90 text-white'
-                                      : 'bg-red-800/90 text-white'
+                                  className={`absolute top-1.5 left-2.5 text-[10px] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] z-20 ${
+                                    b.status === 'pending' ? 'text-amber-200' : 'text-red-200'
                                   }`}
                                 >
                                   {b.status === 'pending'
@@ -2005,57 +2080,79 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                                 </a>
                               )}
 
-                              <div className="flex items-center justify-between gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={Boolean(visibilityUpdatingId)}
-                                  onClick={() => handleToggleVisibility(b)}
-                                  title={
-                                    b.is_private
-                                      ? lang === 'bn'
-                                        ? 'পাবলিক করুন'
-                                        : 'Make Public'
-                                      : lang === 'bn'
-                                      ? 'ব্যক্তিগত করুন'
-                                      : 'Make Private'
-                                  }
-                                  className="flex-1 min-h-[32px] px-2 rounded-lg bg-[var(--surface-subtle)]/75 hover:bg-[var(--surface-subtle)] border border-[var(--line)] text-[11px] font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer truncate disabled:opacity-50"
-                                >
-                                  {b.is_private ? (
-                                    <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  ) : (
-                                    <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
-                                  )}
-                                  <span className="truncate">
-                                    {b.is_private
-                                      ? lang === 'bn'
-                                        ? 'পাবলিক'
-                                        : 'Public'
-                                      : lang === 'bn'
-                                      ? 'প্রাইভেট'
-                                      : 'Private'}
-                                  </span>
-                                </button>
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                {(() => {
+                                  const visArmed = isArmed(`prof-book-vis-${b.id}`);
+                                  const delArmed = isArmed(`prof-book-del-${b.id}`);
+                                  const visTitle = b.is_private
+                                    ? lang === 'bn'
+                                      ? 'পাবলিক করতে ডাবল ক্লিক করুন'
+                                      : 'Double-click to make public'
+                                    : lang === 'bn'
+                                    ? 'ব্যক্তিগত করতে ডাবল ক্লিক করুন'
+                                    : 'Double-click to make private';
+                                  const delTitle =
+                                    lang === 'bn'
+                                      ? 'স্থায়ীভাবে মুছতে ডাবল ক্লিক করুন'
+                                      : 'Double-click to permanently delete';
+                                  return (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(visibilityUpdatingId)}
+                                        onClick={() => triggerDouble(`prof-book-vis-${b.id}`, () => setPendingBookVisibility(b))}
+                                        onDoubleClick={() => onDoubleTrigger(`prof-book-vis-${b.id}`, () => setPendingBookVisibility(b))}
+                                        title={visTitle}
+                                        aria-label={visTitle}
+                                        className={`min-h-[32px] rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                          visArmed
+                                            ? 'px-2.5 bg-amber-500 border-amber-600 text-stone-950 shadow-xs'
+                                            : 'w-8 bg-[var(--surface-subtle)]/75 hover:bg-[var(--surface-subtle)] border-[var(--line)] text-[var(--ink)]'
+                                        }`}
+                                      >
+                                        {b.is_private ? (
+                                          <Globe className={`w-3.5 h-3.5 shrink-0 ${visArmed ? '' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                        ) : (
+                                          <Lock className={`w-3.5 h-3.5 shrink-0 ${visArmed ? '' : 'text-amber-600 dark:text-amber-400'}`} />
+                                        )}
+                                        {visArmed && (
+                                          <span className="ml-1 animate-fade-in">
+                                            {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                          </span>
+                                        )}
+                                      </button>
 
-                                <a
-                                  href={`#/upload?editionOf=${encodeURIComponent(b.id)}`}
-                                  title={t.profile.uploadNewEdition}
-                                  aria-label={t.profile.uploadNewEdition}
-                                  className="min-h-[32px] px-2 rounded-lg bg-[var(--surface-subtle)]/75 hover:border-[var(--brand)] hover:text-[var(--brand)] border border-[var(--line)] text-[11px] font-semibold text-[var(--muted)] inline-flex items-center justify-center gap-0.5 transition-colors shrink-0"
-                                >
-                                  <Plus className="w-3 h-3 shrink-0" />
-                                  <span className="hidden xl:inline">{lang === 'bn' ? 'সংস্করণ' : 'Edition'}</span>
-                                </a>
+                                      <a
+                                        href={`#/upload?editionOf=${encodeURIComponent(b.id)}`}
+                                        title={t.profile.uploadNewEdition}
+                                        aria-label={t.profile.uploadNewEdition}
+                                        className="min-h-[32px] w-8 rounded-lg bg-[var(--surface-subtle)]/75 hover:border-[var(--brand)] hover:text-[var(--brand)] border border-[var(--line)] text-[var(--muted)] inline-flex items-center justify-center transition-colors shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                                      </a>
 
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingBook(b)}
-                                  aria-label={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
-                                  title={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete permanently'}
-                                  className="min-h-[32px] w-8 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/50 hover:bg-[var(--danger-bg)]/60 transition-colors cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerDouble(`prof-book-del-${b.id}`, () => setDeletingBook(b))}
+                                        onDoubleClick={() => onDoubleTrigger(`prof-book-del-${b.id}`, () => setDeletingBook(b))}
+                                        aria-label={delTitle}
+                                        title={delTitle}
+                                        className={`min-h-[32px] rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                                          delArmed
+                                            ? 'px-2.5 bg-[var(--danger)] border-[var(--danger)] text-white shadow-xs'
+                                            : 'w-8 bg-[var(--surface-subtle)]/75 border-[var(--line)] text-[var(--muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/50 hover:bg-[var(--danger-bg)]/60'
+                                        }`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                        {delArmed && (
+                                          <span className="ml-1 animate-fade-in">
+                                            {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                          </span>
+                                        )}
+                                      </button>
+                                    </>
+                                  );
+                                })()}
                               </div>
                             </div>
                           </div>
@@ -2214,53 +2311,77 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               }}
                             />
 
-                            {/* Customization Controls Bar */}
-                            <div className="pt-2.5 border-t border-[var(--line-subtle)] flex flex-col gap-1.5">
-                              <div className="grid grid-cols-2 gap-1.5">
+                            {/* Customization Controls Bar (Icon-first + double-click sensitive actions) */}
+                            <div className="pt-2.5 border-t border-[var(--line-subtle)] flex items-center justify-between gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <button
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => handleToggleCollectionPin(coll)}
-                                  className={`min-h-[32px] px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                                  title={
                                     coll.profile_pinned
-                                      ? 'bg-[var(--brand)]/12 border-[var(--brand)]/40 text-[var(--brand)] font-semibold'
+                                      ? lang === 'bn'
+                                        ? 'আনপিন'
+                                        : 'Unpin'
+                                      : t.collections.pinOnProfile
+                                  }
+                                  aria-label={
+                                    coll.profile_pinned
+                                      ? lang === 'bn'
+                                        ? 'আনপিন'
+                                        : 'Unpin'
+                                      : t.collections.pinOnProfile
+                                  }
+                                  className={`min-h-[32px] w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
+                                    coll.profile_pinned
+                                      ? 'bg-[var(--brand)]/12 border-[var(--brand)]/40 text-[var(--brand)]'
                                       : 'bg-[var(--surface-subtle)]/75 border-[var(--line)] text-[var(--ink)] hover:border-[var(--brand)]'
                                   }`}
                                 >
                                   {coll.profile_pinned ? (
-                                    <PinOff className="w-3 h-3 shrink-0" />
+                                    <PinOff className="w-3.5 h-3.5 shrink-0" />
                                   ) : (
-                                    <Pin className="w-3 h-3 shrink-0" />
+                                    <Pin className="w-3.5 h-3.5 shrink-0" />
                                   )}
-                                  <span className="truncate">
-                                    {coll.profile_pinned
-                                      ? lang === 'bn'
-                                        ? 'আনপিন'
-                                        : 'Unpin'
-                                      : t.collections.pinOnProfile}
-                                  </span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleToggleCollectionVisibility(coll)}
-                                  className="min-h-[32px] px-2 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] hover:border-[var(--brand)] text-[11px] font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                                >
-                                  {coll.is_public ? (
-                                    <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
-                                  ) : (
-                                    <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  )}
-                                  <span className="truncate">
-                                    {coll.is_public
-                                      ? t.collections.makePrivate
-                                      : t.collections.makePublic}
-                                  </span>
-                                </button>
-                              </div>
+                                {(() => {
+                                  const collVisArmed = isArmed(`prof-coll-vis-${coll.id}`);
+                                  const collVisTitle = coll.is_public
+                                    ? lang === 'bn'
+                                      ? 'প্রাইভেট করতে ডাবল ক্লিক করুন'
+                                      : 'Double-click to make private'
+                                    : lang === 'bn'
+                                    ? 'পাবলিক করতে ডাবল ক্লিক করুন'
+                                    : 'Double-click to make public';
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => triggerDouble(`prof-coll-vis-${coll.id}`, () => setPendingCollVisibility(coll))}
+                                      onDoubleClick={() => onDoubleTrigger(`prof-coll-vis-${coll.id}`, () => setPendingCollVisibility(coll))}
+                                      title={collVisTitle}
+                                      aria-label={collVisTitle}
+                                      className={`min-h-[32px] rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                        collVisArmed
+                                          ? 'px-2.5 bg-amber-500 border-amber-600 text-stone-950 shadow-xs'
+                                          : 'w-8 bg-[var(--surface-subtle)]/75 border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)]'
+                                      }`}
+                                    >
+                                      {coll.is_public ? (
+                                        <Lock className={`w-3.5 h-3.5 shrink-0 ${collVisArmed ? '' : 'text-amber-600 dark:text-amber-400'}`} />
+                                      ) : (
+                                        <Globe className={`w-3.5 h-3.5 shrink-0 ${collVisArmed ? '' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                                      )}
+                                      {collVisArmed && (
+                                        <span className="ml-1 animate-fade-in">
+                                          {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })()}
 
-                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -2268,31 +2389,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                                     setEditingCollection(coll);
                                     setIsCollectionFormOpen(true);
                                   }}
-                                  className="flex-1 min-h-[32px] px-2 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] hover:border-[var(--brand)] text-[11px] font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                  title={lang === 'bn' ? 'সম্পাদনা' : 'Edit'}
+                                  aria-label={lang === 'bn' ? 'সম্পাদনা' : 'Edit'}
+                                  className="min-h-[32px] w-8 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] hover:border-[var(--brand)] text-[var(--ink)] inline-flex items-center justify-center transition-colors cursor-pointer"
                                 >
-                                  <Edit3 className="w-3 h-3 shrink-0" />
-                                  <span>{lang === 'bn' ? 'সম্পাদনা' : 'Edit'}</span>
+                                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
                                 </button>
 
                                 <a
                                   href={`#/collection/${encodeURIComponent(coll.slug || coll.id)}`}
-                                  className="flex-1 min-h-[32px] px-2 rounded-lg bg-[var(--brand)]/12 border border-[var(--brand)]/30 hover:bg-[var(--brand)]/18 text-[11px] font-semibold text-[var(--brand)] inline-flex items-center justify-center gap-1 transition-colors"
+                                  title={t.collections.manageBooks}
+                                  aria-label={t.collections.manageBooks}
+                                  className="min-h-[32px] w-8 rounded-lg bg-[var(--brand)]/12 border border-[var(--brand)]/30 hover:bg-[var(--brand)]/18 text-[var(--brand)] inline-flex items-center justify-center transition-colors"
                                 >
-                                  <SlidersHorizontal className="w-3 h-3 shrink-0" />
-                                  <span className="truncate">{t.collections.manageBooks}</span>
+                                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                                 </a>
-
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => setDeletingCollection(coll)}
-                                  aria-label={t.collections.deleteCollection}
-                                  title={t.collections.deleteCollection}
-                                  className="min-h-[32px] w-8 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/50 hover:bg-[var(--danger-bg)]/60 transition-colors cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
                               </div>
+
+                              {(() => {
+                                const collDelArmed = isArmed(`prof-coll-del-${coll.id}`);
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => triggerDouble(`prof-coll-del-${coll.id}`, () => setDeletingCollection(coll))}
+                                    onDoubleClick={() => onDoubleTrigger(`prof-coll-del-${coll.id}`, () => setDeletingCollection(coll))}
+                                    aria-label={t.collections.deleteCollection}
+                                    title={
+                                      lang === 'bn'
+                                        ? 'বুকলিস্ট মুছতে ডাবল ক্লিক করুন'
+                                        : 'Double-click to delete booklist'
+                                    }
+                                    className={`min-h-[32px] rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                                      collDelArmed
+                                        ? 'px-2.5 bg-[var(--danger)] border-[var(--danger)] text-white shadow-xs'
+                                        : 'w-8 bg-[var(--surface-subtle)]/75 border-[var(--line)] text-[var(--muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/50 hover:bg-[var(--danger-bg)]/60'
+                                    }`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    {collDelArmed && (
+                                      <span className="ml-1 animate-fade-in">
+                                        {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })()}
                             </div>
                           </div>
                         );
@@ -2578,16 +2720,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={signOut}
-                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--danger-bg)]/65 transition-colors text-[var(--danger)] cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
-                          <AnimatedIcon icon={LogOut} motion="bounce" hoverOnly className="w-4 h-4" />
-                          <span>{t.profile.logout}</span>
-                        </span>
-                      </button>
+                      {(() => {
+                        const signOutArmed = isArmed('profile-sign-out');
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => triggerDouble('profile-sign-out', () => setPendingSignOut(true))}
+                            onDoubleClick={() => onDoubleTrigger('profile-sign-out', () => setPendingSignOut(true))}
+                            title={
+                              lang === 'bn'
+                                ? 'সাইন আউট করতে ডাবল ক্লিক করুন'
+                                : 'Double-click to sign out'
+                            }
+                            className={`group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                              signOutArmed
+                                ? 'bg-[var(--danger)] text-white'
+                                : 'hover:bg-[var(--danger-bg)]/65 text-[var(--danger)]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+                              <AnimatedIcon icon={LogOut} motion="bounce" hoverOnly={!signOutArmed} className="w-4 h-4" />
+                              <span>
+                                {signOutArmed
+                                  ? lang === 'bn'
+                                    ? 'নিশ্চিত করতে আবার ক্লিক করুন'
+                                    : 'Click again to sign out'
+                                  : t.profile.logout}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </section>
                 </aside>
@@ -2656,16 +2819,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <span className="text-xs font-semibold text-[var(--ink)]">
                 {lang === 'bn' ? 'কভার ব্যানার' : 'Channel Banner'}
               </span>
-              {activeBanner && (
-                <button
-                  type="button"
-                  onClick={handleRemoveBanner}
-                  className="text-xs text-[var(--danger)] hover:underline flex items-center gap-1 font-medium cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}</span>
-                </button>
-              )}
+              {activeBanner && (() => {
+                const remBanArmed = isArmed('remove-banner-edit');
+                return (
+                  <button
+                    type="button"
+                    onClick={() => triggerDouble('remove-banner-edit', () => setPendingRemoveBanner(true))}
+                    onDoubleClick={() => onDoubleTrigger('remove-banner-edit', () => setPendingRemoveBanner(true))}
+                    title={lang === 'bn' ? 'ব্যানার সরাতে ডাবল ক্লিক করুন' : 'Double-click to remove banner'}
+                    className={`text-xs flex items-center gap-1 font-medium cursor-pointer rounded-md px-2 py-1 transition-colors ${
+                      remBanArmed
+                        ? 'bg-[var(--danger)] text-white'
+                        : 'text-[var(--danger)] hover:underline'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {remBanArmed
+                        ? lang === 'bn'
+                          ? 'আবার ক্লিক'
+                          : 'Click again'
+                        : lang === 'bn'
+                        ? 'মুছে ফেলুন'
+                        : 'Remove'}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
 
             <div className="relative w-full h-24 rounded-lg overflow-hidden border border-[var(--line)] bg-gradient-to-r from-[#0F5E54] via-[#13544B] to-[#072B26]">
@@ -2722,20 +2902,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   {t.profile.authorPhotoDesc}
                 </span>
               </div>
-              {authorPhotoPreviewUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (authorPhotoPreviewUrl.startsWith('blob:')) URL.revokeObjectURL(authorPhotoPreviewUrl);
-                    setAuthorPhotoFile(null);
-                    setAuthorPhotoPreviewUrl(null);
-                  }}
-                  className="text-xs text-[var(--danger)] hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}</span>
-                </button>
-              )}
+              {authorPhotoPreviewUrl && (() => {
+                const remAuthArmed = isArmed('remove-author-photo-edit');
+                return (
+                  <button
+                    type="button"
+                    onClick={() => triggerDouble('remove-author-photo-edit', () => setPendingRemoveAuthorPhoto(true))}
+                    onDoubleClick={() => onDoubleTrigger('remove-author-photo-edit', () => setPendingRemoveAuthorPhoto(true))}
+                    title={lang === 'bn' ? 'ছবি সরাতে ডাবল ক্লিক করুন' : 'Double-click to remove photo'}
+                    className={`text-xs flex items-center gap-1 font-medium cursor-pointer shrink-0 rounded-md px-2 py-1 transition-colors ${
+                      remAuthArmed
+                        ? 'bg-[var(--danger)] text-white'
+                        : 'text-[var(--danger)] hover:underline'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {remAuthArmed
+                        ? lang === 'bn'
+                          ? 'আবার ক্লিক'
+                          : 'Click again'
+                        : lang === 'bn'
+                        ? 'মুছে ফেলুন'
+                        : 'Remove'}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
 
             <div className="flex items-center gap-3">
@@ -2911,45 +3104,60 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       </Modal>
 
       {/* ===================================================================== */}
-      {/* PERMANENT DELETE CONFIRMATION MODAL (POST /book/delete)               */}
+      {/* SENSITIVE ACTION WARNING & CONFIRMATION MODALS                        */}
       {/* ===================================================================== */}
-      <Modal
+      <ConfirmWarningModal
+        isOpen={Boolean(pendingBookVisibility)}
+        onClose={() => !visibilityUpdatingId && setPendingBookVisibility(null)}
+        onConfirm={handleConfirmToggleVisibility}
+        tone="warning"
+        isLoading={Boolean(visibilityUpdatingId)}
+        title={
+          pendingBookVisibility?.is_private
+            ? lang === 'bn'
+              ? 'বইটি পাবলিক করবেন?'
+              : 'Make this book public?'
+            : lang === 'bn'
+            ? 'বইটি ব্যক্তিগত করবেন?'
+            : 'Make this book private?'
+        }
+        targetLabel={pendingBookVisibility?.title}
+        description={
+          pendingBookVisibility?.is_private
+            ? lang === 'bn'
+              ? 'পাবলিক করলে বইটি সকল পাঠকের জন্য ক্যাটালগে দৃশ্যমান হবে।'
+              : 'Making this book public makes it visible to all readers.'
+            : lang === 'bn'
+            ? 'ব্যক্তিগত করলে বইটি শুধু আপনার চ্যানেল ও লাইব্রেরিতে থাকবে; অন্যরা খুঁজে পাবে না।'
+            : 'Making this book private hides it from public browse and search results.'
+        }
+        confirmLabel={
+          pendingBookVisibility?.is_private
+            ? lang === 'bn'
+              ? 'পাবলিক করুন'
+              : 'Make Public'
+            : lang === 'bn'
+            ? 'ব্যক্তিগত করুন'
+            : 'Make Private'
+        }
+      />
+
+      <ConfirmWarningModal
         isOpen={Boolean(deletingBook)}
         onClose={() => !deleteInProgress && setDeletingBook(null)}
+        onConfirm={handleConfirmDeleteOwnBook}
+        tone="danger"
+        isLoading={deleteInProgress}
         title={lang === 'bn' ? 'বইটি স্থায়ীভাবে মুছবেন?' : 'Permanently delete book?'}
-        maxWidth="sm"
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
-            {lang === 'bn'
-              ? `"${deletingBook?.title || ''}" — স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।`
-              : `"${deletingBook?.title || ''}" — Permanent action: this book will be completely erased from all storage and cannot be recovered.`}
-          </p>
-          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeletingBook(null)}
-              disabled={deleteInProgress}
-            >
-              {t.states.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              loading={deleteInProgress}
-              onClick={handleConfirmDeleteOwnBook}
-            >
-              {lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
-      {/* ===================================================================== */}
-      {/* PROFILE BOOKLIST CREATE / EDIT / DELETE / GUIDE MODALS                */}
-      {/* ===================================================================== */}
+        targetLabel={deletingBook?.title}
+        description={
+          lang === 'bn'
+            ? 'স্থায়ী পদক্ষেপ: এই বইটি সমস্ত স্টোরেজ থেকে সম্পূর্ণভাবে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।'
+            : 'Permanent action: this book will be completely erased from all storage and cannot be recovered.'
+        }
+        confirmLabel={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+      />
+
       <CollectionFormModal
         isOpen={isCollectionFormOpen}
         onClose={() => {
@@ -2969,38 +3177,126 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         }}
       />
 
-      <Modal
+      <ConfirmWarningModal
+        isOpen={Boolean(pendingCollVisibility)}
+        onClose={() => !collectionBusyId && setPendingCollVisibility(null)}
+        onConfirm={handleConfirmToggleCollectionVisibility}
+        tone="warning"
+        isLoading={Boolean(collectionBusyId)}
+        title={
+          pendingCollVisibility?.is_public
+            ? lang === 'bn'
+              ? 'বুকলিস্টটি ব্যক্তিগত করবেন?'
+              : 'Make booklist private?'
+            : lang === 'bn'
+            ? 'বুকলিস্টটি পাবলিক করবেন?'
+            : 'Make booklist public?'
+        }
+        targetLabel={pendingCollVisibility?.name}
+        description={
+          pendingCollVisibility?.is_public
+            ? lang === 'bn'
+              ? 'ব্যক্তিগত করলে বুকলিস্টটি অন্য পাঠকদের প্রোফাইল ও তালিকা থেকে লুকানো থাকবে।'
+              : 'Making this booklist private hides it from public profiles and directory.'
+            : lang === 'bn'
+            ? 'পাবলিক করলে সকল পাঠক আপনার বুকলিস্টটি দেখতে ও সেভ করতে পারবেন।'
+            : 'Making this booklist public allows everyone to browse and save it.'
+        }
+        confirmLabel={t.states.confirm}
+      />
+
+      <ConfirmWarningModal
+        isOpen={Boolean(pendingCollVisibilityEdit)}
+        onClose={() => !collVisibilityEditBusy && setPendingCollVisibilityEdit(null)}
+        onConfirm={handleConfirmCollVisibilityEdit}
+        tone="warning"
+        isLoading={collVisibilityEditBusy}
+        title={
+          pendingCollVisibilityEdit?.values.is_public
+            ? lang === 'bn'
+              ? 'বুকলিস্টটি পাবলিক করবেন?'
+              : 'Make booklist public?'
+            : lang === 'bn'
+            ? 'বুকলিস্টটি ব্যক্তিগত করবেন?'
+            : 'Make booklist private?'
+        }
+        targetLabel={pendingCollVisibilityEdit?.values.name}
+        description={
+          pendingCollVisibilityEdit?.values.is_public
+            ? lang === 'bn'
+              ? 'পাবলিক করলে সকল পাঠক এই বুকলিস্টটি দেখতে ও সেভ করতে পারবেন।'
+              : 'Making this booklist public makes it visible to all readers.'
+            : lang === 'bn'
+            ? 'ব্যক্তিগত করলে বুকলিস্টটি অন্য পাঠকদের কাছ থেকে আড়ালে থাকবে।'
+            : 'Making this booklist private hides it from public visitors.'
+        }
+        confirmLabel={t.states.save}
+      />
+
+      <ConfirmWarningModal
         isOpen={Boolean(deletingCollection)}
         onClose={() => !deleteCollectionInProgress && setDeletingCollection(null)}
+        onConfirm={handleConfirmDeleteCollection}
+        tone="danger"
+        isLoading={deleteCollectionInProgress}
         title={t.collections.deleteCollection}
-        maxWidth="sm"
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
-            {deletingCollection ? `"${deletingCollection.name}" — ${t.collections.confirmDelete}` : ''}
-          </p>
-          <div className="flex justify-end gap-3 pt-2 border-t border-[var(--line)]">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeletingCollection(null)}
-              disabled={deleteCollectionInProgress}
-            >
-              {t.states.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              loading={deleteCollectionInProgress}
-              onClick={handleConfirmDeleteCollection}
-            >
-              {t.collections.deleteCollection}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        targetLabel={deletingCollection?.name}
+        description={t.collections.confirmDelete}
+        confirmLabel={t.collections.deleteCollection}
+      />
+
+      <ConfirmWarningModal
+        isOpen={pendingRemoveBanner}
+        onClose={() => !removeBannerBusy && setPendingRemoveBanner(false)}
+        onConfirm={handleRemoveBanner}
+        tone="warning"
+        isLoading={removeBannerBusy}
+        title={lang === 'bn' ? 'চ্যানেল ব্যানার সরাবেন?' : 'Reset channel banner?'}
+        description={
+          lang === 'bn'
+            ? 'আপনার বর্তমান কভার ব্যানারটি মুছে ডিফল্ট ব্যানার সক্রিয় করা হবে।'
+            : 'Your custom cover banner will be removed and the default banner restored.'
+        }
+        confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}
+      />
+
+      <ConfirmWarningModal
+        isOpen={pendingRemoveAuthorPhoto}
+        onClose={() => setPendingRemoveAuthorPhoto(false)}
+        onConfirm={() => {
+          if (authorPhotoPreviewUrl?.startsWith('blob:')) {
+            URL.revokeObjectURL(authorPhotoPreviewUrl);
+          }
+          setAuthorPhotoFile(null);
+          setAuthorPhotoPreviewUrl(null);
+          setPendingRemoveAuthorPhoto(false);
+        }}
+        tone="warning"
+        title={lang === 'bn' ? 'লেখকের ছবি সরাবেন?' : 'Remove author photo?'}
+        description={
+          lang === 'bn'
+            ? 'বর্তমান লেখকের পোর্ট্রেট ছবিটি সরানো হবে (সেভ করার পর স্থায়ী হবে)।'
+            : 'The current author portrait image will be cleared when you save.'
+        }
+        confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Remove'}
+      />
+
+      <ConfirmWarningModal
+        isOpen={pendingSignOut}
+        onClose={() => setPendingSignOut(false)}
+        onConfirm={() => {
+          setPendingSignOut(false);
+          signOut();
+        }}
+        tone="warning"
+        title={t.profile.logout}
+        description={
+          lang === 'bn'
+            ? 'আপনি কি অ্যাকাউন্ট থেকে সাইন আউট করতে চান?'
+            : 'Sign out of your e-bookBd account on this device?'
+        }
+        confirmLabel={t.profile.logout}
+      />
     </div>
   );
 };

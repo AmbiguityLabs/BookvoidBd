@@ -1205,12 +1205,27 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     loadingStage === 'ready' &&
     editEngineOpen &&
     chromeVisible &&
+    !isSettingsOpen &&
+    !isSearchOpen &&
     (isRevealingReader || !isOpeningOverlayVisible);
   const highlightBrushActive =
-    loadingStage === 'ready' && editEngineOpen && editingTool === 'highlight';
-  const popoverTopCls = showEditToolbar ? 'top-[7.25rem]' : 'top-16';
+    loadingStage === 'ready' && editEngineOpen && editingTool === 'highlight' && !isSettingsOpen;
+  const popoverTopCls = showEditToolbar ? 'top-[6.25rem]' : 'top-14';
   const hasAnyRotation = rotation !== 0 || Object.keys(pageRotations).length > 0;
   const currentPageEffectiveRot = (((rotation + (pageRotations[currentPage] || 0)) % 360) as PageRotation);
+
+  const sliderStyle = {
+    '--slider-track': palette.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(24,24,27,0.16)',
+    '--slider-thumb-ring': palette.isDark ? '#17171a' : '#ffffff',
+  } as React.CSSProperties;
+
+  const railBg = palette.isDark ? 'bg-white/[0.07]' : 'bg-black/[0.05]';
+  const activeSegBg = palette.isDark
+    ? 'bg-white/[0.15] text-white shadow-xs'
+    : 'bg-white text-[#1b1a17] shadow-xs';
+  const activeIconCls = palette.isDark
+    ? 'bg-white/[0.12] text-[var(--brand)]'
+    : 'bg-black/[0.07] text-[var(--brand)]';
 
   return (
     <div
@@ -1232,26 +1247,27 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Coordinated Top Stack: Header + Separate Editing Toolbar + Single Non-Overlapping Alert/Toast */}
+      {/* Coordinated Top Stack: Edge-to-edge Header + Docked Edit Strip + Notification */}
       <div
         className={`fixed top-0 inset-x-0 z-30 pointer-events-none flex flex-col items-center transition-transform duration-200 ${
           chromeVisible || loadingStage !== 'ready' ? 'translate-y-0' : '-translate-y-full'
         }`}
       >
         <header
-          className={`pointer-events-auto w-full h-14 px-2 sm:px-4 border-b flex items-center justify-between gap-1.5 sm:gap-2 ${palette.barBg} ${palette.border}`}
+          style={{ touchAction: 'manipulation' }}
+          className={`pointer-events-auto w-full h-12 sm:h-13 px-2 sm:px-4 border-b flex items-center justify-between gap-2 ${palette.barBg} ${palette.border}`}
         >
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
               aria-label={t.reader.close}
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-colors ${palette.hoverBg}`}
+              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-colors ${palette.hoverBg}`}
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-[18px] h-[18px]" />
             </button>
             <div className="min-w-0 flex-1">
-              <h1 className="text-sm font-display font-bold truncate leading-tight">
+              <h1 className="text-[13px] sm:text-sm font-display font-semibold truncate leading-tight">
                 {resolvedMeta.title || book.title}
               </h1>
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1272,7 +1288,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
             {connectionState === 'offline' && (
               <span
                 title={lang === 'bn' ? 'অফলাইন' : 'Offline'}
@@ -1300,10 +1316,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     aria-label={t.collections.playlistQueue}
                     title={t.collections.playlistQueue}
                     aria-pressed={isTocOpen && tocTab === 'playlist'}
-                    className={`w-10 h-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
-                      isTocOpen && tocTab === 'playlist'
-                        ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
-                        : palette.hoverBg
+                    className={`w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                      isTocOpen && tocTab === 'playlist' ? activeIconCls : palette.hoverBg
                     }`}
                   >
                     <ListVideo className="w-4 h-4" />
@@ -1321,10 +1335,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   aria-label={t.reader.searchInBook}
                   title={t.reader.searchInBook}
                   aria-pressed={isSearchOpen}
-                  className={`w-10 h-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
-                    isSearchOpen
-                      ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
-                      : palette.hoverBg
+                  className={`w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    isSearchOpen ? activeIconCls : palette.hoverBg
                   }`}
                 >
                   <Search className="w-4 h-4" />
@@ -1346,9 +1358,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   aria-label={t.reader.contentsAndMarks}
                   title={t.reader.contentsAndMarks}
                   aria-pressed={isTocOpen && (tocTab === 'contents' || tocTab === 'marks')}
-                  className={`relative w-10 h-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`relative w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
                     isTocOpen && (tocTab === 'contents' || tocTab === 'marks')
-                      ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
+                      ? activeIconCls
                       : palette.hoverBg
                   }`}
                 >
@@ -1366,14 +1378,13 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     setEditEngineOpen((v) => !v);
                     setIsSettingsOpen(false);
                     setIsSearchOpen(false);
+                    setIsTocOpen(false);
                   }}
                   aria-label={lang === 'bn' ? 'হাইলাইট ও নোট' : 'Annotate'}
                   title={lang === 'bn' ? 'হাইলাইট ও নোট' : 'Annotate'}
                   aria-pressed={editEngineOpen}
-                  className={`w-10 h-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
-                    editEngineOpen
-                      ? 'bg-amber-500/18 text-amber-600 dark:text-amber-300'
-                      : palette.hoverBg
+                  className={`w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    editEngineOpen ? activeIconCls : palette.hoverBg
                   }`}
                 >
                   <Highlighter className="w-4 h-4" />
@@ -1382,18 +1393,19 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setIsSettingsOpen((v) => !v);
-                    setIsTocOpen(false);
-                    setIsSearchOpen(false);
-                    setActiveInspector(null);
+                    const next = !isSettingsOpen;
+                    setIsSettingsOpen(next);
+                    if (next) {
+                      setIsTocOpen(false);
+                      setIsSearchOpen(false);
+                      setActiveInspector(null);
+                    }
                   }}
                   aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
                   title={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
                   aria-pressed={isSettingsOpen}
-                  className={`w-10 h-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
-                    isSettingsOpen
-                      ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
-                      : palette.hoverBg
+                  className={`w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    isSettingsOpen ? activeIconCls : palette.hoverBg
                   }`}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
@@ -1406,10 +1418,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     aria-label={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
                     title={isFullscreen ? t.reader.exitFullscreen : t.reader.fullscreen}
                     aria-pressed={isFullscreen}
-                    className={`hidden sm:inline-flex w-10 h-10 rounded-full items-center justify-center cursor-pointer transition-colors ${
-                      isFullscreen
-                        ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
-                        : palette.hoverBg
+                    className={`hidden sm:inline-flex w-9 h-9 rounded-lg items-center justify-center cursor-pointer transition-colors ${
+                      isFullscreen ? activeIconCls : palette.hoverBg
                     }`}
                   >
                     {isFullscreen ? (
@@ -1424,34 +1434,30 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </div>
         </header>
 
-        {/* Layered Separate Editing Engine Dock */}
-        {showEditToolbar && (
-          <div className="pt-2 px-2 flex justify-center w-full">
-            <PdfEditingToolbar
-              visible={showEditToolbar}
-              tool={editingTool}
-              activeColor={activeHighlightColor}
-              currentPageBookmark={currentPageBookmark}
-              totalMarksCount={pageMarks.length}
-              lang={lang}
-              palette={palette}
-              formatNumber={formatNumber}
-              onSetTool={setEditingTool}
-              onSetColor={setActiveHighlightColor}
-              onTogglePageBookmark={() => openBookmarkInspector(currentPage)}
-              onOpenMarksList={() => {
-                setTocTab('marks');
-                setIsTocOpen(true);
-                setIsSettingsOpen(false);
-                setIsSearchOpen(false);
-              }}
-              onClose={() => {
-                setEditEngineOpen(false);
-                setActiveInspector(null);
-              }}
-            />
-          </div>
-        )}
+        {/* Docked Separate Editing Engine Hairline Strip */}
+        <PdfEditingToolbar
+          visible={showEditToolbar}
+          tool={editingTool}
+          activeColor={activeHighlightColor}
+          currentPageBookmark={currentPageBookmark}
+          totalMarksCount={pageMarks.length}
+          lang={lang}
+          palette={palette}
+          formatNumber={formatNumber}
+          onSetTool={setEditingTool}
+          onSetColor={setActiveHighlightColor}
+          onTogglePageBookmark={() => openBookmarkInspector(currentPage)}
+          onOpenMarksList={() => {
+            setTocTab('marks');
+            setIsTocOpen(true);
+            setIsSettingsOpen(false);
+            setIsSearchOpen(false);
+          }}
+          onClose={() => {
+            setEditEngineOpen(false);
+            setActiveInspector(null);
+          }}
+        />
 
         {/* Single Stacked Notification / Banner Slot (Zero Overlap) */}
         {inlineBanner && loadingStage === 'ready' ? (
@@ -1496,7 +1502,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         ) : marksFeedback ? (
           <div className="pt-2 px-3 flex justify-center w-full">
             <div
-              className={`rounded-full border px-3.5 py-1 shadow-md text-xs font-medium ${palette.panelBg} ${palette.border}`}
+              className={`rounded-lg border px-3 py-1.5 shadow-md text-xs font-medium ${palette.panelBg} ${palette.border}`}
             >
               {marksFeedback}
             </div>
@@ -1508,7 +1514,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       {isSearchOpen && (
         <>
           <div
-            className="fixed inset-0 z-35"
+            className="fixed inset-0 z-35 bg-black/20 sm:bg-transparent"
             onClick={() => {
               searchCancelRef.current = true;
               setSearching(false);
@@ -1518,8 +1524,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           />
           <div
             role="dialog"
+            style={{ touchAction: 'manipulation' }}
             aria-label={t.reader.searchInBook}
-            className={`fixed ${popoverTopCls} right-3 sm:right-4 z-40 w-[330px] max-w-[calc(100vw-24px)] max-h-[65dvh] rounded-xl border shadow-xl p-3.5 flex flex-col gap-3 ${palette.panelBg} ${palette.border}`}
+            className={`fixed ${popoverTopCls} inset-x-3 sm:inset-x-auto sm:right-4 z-40 sm:w-[340px] max-h-[65dvh] rounded-xl border shadow-2xl p-3.5 flex flex-col gap-3 ${palette.panelBg} ${palette.border}`}
           >
             <form onSubmit={handleRunSearch} className="flex items-center gap-1.5">
               <input
@@ -1595,24 +1602,47 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </>
       )}
 
-      {/* Streamlined Display Settings Popover (Essential Controls Only) */}
+      {/* Streamlined Display Settings (Bottom Sheet on Mobile, Crisp Popover on Desktop) */}
       {isSettingsOpen && (
         <>
           <div
-            className="fixed inset-0 z-35"
+            className="fixed inset-0 z-35 bg-black/35 sm:bg-transparent"
             onClick={() => setIsSettingsOpen(false)}
             aria-hidden="true"
           />
           <div
             role="dialog"
+            style={{ touchAction: 'manipulation' }}
             aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
-            className={`fixed ${popoverTopCls} right-3 sm:right-4 z-40 w-[304px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl border shadow-xl p-4 flex flex-col gap-3.5 ${palette.panelBg} ${palette.border}`}
+            className={`fixed inset-x-0 bottom-0 sm:inset-x-auto sm:bottom-auto sm:top-14 sm:right-4 z-40 w-full sm:w-[320px] max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl border-t sm:border shadow-2xl px-5 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-4 flex flex-col gap-4 ${palette.panelBg} ${palette.border}`}
           >
-            {/* Surface Theme */}
+            <div
+              className={`sm:hidden w-9 h-1 rounded-full mx-auto ${
+                palette.isDark ? 'bg-white/20' : 'bg-black/15'
+              }`}
+              aria-hidden="true"
+            />
+
+            {/* Theme Swatches */}
             <div className="flex flex-col gap-2">
-              <span className={`text-xs font-medium ${palette.muted}`}>
-                {lang === 'bn' ? 'পৃষ্ঠার রঙ' : 'Theme'}
-              </span>
+              <div className="flex items-center justify-between">
+                <span className={`text-xs font-medium ${palette.muted}`}>
+                  {lang === 'bn' ? 'পৃষ্ঠার রঙ' : 'Theme'}
+                </span>
+                {palette.isDark && (
+                  <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                    <span className={palette.muted}>
+                      {lang === 'bn' ? 'ডার্ক ইনভার্ট' : 'Invert pages'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={invertInDark}
+                      onChange={(e) => setInvertInDark(e.target.checked)}
+                      className="accent-[var(--brand)] w-3.5 h-3.5 cursor-pointer"
+                    />
+                  </label>
+                )}
+              </div>
               <div className="grid grid-cols-4 gap-2">
                 {(['paper', 'sepia', 'slate', 'night'] as ReaderTheme[]).map((key) => {
                   const s = READER_THEMES[key];
@@ -1622,130 +1652,69 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                       key={key}
                       type="button"
                       onClick={() => setReaderTheme(key)}
-                      className={`flex flex-col items-center gap-1.5 py-2 px-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                        active
-                          ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]'
-                          : `${palette.border} ${palette.hoverBg}`
+                      className={`flex flex-col items-center gap-1.5 py-2 px-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        active ? railBg : palette.hoverBg
                       }`}
                     >
-                      <span className={`w-5 h-5 rounded-full border ${s.swatch} ${s.swatchRing}`} />
-                      <span>{lang === 'bn' ? s.labelBn : s.labelEn}</span>
+                      <span
+                        className={`w-6 h-6 rounded-full border transition-transform ${s.swatch} ${s.swatchRing} ${
+                          active ? 'ring-2 ring-[var(--brand)] ring-offset-2 scale-105' : ''
+                        }`}
+                      />
+                      <span className="truncate max-w-full">
+                        {lang === 'bn' ? s.labelBn : s.labelEn}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-              {palette.isDark && (
-                <label className="flex items-center justify-between pt-1 text-xs cursor-pointer">
-                  <span className={palette.muted}>
-                    {lang === 'bn' ? 'ডার্ক ইনভার্ট' : 'Invert page ink'}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={invertInDark}
-                    onChange={(e) => setInvertInDark(e.target.checked)}
-                    className="accent-[var(--brand)] w-4 h-4 cursor-pointer"
-                  />
-                </label>
-              )}
             </div>
 
             <div className={`border-t ${palette.border}`} />
 
-            {/* View Layout */}
+            {/* View Layout (Guaranteed Single-Line Non-Overflowing Labels) */}
             <div className="flex flex-col gap-2">
               <span className={`text-xs font-medium ${palette.muted}`}>
                 {lang === 'bn' ? 'পড়ার ধরন' : 'Layout'}
               </span>
-              <div className={`grid grid-cols-3 gap-1 p-1 rounded-lg border ${palette.border}`}>
+              <div className={`grid grid-cols-3 gap-1 p-1 rounded-lg ${railBg}`}>
                 <button
                   type="button"
                   onClick={() => setViewMode('scroll')}
-                  className={`flex items-center justify-center gap-1 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'scroll'
-                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-                      : palette.hoverBg
+                  className={`min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'scroll' ? activeSegBg : `${palette.muted}`
                   }`}
                 >
                   <ScrollText className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'bn' ? 'স্ক্রোল' : 'Scroll'}</span>
+                  <span className="truncate">{lang === 'bn' ? 'স্ক্রল' : 'Scroll'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('single')}
-                  className={`flex items-center justify-center gap-1 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'single'
-                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-                      : palette.hoverBg
+                  className={`min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'single' ? activeSegBg : `${palette.muted}`
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'bn' ? 'এক পৃষ্ঠা' : 'Single'}</span>
+                  <span className="truncate">{lang === 'bn' ? 'একক' : 'Page'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('spread')}
-                  className={`flex items-center justify-center gap-1 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'spread'
-                      ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-                      : palette.hoverBg
+                  className={`min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'spread' ? activeSegBg : `${palette.muted}`
                   }`}
                 >
                   <Columns2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.reader.spreadMode}</span>
+                  <span className="truncate">{lang === 'bn' ? 'যুগল' : 'Spread'}</span>
                 </button>
               </div>
             </div>
 
-            {/* Clean 1-tap Rotate Controls */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className={`font-medium ${palette.muted}`}>
-                  {lang === 'bn' ? 'পৃষ্ঠা ঘোরান' : 'Rotate'}
-                </span>
-                {hasAnyRotation && (
-                  <button
-                    type="button"
-                    onClick={resetAllRotations}
-                    className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                  >
-                    {lang === 'bn' ? 'রিসেট' : 'Reset'}
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => rotatePage(currentPage, 270)}
-                  aria-label={lang === 'bn' ? 'বামে ৯০°' : 'Rotate left 90°'}
-                  className={`w-10 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => rotatePage(currentPage, 90)}
-                  aria-label={lang === 'bn' ? 'ডানে ৯০°' : 'Rotate right 90°'}
-                  className={`flex-1 h-9 px-2 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-mono tabular-nums font-medium cursor-pointer ${
-                    currentPageEffectiveRot !== 0
-                      ? 'border-[var(--brand)] text-[var(--brand)]'
-                      : `${palette.border} ${palette.hoverBg}`
-                  }`}
-                >
-                  <RotateCw className="w-3.5 h-3.5" />
-                  <span>{currentPageEffectiveRot}°</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={rotateAllPages}
-                  className={`h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer shrink-0 ${palette.border} ${palette.hoverBg}`}
-                >
-                  {lang === 'bn' ? 'সব' : 'All'}
-                </button>
-              </div>
-            </div>
+            <div className={`border-t ${palette.border}`} />
 
             {/* Zoom & Fit */}
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className={`font-medium ${palette.muted}`}>
                   {lang === 'bn' ? 'জুম' : 'Zoom'}
@@ -1756,7 +1725,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     setSliderZoom(null);
                     viewportRef.current?.animateZoomTo(1);
                   }}
-                  className="font-mono tabular-nums text-[11px] text-[var(--brand)] hover:underline cursor-pointer"
+                  className="font-mono tabular-nums text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
                 >
                   {Math.round((sliderZoom ?? zoom) * 100)}%
                 </button>
@@ -1766,7 +1735,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   type="button"
                   onClick={() => viewportRef.current?.animateZoomTo(zoom - ZOOM_STEP)}
                   aria-label={t.reader.zoomOut}
-                  className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${railBg}`}
                 >
                   <ZoomOut className="w-4 h-4" />
                 </button>
@@ -1776,6 +1745,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   max={MAX_ZOOM}
                   step={0.05}
                   value={sliderZoom ?? zoom}
+                  style={sliderStyle}
                   onChange={(e) => {
                     const next = Number(e.target.value);
                     setSliderZoom(next);
@@ -1797,28 +1767,27 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     viewportRef.current?.commitZoom(val);
                   }}
                   aria-label={lang === 'bn' ? 'জুম' : 'Zoom'}
-                  className="flex-1 accent-[var(--brand)] cursor-pointer"
+                  className="reader-slider flex-1 min-w-0"
                 />
                 <button
                   type="button"
                   onClick={() => viewportRef.current?.animateZoomTo(zoom + ZOOM_STEP)}
                   aria-label={t.reader.zoomIn}
-                  className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer ${palette.border} ${palette.hoverBg}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${railBg}`}
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex items-center gap-2 pt-0.5 text-[11px]">
+
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-lg ${railBg} text-xs`}>
                 <button
                   type="button"
                   onClick={() => {
                     setFitMode('width');
                     setZoom(1);
                   }}
-                  className={`flex-1 py-1.5 rounded-md border font-medium transition-colors cursor-pointer ${
-                    fitMode === 'width'
-                      ? 'border-[var(--brand)] text-[var(--brand)]'
-                      : `${palette.border} ${palette.muted} ${palette.hoverBg}`
+                  className={`py-1.5 px-2 rounded-md font-medium transition-colors cursor-pointer truncate ${
+                    fitMode === 'width' ? activeSegBg : palette.muted
                   }`}
                 >
                   {lang === 'bn' ? 'প্রস্থ ফিট' : 'Fit width'}
@@ -1829,13 +1798,59 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     setFitMode('page');
                     setZoom(1);
                   }}
-                  className={`flex-1 py-1.5 rounded-md border font-medium transition-colors cursor-pointer ${
-                    fitMode === 'page'
-                      ? 'border-[var(--brand)] text-[var(--brand)]'
-                      : `${palette.border} ${palette.muted} ${palette.hoverBg}`
+                  className={`py-1.5 px-2 rounded-md font-medium transition-colors cursor-pointer truncate ${
+                    fitMode === 'page' ? activeSegBg : palette.muted
                   }`}
                 >
                   {lang === 'bn' ? 'পৃষ্ঠা ফিট' : 'Fit page'}
+                </button>
+              </div>
+            </div>
+
+            <div className={`border-t ${palette.border}`} />
+
+            {/* Clean Inline Rotate Row */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className={`text-xs font-medium ${palette.muted}`}>
+                  {lang === 'bn' ? 'ঘোরান' : 'Rotate'}
+                </span>
+                {hasAnyRotation && (
+                  <button
+                    type="button"
+                    onClick={resetAllRotations}
+                    className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'রিসেট' : 'Reset'}
+                  </button>
+                )}
+              </div>
+              <div className={`flex items-center gap-1 p-1 rounded-lg ${railBg}`}>
+                <button
+                  type="button"
+                  onClick={() => rotatePage(currentPage, 270)}
+                  aria-label={lang === 'bn' ? 'বামে ৯০°' : 'Rotate left 90°'}
+                  className={`w-8 h-7 rounded-md flex items-center justify-center cursor-pointer ${palette.hoverBg}`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rotatePage(currentPage, 90)}
+                  aria-label={lang === 'bn' ? 'ডানে ৯০°' : 'Rotate right 90°'}
+                  className={`h-7 px-2 rounded-md inline-flex items-center gap-1 text-xs font-mono tabular-nums font-medium cursor-pointer ${
+                    currentPageEffectiveRot !== 0 ? activeSegBg : palette.hoverBg
+                  }`}
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>{currentPageEffectiveRot}°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={rotateAllPages}
+                  className={`h-7 px-2.5 rounded-md text-xs font-medium cursor-pointer ${palette.hoverBg}`}
+                >
+                  {lang === 'bn' ? 'সব' : 'All'}
                 </button>
               </div>
             </div>
@@ -2201,7 +2216,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               theme={readerTheme}
               invertInDark={invertInDark}
               lang={lang}
-              topOffsetPx={showEditToolbar ? 116 : 68}
+              topOffsetPx={showEditToolbar ? 104 : 60}
               onPageChange={handleViewportPageChange}
               onZoomChange={setZoom}
               onToggleChrome={handleToggleChrome}
@@ -2329,10 +2344,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </button>
       )}
 
-      {/* Mutually Exclusive Bottom Slot: Active Editing Inspector OR Scrubber/Playlist Dock (ZERO Overlap) */}
+      {/* Mutually Exclusive Bottom Slot: Active Inspector Sheet OR Sleek Docked Scrubber Footer */}
       {loadingStage === 'ready' && numPages > 0 && (isRevealingReader || !isOpeningOverlayVisible) && (
         activeInspector ? (
-          <div className="fixed bottom-3 sm:bottom-5 inset-x-0 z-35 px-3 sm:px-6 pointer-events-none">
+          <div className="fixed bottom-0 sm:bottom-4 inset-x-0 z-35 sm:px-6 pointer-events-none">
             <PdfEditingInspector
               mode={activeInspector.mode}
               pageNum={
@@ -2356,136 +2371,136 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               onClose={() => setActiveInspector(null)}
             />
           </div>
-        ) : (
+        ) : !isSettingsOpen ? (
           <footer
-            className={`fixed bottom-3 sm:bottom-5 inset-x-0 z-30 px-3 sm:px-6 flex flex-col items-center gap-2 pointer-events-none transition-all duration-300 ${
-              chromeVisible ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0'
+            style={{ touchAction: 'manipulation' }}
+            className={`fixed bottom-0 inset-x-0 z-30 border-t transition-transform duration-200 ${palette.barBg} ${palette.border} ${
+              chromeVisible ? 'translate-y-0 pointer-events-auto' : 'translate-y-full pointer-events-none'
             }`}
           >
             {playlist && playlist.items.length > 1 && onSwitchPlaylistBook && (
               <div
-                className={`w-full max-w-xl rounded-xl border shadow-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs ${palette.barBg} ${palette.border} ${
-                  chromeVisible ? 'pointer-events-auto' : 'pointer-events-none'
-                }`}
+                className={`border-b px-2 sm:px-5 h-9 flex items-center justify-between gap-2 text-xs ${palette.border}`}
               >
+                <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={playlist.currentIndex <= 0}
+                    onClick={() => onSwitchPlaylistBook(playlist.currentIndex - 1)}
+                    className={`px-2 py-1 rounded-md font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t.collections.prevPart}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTocTab('playlist');
+                      setIsTocOpen(true);
+                      setIsSettingsOpen(false);
+                    }}
+                    className={`min-w-0 truncate font-medium px-2 py-1 rounded-md cursor-pointer transition-colors ${palette.hoverBg}`}
+                  >
+                    <span className="font-mono tabular-nums text-[var(--brand)] font-semibold">
+                      {t.collections.partOfProgress(
+                        formatNumber(playlist.currentIndex + 1),
+                        formatNumber(playlist.items.length)
+                      )}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={playlist.currentIndex >= playlist.items.length - 1}
+                    onClick={() => onSwitchPlaylistBook(playlist.currentIndex + 1)}
+                    className={`px-2 py-1 rounded-md font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+                  >
+                    <span>{t.collections.nextPart}</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="px-2 sm:px-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-0.5">
+              <div className="w-full max-w-3xl mx-auto h-10 flex items-center gap-1.5 sm:gap-2.5">
                 <button
                   type="button"
-                  disabled={playlist.currentIndex <= 0}
-                  onClick={() => onSwitchPlaylistBook(playlist.currentIndex - 1)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+                  disabled={currentPage <= 1}
+                  onClick={() => stepPage(-1)}
+                  aria-label={lang === 'bn' ? 'আগের পৃষ্ঠা' : 'Previous page'}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t.collections.prevPart}</span>
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
+
+                <div className="relative flex-1 min-w-0 flex items-center">
+                  {numPages > 1 && scrubberTickPages.length > 0 && (
+                    <div
+                      className="absolute inset-x-1.5 top-1 h-1.5 pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      {scrubberTickPages.map((tick) => {
+                        const pct = Math.max(0, Math.min(100, ((tick.page - 1) / (numPages - 1)) * 100));
+                        const tok = PAGE_MARK_COLOR_TOKENS[tick.color] || PAGE_MARK_COLOR_TOKENS.amber;
+                        return (
+                          <span
+                            key={tick.page}
+                            style={{ left: `${pct}%` }}
+                            className={`absolute top-0 w-1 h-1.5 -translate-x-1/2 rounded-full ${tok.tickClass}`}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <input
+                    type="range"
+                    min={1}
+                    max={Math.max(1, numPages)}
+                    value={displayPage}
+                    style={sliderStyle}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setScrubPage(val);
+                      setPageInput(String(val));
+                    }}
+                    onPointerUp={commitScrub}
+                    onTouchEnd={commitScrub}
+                    onKeyUp={commitScrub}
+                    aria-label={lang === 'bn' ? 'পৃষ্ঠা স্লাইডার' : 'Page scrubber'}
+                    className="reader-slider w-full"
+                  />
+                </div>
 
                 <button
                   type="button"
                   onClick={() => {
-                    setTocTab('playlist');
+                    setTocTab('contents');
                     setIsTocOpen(true);
                     setIsSettingsOpen(false);
                   }}
-                  className={`min-w-0 truncate font-medium px-2 py-1 rounded-md cursor-pointer transition-colors ${palette.hoverBg}`}
+                  className={`px-2 h-8 rounded-lg font-mono tabular-nums text-xs font-medium shrink-0 cursor-pointer transition-colors ${palette.hoverBg}`}
+                  title={t.reader.jumpToPage}
                 >
-                  <span className="font-mono tabular-nums text-[var(--brand)] font-semibold">
-                    {t.collections.partOfProgress(
-                      formatNumber(playlist.currentIndex + 1),
-                      formatNumber(playlist.items.length)
-                    )}
-                  </span>
+                  {formatNumber(displayPage)}
+                  <span className={palette.muted}> / {formatNumber(numPages)}</span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={playlist.currentIndex >= playlist.items.length - 1}
-                  onClick={() => onSwitchPlaylistBook(playlist.currentIndex + 1)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
+                  disabled={currentPage >= numPages}
+                  onClick={() => stepPage(1)}
+                  aria-label={lang === 'bn' ? 'পরের পৃষ্ঠা' : 'Next page'}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
                 >
-                  <span>{t.collections.nextPart}</span>
-                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-            )}
-
-            <div
-              className={`w-full max-w-xl rounded-2xl border shadow-xl px-2 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2.5 ${palette.barBg} ${palette.border} ${
-                chromeVisible ? 'pointer-events-auto' : 'pointer-events-none'
-              }`}
-            >
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => stepPage(-1)}
-                aria-label={lang === 'bn' ? 'আগের পৃষ্ঠা' : 'Previous page'}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-
-              <div className="relative flex-1 min-w-0 flex items-center">
-                {numPages > 1 && scrubberTickPages.length > 0 && (
-                  <div
-                    className="absolute inset-x-2 -top-1 h-1.5 pointer-events-none"
-                    aria-hidden="true"
-                  >
-                    {scrubberTickPages.map((tick) => {
-                      const pct = Math.max(0, Math.min(100, ((tick.page - 1) / (numPages - 1)) * 100));
-                      const tok = PAGE_MARK_COLOR_TOKENS[tick.color] || PAGE_MARK_COLOR_TOKENS.amber;
-                      return (
-                        <span
-                          key={tick.page}
-                          style={{ left: `${pct}%` }}
-                          className={`absolute top-0 w-1 h-1.5 -translate-x-1/2 rounded-full ${tok.tickClass}`}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-
-                <input
-                  type="range"
-                  min={1}
-                  max={Math.max(1, numPages)}
-                  value={displayPage}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setScrubPage(val);
-                    setPageInput(String(val));
-                  }}
-                  onPointerUp={commitScrub}
-                  onTouchEnd={commitScrub}
-                  onKeyUp={commitScrub}
-                  aria-label={lang === 'bn' ? 'পৃষ্ঠা স্লাইডার' : 'Page scrubber'}
-                  className="w-full accent-[var(--brand)] cursor-pointer"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setTocTab('contents');
-                  setIsTocOpen(true);
-                  setIsSettingsOpen(false);
-                }}
-                className={`px-2.5 h-8 rounded-lg font-mono tabular-nums text-xs font-medium shrink-0 cursor-pointer transition-colors ${palette.hoverBg}`}
-                title={t.reader.jumpToPage}
-              >
-                {formatNumber(displayPage)}
-                <span className={palette.muted}> / {formatNumber(numPages)}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={currentPage >= numPages}
-                onClick={() => stepPage(1)}
-                aria-label={lang === 'bn' ? 'পরের পৃষ্ঠা' : 'Next page'}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
             </div>
           </footer>
-        )
+        ) : null
       )}
     </div>
   );

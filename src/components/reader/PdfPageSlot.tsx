@@ -192,13 +192,15 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       return { x, y };
     };
 
+    const highlightOverlayRef = useRef<HTMLDivElement | null>(null);
+
     const cancelActiveStroke = () => {
       const cur = dragOriginRef.current;
       dragOriginRef.current = null;
       setDraftRect(null);
-      if (cur && slotRef.current) {
+      if (cur && highlightOverlayRef.current) {
         try {
-          slotRef.current.releasePointerCapture(cur.pointerId);
+          highlightOverlayRef.current.releasePointerCapture(cur.pointerId);
         } catch {}
       }
     };
@@ -297,6 +299,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         {/* Highlight Draw Capture Surface (sits BELOW saved mark buttons so existing highlights remain clickable) */}
         {highlightBrushActive && (
           <div
+            ref={highlightOverlayRef}
             onPointerDown={handleHighlightPointerDown}
             onPointerMove={handleHighlightPointerMove}
             onPointerUp={(e) => finishHighlightDrag(e, false)}

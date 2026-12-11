@@ -1,16 +1,15 @@
 /**
  * Modular PDF Editing & Annotation Engine layered cleanly on top of the Core Reader Engine.
  *
- * Responsibilities:
- *  - Isolated Editing Toolbar (Select vs Highlight Draw tool, ink color swatches, page bookmark trigger).
- *  - Single Non-Overlapping Inspector Sheet for both Page Bookmarks and Area Highlights.
- *  - Instant 1-tap Save and Delete actions (zero double-click traps or pop-up warning modals).
+ * Design:
+ *  - Docked hairline sub-bar below the header (no floating pill clutter).
+ *  - Clean mobile bottom-sheet / desktop compact inspector for page bookmarks & highlights.
+ *  - Instant 1-tap Save and Delete actions (zero confirmation traps).
  */
 
 import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
-  Check,
   Highlighter,
   List,
   MousePointer,
@@ -58,107 +57,117 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
 }) => {
   if (!visible) return null;
 
+  const railBg = palette.isDark ? 'bg-white/[0.07]' : 'bg-black/[0.05]';
+  const activeSegBg = palette.isDark
+    ? 'bg-white/[0.14] text-white shadow-xs'
+    : 'bg-white text-[#1b1a17] shadow-xs';
+  const dividerBg = palette.isDark ? 'bg-white/12' : 'bg-black/10';
+
   return (
     <div
-      className={`pointer-events-auto max-w-[calc(100vw-16px)] rounded-2xl border shadow-lg px-2 py-1.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar animate-fade-in ${palette.panelBg} ${palette.border}`}
+      style={{ touchAction: 'manipulation' }}
+      className={`pointer-events-auto w-full border-b px-2 sm:px-4 h-11 flex items-center ${palette.barBg} ${palette.border}`}
     >
-      <div className={`flex items-center gap-0.5 p-0.5 rounded-xl border ${palette.border}`}>
-        <button
-          type="button"
-          onClick={() => onSetTool('select')}
-          aria-pressed={tool === 'select'}
-          title={lang === 'bn' ? 'স্ক্রল ও নির্বাচন' : 'Scroll & Select'}
-          aria-label={lang === 'bn' ? 'স্ক্রল ও নির্বাচন' : 'Scroll & Select'}
-          className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
-            tool === 'select'
-              ? 'bg-[var(--brand)] text-[var(--brand-ink)]'
-              : `${palette.muted} ${palette.hoverBg}`
-          }`}
-        >
-          <MousePointer className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">{lang === 'bn' ? 'স্ক্রল' : 'Select'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSetTool('highlight')}
-          aria-pressed={tool === 'highlight'}
-          title={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Draw highlight'}
-          aria-label={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Draw highlight'}
-          className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
-            tool === 'highlight'
-              ? 'bg-amber-500 text-white'
-              : `${palette.muted} ${palette.hoverBg}`
-          }`}
-        >
-          <Highlighter className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">{lang === 'bn' ? 'হাইলাইট' : 'Draw'}</span>
-        </button>
-      </div>
-
-      <div className={`h-5 w-px shrink-0 ${palette.border} border-l`} aria-hidden="true" />
-
-      {/* Ink Palette */}
-      <div className="flex items-center gap-1.5 shrink-0 px-0.5">
-        {PAGE_MARK_COLORS.map((c) => {
-          const tok = PAGE_MARK_COLOR_TOKENS[c];
-          const active = activeColor === c;
-          return (
+      <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* Recessed Tool Segmented Switch */}
+          <div className={`flex items-center gap-0.5 p-0.5 rounded-lg shrink-0 ${railBg}`}>
             <button
-              key={c}
               type="button"
-              onClick={() => onSetColor(c)}
-              aria-label={lang === 'bn' ? tok.labelBn : tok.labelEn}
-              title={lang === 'bn' ? tok.labelBn : tok.labelEn}
-              className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${tok.swatchClass} ${
-                active
-                  ? 'ring-2 ring-offset-1 ring-[var(--brand)] scale-110'
-                  : 'opacity-75 hover:opacity-100'
+              onClick={() => onSetTool('select')}
+              aria-pressed={tool === 'select'}
+              title={lang === 'bn' ? 'স্ক্রল ও নির্বাচন' : 'Scroll & Select'}
+              aria-label={lang === 'bn' ? 'স্ক্রল ও নির্বাচন' : 'Scroll & Select'}
+              className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                tool === 'select' ? activeSegBg : `${palette.muted}`
               }`}
-            />
-          );
-        })}
+            >
+              <MousePointer className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'bn' ? 'স্ক্রল' : 'Scroll'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetTool('highlight')}
+              aria-pressed={tool === 'highlight'}
+              title={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Draw highlight'}
+              aria-label={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Draw highlight'}
+              className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                tool === 'highlight' ? activeSegBg : `${palette.muted}`
+              }`}
+            >
+              <Highlighter className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'bn' ? 'হাইলাইট' : 'Draw'}</span>
+            </button>
+          </div>
+
+          <span className={`h-4 w-px shrink-0 ${dividerBg}`} aria-hidden="true" />
+
+          {/* Clean Ink Swatches */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            {PAGE_MARK_COLORS.map((c) => {
+              const tok = PAGE_MARK_COLOR_TOKENS[c];
+              const active = activeColor === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onSetColor(c)}
+                  aria-label={lang === 'bn' ? tok.labelBn : tok.labelEn}
+                  title={lang === 'bn' ? tok.labelBn : tok.labelEn}
+                  className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full transition-transform ${tok.swatchClass} ${
+                      active
+                        ? `ring-2 ring-offset-2 ${palette.isDark ? 'ring-white/80 ring-offset-[#141416]' : 'ring-[#1b1a17]/75 ring-offset-white'} scale-110`
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onTogglePageBookmark}
+            aria-pressed={Boolean(currentPageBookmark)}
+            title={lang === 'bn' ? 'পৃষ্ঠা বুকমার্ক' : 'Bookmark page'}
+            aria-label={lang === 'bn' ? 'পৃষ্ঠা বুকমার্ক' : 'Bookmark page'}
+            className={`h-8 w-8 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+              currentPageBookmark
+                ? 'text-[var(--brand)] bg-[var(--brand)]/10'
+                : palette.hoverBg
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${currentPageBookmark ? 'fill-current' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenMarksList}
+            title={lang === 'bn' ? 'সংরক্ষিত চিহ্ন' : 'Saved marks'}
+            aria-label={lang === 'bn' ? 'সংরক্ষিত চিহ্ন' : 'Saved marks'}
+            className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-mono tabular-nums cursor-pointer transition-colors ${palette.hoverBg}`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>{formatNumber(totalMarksCount)}</span>
+          </button>
+
+          <span className={`h-4 w-px mx-0.5 shrink-0 ${dividerBg}`} aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={lang === 'bn' ? 'সম্পাদনা বন্ধ' : 'Done editing'}
+            className={`h-7 px-2.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${palette.hoverBg} text-[var(--brand)]`}
+          >
+            {lang === 'bn' ? 'সম্পন্ন' : 'Done'}
+          </button>
+        </div>
       </div>
-
-      <div className={`h-5 w-px shrink-0 ${palette.border} border-l`} aria-hidden="true" />
-
-      {/* Current Page Bookmark Toggle */}
-      <button
-        type="button"
-        onClick={onTogglePageBookmark}
-        aria-pressed={Boolean(currentPageBookmark)}
-        title={lang === 'bn' ? 'পৃষ্ঠা বুকমার্ক' : 'Bookmark page'}
-        aria-label={lang === 'bn' ? 'পৃষ্ঠা বুকমার্ক' : 'Bookmark page'}
-        className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
-          currentPageBookmark
-            ? 'bg-[var(--brand)]/14 text-[var(--brand)]'
-            : palette.hoverBg
-        }`}
-      >
-        <Bookmark className={`w-3.5 h-3.5 ${currentPageBookmark ? 'fill-current' : ''}`} />
-      </button>
-
-      {/* Marks List */}
-      <button
-        type="button"
-        onClick={onOpenMarksList}
-        title={lang === 'bn' ? 'সংরক্ষিত চিহ্ন' : 'Saved marks'}
-        aria-label={lang === 'bn' ? 'সংরক্ষিত চিহ্ন' : 'Saved marks'}
-        className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-xs font-mono tabular-nums cursor-pointer shrink-0 ${palette.hoverBg}`}
-      >
-        <List className="w-3.5 h-3.5" />
-        <span>{formatNumber(totalMarksCount)}</span>
-      </button>
-
-      {/* Exit Edit Layer */}
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={lang === 'bn' ? 'সম্পাদনা বন্ধ' : 'Done editing'}
-        title={lang === 'bn' ? 'সম্পাদনা বন্ধ' : 'Done'}
-        className="w-8 h-8 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] inline-flex items-center justify-center shrink-0 cursor-pointer"
-      >
-        <Check className="w-4 h-4" />
-      </button>
     </div>
   );
 };
@@ -203,6 +212,7 @@ export const PdfEditingInspector: React.FC<PdfEditingInspectorProps> = ({
   return (
     <div
       role="dialog"
+      style={{ touchAction: 'manipulation' }}
       aria-label={
         mode === 'bookmark'
           ? lang === 'bn'
@@ -212,8 +222,15 @@ export const PdfEditingInspector: React.FC<PdfEditingInspectorProps> = ({
             ? `হাইলাইট · পৃষ্ঠা ${formatNumber(pageNum)}`
             : `Highlight · Page ${formatNumber(pageNum)}`
       }
-      className={`pointer-events-auto w-full max-w-md mx-auto rounded-2xl border shadow-xl p-3.5 sm:p-4 flex flex-col gap-3 animate-fade-in ${palette.panelBg} ${palette.border}`}
+      className={`pointer-events-auto w-full sm:max-w-md sm:mx-auto rounded-t-2xl sm:rounded-xl border-t sm:border shadow-2xl px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 flex flex-col gap-3 ${palette.panelBg} ${palette.border}`}
     >
+      <div
+        className={`sm:hidden w-9 h-1 rounded-full mx-auto mb-0.5 ${
+          palette.isDark ? 'bg-white/20' : 'bg-black/15'
+        }`}
+        aria-hidden="true"
+      />
+
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {mode === 'bookmark' ? (
@@ -221,7 +238,7 @@ export const PdfEditingInspector: React.FC<PdfEditingInspectorProps> = ({
           ) : (
             <Highlighter className="w-4 h-4 text-[var(--brand)] shrink-0" />
           )}
-          <span className="text-xs sm:text-sm font-display font-bold truncate tabular-nums">
+          <span className="text-xs sm:text-sm font-display font-semibold truncate tabular-nums">
             {mode === 'bookmark'
               ? lang === 'bn'
                 ? `পৃষ্ঠা ${formatNumber(pageNum)} বুকমার্ক`
@@ -242,8 +259,7 @@ export const PdfEditingInspector: React.FC<PdfEditingInspectorProps> = ({
         </button>
       </div>
 
-      {/* Color Swatches */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         {PAGE_MARK_COLORS.map((c) => {
           const tok = PAGE_MARK_COLOR_TOKENS[c];
           return (
@@ -252,12 +268,16 @@ export const PdfEditingInspector: React.FC<PdfEditingInspectorProps> = ({
               type="button"
               onClick={() => setDraftColor(c)}
               aria-label={lang === 'bn' ? tok.labelBn : tok.labelEn}
-              className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${tok.swatchClass} ${
-                draftColor === c
-                  ? 'ring-2 ring-offset-2 ring-[var(--brand)] scale-110'
-                  : 'opacity-75 hover:opacity-100'
-              }`}
-            />
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`w-5 h-5 rounded-full transition-transform ${tok.swatchClass} ${
+                  draftColor === c
+                    ? `ring-2 ring-offset-2 ${palette.isDark ? 'ring-white/80 ring-offset-[#17171a]' : 'ring-[#1b1a17]/75 ring-offset-white'} scale-110`
+                    : 'opacity-70 hover:opacity-100'
+                }`}
+              />
+            </button>
           );
         })}
       </div>

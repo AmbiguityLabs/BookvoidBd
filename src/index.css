@@ -742,3 +742,56 @@
   animation: hero-slide-progress 4s linear forwards;
 }
 
+/* Custom sleek minimal slider for PDF Reader scrubber & zoom */
+.reader-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 28px;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+
+.reader-slider:focus {
+  outline: none;
+}
+
+.reader-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--slider-track, rgba(120, 120, 128, 0.24));
+}
+
+.reader-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--brand);
+  border: 2px solid var(--slider-thumb-ring, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  margin-top: -5.5px;
+  transition: transform 120ms ease;
+}
+
+.reader-slider:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+.reader-slider::-moz-range-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--slider-track, rgba(120, 120, 128, 0.24));
+}
+
+.reader-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--brand);
+  border: 2px solid var(--slider-thumb-ring, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+

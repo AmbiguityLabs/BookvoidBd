@@ -74,6 +74,8 @@ interface ReaderViewportProps {
 interface PendingHandoff {
   relX: number;
   relY: number;
+  pageNum?: number;
+  relPageY?: number;
   viewportX: number;
   viewportY: number;
 }
@@ -333,10 +335,18 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const singleStageHeight = Math.max(containerSize.h, padTop + maxPagedHeight + padBottom);
     const singlePageTop = Math.max(padTop, Math.floor((singleStageHeight - maxPagedHeight) / 2));
 
+    const singlePageTopRef = useRef(singlePageTop);
+    singlePageTopRef.current = singlePageTop;
+    const maxPagedHeightRef = useRef(maxPagedHeight);
+    maxPagedHeightRef.current = maxPagedHeight;
+    const isPinchingRef = useRef(false);
+
     const [renderWidth, setRenderWidth] = useState<number>(pageWidth);
     useEffect(() => {
-      if (pageWidth === renderWidth) return;
-      const id = window.setTimeout(() => setRenderWidth(pageWidth), 120);
+      if (pageWidth === renderWidth || isPinchingRef.current) return;
+      const id = window.setTimeout(() => {
+        if (!isPinchingRef.current) setRenderWidth(pageWidth);
+      }, 140);
       return () => window.clearTimeout(id);
     }, [pageWidth, renderWidth]);
 
@@ -351,18 +361,35 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         const g = geomRef.current;
         const contentX = container.scrollLeft + vpX;
         const contentY = container.scrollTop + vpY;
+        const relX = (contentX - g.pageLeft) / Math.max(1, g.pageWidth);
+
+        if (viewModeRef.current === 'scroll') {
+          const anchorPage = findPageAtY(g.tops, g.heights, numPagesRef.current, contentY);
+          const relPageY =
+            (contentY - g.tops[anchorPage]) / Math.max(1, g.heights[anchorPage]);
+          return {
+            relX,
+            relY: (contentY - g.padTop) / Math.max(1, g.pagesBlockHeight),
+            pageNum: anchorPage,
+            relPageY,
+            viewportX: vpX,
+            viewportY: vpY,
+          };
+        }
+
         return {
-          relX: (contentX - g.pageLeft) / Math.max(1, g.pageWidth),
-          relY:
-            viewModeRef.current === 'scroll'
-              ? (contentY - g.padTop) / Math.max(1, g.pagesBlockHeight)
-              : (contentY - singlePageTop) / Math.max(1, maxPagedHeight),
+          relX,
+          relY: (contentY - singlePageTopRef.current) / Math.max(1, maxPagedHeightRef.current),
           viewportX: vpX,
           viewportY: vpY,
         };
       },
-      [maxPagedHeight, singlePageTop]
+      []
     );
+    const captureAnchorRef = useRef(captureAnchor);
+    captureAnchorRef.current = captureAnchor;
+    const onZoomChangeRef = useRef(onZoomChange);
+    onZoomChangeRef.current = onZoomChange;
 
     const clearStageTransform = useCallback(() => {
       const stage = stageRef.current;
@@ -579,7 +606,14 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           container.scrollLeft = nextScrollLeft;
 
           if (viewMode === 'scroll') {
-            const nextContentY = padTop + handoff.relY * layout.pagesBlockHeight;
+            const nextContentY =
+              handoff.pageNum !== undefined &&
+              handoff.relPageY !== undefined &&
+              handoff.pageNum >= 1 &&
+              handoff.pageNum <= numPages
+                ? layout.tops[handoff.pageNum] +
+                  handoff.relPageY * layout.heights[handoff.pageNum]
+                : padTop + handoff.relY * layout.pagesBlockHeight;
             container.scrollTop = Math.max(0, Math.round(nextContentY - handoff.viewportY));
           } else {
             const nextContentY = singlePageTop + handoff.relY * maxPagedHeight;
@@ -673,7 +707,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       };
     }, [viewMode, numPages, onPageChange]);
 
-    // Two-finger pinch-zoom + desktop Ctrl+Wheel
+    // Two-finger pinch-zoom + desktop Ctrl+Wheel (bound once via refs so zoom updates never tear down mid-gesture)
     useEffect(() => {
       const container = containerRef.current;
       if (!container) return;
@@ -686,59 +720,64 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         curMidX: number;
         curMidY: number;
         ratio: number;
-        startScrollLeft: number;
-        startScrollTop: number;
       }
 
       let pinch: PinchSession | null = null;
 
       const dist = (a: Touch, b: Touch) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
 
+      const beginPinch = (t0: Touch, t1: Touch) => {
+        const stage = stageRef.current;
+        if (!stage) return;
+        if (zoomAnimTimerRef.current !== null) {
+          window.clearTimeout(zoomAnimTimerRef.current);
+          zoomAnimTimerRef.current = null;
+        }
+        if (singleTapTimerRef.current !== null) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        singleSwipeStartRef.current = null;
+        isPinchingRef.current = true;
+
+        const rect = container.getBoundingClientRect();
+        const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+        const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+
+        pinch = {
+          startDist: Math.max(12, dist(t0, t1)),
+          startZoom: zoomRef.current,
+          contentX: container.scrollLeft + midX,
+          contentY: container.scrollTop + midY,
+          curMidX: midX,
+          curMidY: midY,
+          ratio: 1,
+        };
+
+        stage.style.transition = 'none';
+        stage.style.willChange = 'transform';
+        stage.style.transformOrigin = '0 0';
+      };
+
       const onTouchStart = (e: TouchEvent) => {
         if (e.touches.length === 2) {
-          const stage = stageRef.current;
-          if (!stage) return;
-          if (zoomAnimTimerRef.current !== null) {
-            window.clearTimeout(zoomAnimTimerRef.current);
-            zoomAnimTimerRef.current = null;
-          }
-          if (singleTapTimerRef.current !== null) {
-            window.clearTimeout(singleTapTimerRef.current);
-            singleTapTimerRef.current = null;
-          }
-          singleSwipeStartRef.current = null;
-
-          const [t0, t1] = [e.touches[0], e.touches[1]];
-          const rect = container.getBoundingClientRect();
-          const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
-          const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
-
-          pinch = {
-            startDist: Math.max(12, dist(t0, t1)),
-            startZoom: zoomRef.current,
-            contentX: container.scrollLeft + midX,
-            contentY: container.scrollTop + midY,
-            curMidX: midX,
-            curMidY: midY,
-            ratio: 1,
-            startScrollLeft: container.scrollLeft,
-            startScrollTop: container.scrollTop,
-          };
-
-          stage.style.transition = 'none';
-          stage.style.willChange = 'transform';
-          stage.style.transformOrigin = '0 0';
-          e.preventDefault();
+          beginPinch(e.touches[0], e.touches[1]);
+          if (e.cancelable) e.preventDefault();
         }
       };
 
       const onTouchMove = (e: TouchEvent) => {
-        if (!pinch || e.touches.length !== 2) return;
+        if (e.touches.length !== 2) return;
         const stage = stageRef.current;
         if (!stage) return;
 
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
         const [t0, t1] = [e.touches[0], e.touches[1]];
+        if (!pinch) {
+          beginPinch(t0, t1);
+          if (!pinch) return;
+        }
+
         const rect = container.getBoundingClientRect();
         const curMidX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
         const curMidY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
@@ -750,16 +789,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         pinch.curMidY = curMidY;
         pinch.ratio = s;
 
-        const tx = pinch.startScrollLeft + curMidX - pinch.contentX * s;
-        const ty = pinch.startScrollTop + curMidY - pinch.contentY * s;
+        // Live scroll offset compensation prevents jump even if scrollTop shifted slightly before 2nd finger landed
+        const tx = container.scrollLeft + curMidX - pinch.contentX * s;
+        const ty = container.scrollTop + curMidY - pinch.contentY * s;
         stage.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${s})`;
       };
 
-      const endPinch = () => {
+      const endPinch = (e?: TouchEvent) => {
         if (!pinch) return;
+        // Wait until fewer than 2 fingers remain before committing pinch
+        if (e && e.touches && e.touches.length >= 2) return;
+
         const session = pinch;
         pinch = null;
-        ignoreClicksUntilRef.current = Date.now() + 280;
+        isPinchingRef.current = false;
+        singleSwipeStartRef.current = null;
+        ignoreClicksUntilRef.current = Date.now() + 340;
 
         const nextZoom = clampZoom(session.startZoom * session.ratio);
         if (Math.abs(nextZoom - session.startZoom) < 0.01) {
@@ -768,16 +813,36 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }
 
         const g = geomRef.current;
-        pendingHandoffRef.current = {
-          relX: (session.contentX - g.pageLeft) / Math.max(1, g.pageWidth),
-          relY:
-            viewModeRef.current === 'scroll'
-              ? (session.contentY - g.padTop) / Math.max(1, g.pagesBlockHeight)
-              : (session.contentY - singlePageTop) / Math.max(1, maxPagedHeight),
-          viewportX: session.curMidX,
-          viewportY: session.curMidY,
-        };
-        onZoomChange(nextZoom);
+        const relX = (session.contentX - g.pageLeft) / Math.max(1, g.pageWidth);
+
+        if (viewModeRef.current === 'scroll') {
+          const anchorPage = findPageAtY(g.tops, g.heights, numPagesRef.current, session.contentY);
+          const relPageY =
+            (session.contentY - g.tops[anchorPage]) / Math.max(1, g.heights[anchorPage]);
+          pendingHandoffRef.current = {
+            relX,
+            relY: (session.contentY - g.padTop) / Math.max(1, g.pagesBlockHeight),
+            pageNum: anchorPage,
+            relPageY,
+            viewportX: session.curMidX,
+            viewportY: session.curMidY,
+          };
+        } else {
+          pendingHandoffRef.current = {
+            relX,
+            relY:
+              (session.contentY - singlePageTopRef.current) /
+              Math.max(1, maxPagedHeightRef.current),
+            viewportX: session.curMidX,
+            viewportY: session.curMidY,
+          };
+        }
+
+        onZoomChangeRef.current(nextZoom);
+      };
+
+      const onGestureBlock = (e: Event) => {
+        e.preventDefault();
       };
 
       const onWheel = (e: WheelEvent) => {
@@ -789,14 +854,16 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         const rect = container.getBoundingClientRect();
         const vpX = e.clientX - rect.left;
         const vpY = e.clientY - rect.top;
-        pendingHandoffRef.current = captureAnchor(vpX, vpY);
-        onZoomChange(nextZoom);
+        pendingHandoffRef.current = captureAnchorRef.current(vpX, vpY);
+        onZoomChangeRef.current(nextZoom);
       };
 
       container.addEventListener('touchstart', onTouchStart, { passive: false });
       container.addEventListener('touchmove', onTouchMove, { passive: false });
       container.addEventListener('touchend', endPinch, { passive: true });
       container.addEventListener('touchcancel', endPinch, { passive: true });
+      container.addEventListener('gesturestart', onGestureBlock, { passive: false });
+      container.addEventListener('gesturechange', onGestureBlock, { passive: false });
       container.addEventListener('wheel', onWheel, { passive: false });
 
       return () => {
@@ -804,9 +871,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         container.removeEventListener('touchmove', onTouchMove);
         container.removeEventListener('touchend', endPinch);
         container.removeEventListener('touchcancel', endPinch);
+        container.removeEventListener('gesturestart', onGestureBlock);
+        container.removeEventListener('gesturechange', onGestureBlock);
         container.removeEventListener('wheel', onWheel);
       };
-    }, [captureAnchor, clearStageTransform, onZoomChange, maxPagedHeight, singlePageTop]);
+    }, [clearStageTransform]);
 
     useEffect(() => {
       return () => {
@@ -895,11 +964,14 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       }, 215);
     };
 
+    const activeStageHeight =
+      viewMode === 'scroll' ? layout.scrollStageHeight : singleStageHeight;
+
     return (
       <div
         ref={containerRef}
-        className="flex-1 min-h-0 overflow-auto overscroll-contain touch-pan-x touch-pan-y relative"
-        style={{ WebkitOverflowScrolling: 'touch' }}
+        className="flex-1 min-h-0 overflow-auto overscroll-contain relative"
+        style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
         onPointerDown={(e) => {
           const el = containerRef.current;
           pointerDownRef.current = {
@@ -911,7 +983,13 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onClick={handleClick}
         onTouchStart={(e) => {
-          if (highlightBrushActive || viewMode === 'scroll' || e.touches.length !== 1 || zoomRef.current > 1.05) {
+          if (
+            isPinchingRef.current ||
+            highlightBrushActive ||
+            viewMode === 'scroll' ||
+            e.touches.length !== 1 ||
+            zoomRef.current > 1.05
+          ) {
             singleSwipeStartRef.current = null;
             return;
           }
@@ -922,6 +1000,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onTouchEnd={(e) => {
           if (
+            isPinchingRef.current ||
             highlightBrushActive ||
             viewMode === 'scroll' ||
             !singleSwipeStartRef.current ||
@@ -940,12 +1019,18 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           }
         }}
       >
+        {/* Scroll-bounds stabilizer prevents container scrollHeight collapse when zooming out mid-pinch */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0"
+          style={{ width: `${stageWidth}px`, height: `${activeStageHeight}px` }}
+        />
         <div
           ref={stageRef}
           className="relative"
           style={{
             width: `${stageWidth}px`,
-            height: `${viewMode === 'scroll' ? layout.scrollStageHeight : singleStageHeight}px`,
+            height: `${activeStageHeight}px`,
           }}
         >
           {viewMode === 'scroll' ? (

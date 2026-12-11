@@ -464,7 +464,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
       downloadHideTimerRef.current = window.setTimeout(() => {
         setDownloadState(null);
-      }, 2600);
+      }, 3600);
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
         return;

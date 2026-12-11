@@ -1422,18 +1422,42 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   ) : null}
                 </span>
                 {isHashing ? (
-                  <div className="flex flex-col items-center mt-4 w-full max-w-xs gap-2">
-                    <div className="flex items-center gap-3">
-                      <BookOpeningLoader size="sm" />
-                      <span className="text-xs font-bold text-[var(--brand)] tabular-nums">
+                  <div className="flex items-center justify-center mt-4 gap-3">
+                    <BookOpeningLoader size="sm" />
+                    <div className="relative w-9 h-9 shrink-0 flex items-center justify-center">
+                      <svg
+                        width="36"
+                        height="36"
+                        viewBox="0 0 36 36"
+                        className="absolute inset-0 -rotate-90"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="18"
+                          cy="18"
+                          r="14"
+                          fill="none"
+                          stroke="var(--line)"
+                          strokeWidth="2.4"
+                        />
+                        <circle
+                          cx="18"
+                          cy="18"
+                          r="14"
+                          fill="none"
+                          stroke="var(--brand)"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeDasharray={2 * Math.PI * 14}
+                          strokeDashoffset={
+                            2 * Math.PI * 14 * (1 - Math.max(0, Math.min(100, hashProgress)) / 100)
+                          }
+                          style={{ transition: 'stroke-dashoffset 150ms ease-out' }}
+                        />
+                      </svg>
+                      <span className="text-[10px] font-mono font-bold text-[var(--brand)] tabular-nums">
                         {formatNumber(hashProgress)}%
                       </span>
-                    </div>
-                    <div className="w-full bg-[var(--line)] rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="bg-[var(--brand)] h-full w-full origin-left transition-transform duration-150 rounded-full"
-                        style={{ transform: `scaleX(${Math.max(0, Math.min(100, hashProgress)) / 100})` }}
-                      />
                     </div>
                   </div>
                 ) : (

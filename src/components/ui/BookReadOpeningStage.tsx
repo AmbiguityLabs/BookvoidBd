@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { HardDrive, BookOpen } from 'lucide-react';
+import { HardDrive, BookOpen, Check } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import type { ThemePalette } from '../reader/types';
 
@@ -37,6 +37,17 @@ function easeOutCubic(t: number): number {
 function easeInOutSine(t: number): number {
   return 0.5 - 0.5 * Math.cos(Math.PI * clamp01(t));
 }
+
+function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+// Seamless continuity handoff between Suspense fallback and PdfReaderScreen mount
+let openingHandoff: { key: string; progress: number; ts: number } | null = null;
+
+const RING_RADIUS = 13;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
   title,
@@ -76,13 +87,17 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
   const bookFrameRef = useRef<HTMLDivElement | null>(null);
   const bookShadowRef = useRef<HTMLDivElement | null>(null);
   const frontCoverRef = useRef<HTMLDivElement | null>(null);
+  const coverSheenRef = useRef<HTMLDivElement | null>(null);
   const leafRefs = useRef<Array<HTMLDivElement | null>>([null, null, null]);
   const ribbonRef = useRef<HTMLDivElement | null>(null);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const ringCircleRef = useRef<SVGCircleElement | null>(null);
   const metaWrapRef = useRef<HTMLDivElement | null>(null);
 
   const targetProgressRef = useRef(progress);
   targetProgressRef.current = progress;
+
+  const titleKeyRef = useRef(title);
+  titleKeyRef.current = title;
 
   const isDocReadyRef = useRef(isDocumentReady);
   isDocReadyRef.current = isDocumentReady;
@@ -106,82 +121,101 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
   }, [isDocumentReady]);
 
   // Monotonic C1-smooth RAF integrator:
-  // Eliminates spikes when cache hits instantly AND maintains gradual deceleration into reveal.
+  // Preserves Suspense->Reader continuity, enforces strict Z-depth ordering, and transitions into reader seamlessly.
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
 
-    let visualProgress = reducedMotion ? clamp01(targetProgressRef.current) : 0;
-    let velocity = 0;
+    const handoffKey = (titleKeyRef.current || '').trim().toLowerCase();
+    const hasFreshHandoff =
+      openingHandoff &&
+      openingHandoff.key === handoffKey &&
+      performance.now() - openingHandoff.ts < 4000;
+
+    let visualProgress = reducedMotion
+      ? clamp01(targetProgressRef.current)
+      : hasFreshHandoff && openingHandoff
+        ? clamp01(Math.min(0.85, openingHandoff.progress))
+        : 0;
+    let velocity = hasFreshHandoff ? 0.16 : 0;
     let revealProgress = 0;
     let revealStarted = false;
     let revealDone = false;
     let lastShownPct = -1;
     let lastPhase: 'prepare' | 'open' | 'settle' = 'prepare';
 
-    const MAX_LOADING_SPEED = 0.56; // units/sec while loading -> minimum ~1.7s calm opening
-    const MAX_FINISH_SPEED = 0.64;  // seamless C1 continuation once loaded
-    const MAX_ACCEL = 1.55;         // prevents sudden jerks/spikes
-    const REVEAL_DURATION_MS = reducedMotion ? 220 : 580;
+    const MAX_LOADING_SPEED = 0.56;
+    const MAX_FINISH_SPEED = 0.68;
+    const MAX_ACCEL = 1.6;
+    const REVEAL_DURATION_MS = reducedMotion ? 200 : 540;
 
     const applyVisuals = (p: number, rev: number) => {
-      // Gentle ease curve maps linear 0..1 progress to physical opening progress
-      const openFrac = reducedMotion ? (p > 0.5 ? 1 : 0) : easeInOutSine(Math.min(1, p * 1.04));
+      const openFrac = reducedMotion ? (p > 0.5 ? 1 : 0) : easeInOutCubic(Math.min(1, p * 1.03));
+      const revEase = easeInOutSine(rev);
 
-      // Shift spine rightward as front cover swings left so spread remains visually centered
+      // Center open spread & tilt gently forward from desk angle (9deg -> 2deg -> 0deg)
       if (bookFrameRef.current) {
-        const shiftPct = openFrac * 46; // shifts ~half cover width to center spread
-        const liftY = Math.sin(openFrac * Math.PI) * -4;
-        const revealScale = 1 + rev * 0.055;
-        bookFrameRef.current.style.transform = `translate3d(${shiftPct.toFixed(2)}%, ${liftY.toFixed(2)}px, 0) scale(${revealScale.toFixed(4)})`;
+        const shiftPct = openFrac * 46;
+        const liftY = Math.sin(openFrac * Math.PI) * -5;
+        const tiltX = (9 * (1 - openFrac * 0.78)) * (1 - revEase);
+        const revealScale = 1 + revEase * 0.045;
+        bookFrameRef.current.style.transform = `translate3d(${shiftPct.toFixed(2)}%, ${liftY.toFixed(2)}px, 0) rotateX(${tiltX.toFixed(2)}deg) scale(${revealScale.toFixed(4)})`;
       }
 
       if (bookShadowRef.current) {
-        const widthScale = 0.62 + openFrac * 0.62;
-        const opacity = (0.85 - rev * 0.85).toFixed(3);
+        const widthScale = 0.6 + openFrac * 0.65;
+        const opacity = (0.82 - revEase * 0.82).toFixed(3);
         bookShadowRef.current.style.transform = `translate3d(${(openFrac * 3).toFixed(1)}%, 0, 0) scaleX(${widthScale.toFixed(3)})`;
         bookShadowRef.current.style.opacity = opacity;
       }
 
-      // Front cover board opens smoothly 0deg -> -156deg
+      // Front cover swings 0deg -> -168deg so it rests behind the fanned inner leaves
       if (frontCoverRef.current) {
-        const angle = -openFrac * 156;
-        frontCoverRef.current.style.transform = `rotateY(${angle.toFixed(2)}deg)`;
+        const angle = -openFrac * 168;
+        frontCoverRef.current.style.transform = `translateZ(2.2px) rotateY(${angle.toFixed(2)}deg)`;
       }
 
-      // 3 inner preliminary leaves fan gradually after cover starts lifting
-      const leafWindows: Array<[number, number, number]> = [
-        [0.16, 0.72, -148],
-        [0.32, 0.86, -140],
-        [0.48, 0.96, -126],
+      // Dynamic turn sheen on cover edge peaking cleanly around mid-swing (-84deg)
+      if (coverSheenRef.current) {
+        const midSwing = Math.sin(openFrac * Math.PI);
+        coverSheenRef.current.style.opacity = (midSwing * 0.42).toFixed(3);
+      }
+
+      // 3 inner preliminary leaves fan strictly inside cover angle (-157, -146, -134)
+      // with monotonic Z-offsets so pages never pass through each other or clip
+      const leafConfigs: Array<[number, number, number, number]> = [
+        [0.14, 0.72, -157, 0.5],
+        [0.28, 0.85, -146, -1.0],
+        [0.44, 0.96, -134, -2.5],
       ];
-      for (let i = 0; i < leafWindows.length; i++) {
+      for (let i = 0; i < leafConfigs.length; i++) {
         const el = leafRefs.current[i];
         if (!el) continue;
-        const [start, end, targetDeg] = leafWindows[i];
+        const [start, end, targetDeg, zPx] = leafConfigs[i];
         const t = clamp01((openFrac - start) / (end - start));
         const deg = easeInOutSine(t) * targetDeg;
-        el.style.transform = `rotateY(${deg.toFixed(2)}deg)`;
+        el.style.transform = `translateZ(${zPx}px) rotateY(${deg.toFixed(2)}deg)`;
       }
 
       // Bookmark ribbon peeks smoothly downward as folio settles open
       if (ribbonRef.current) {
         const ribT = clamp01((openFrac - 0.35) / 0.65);
         ribbonRef.current.style.transform = `translate3d(0, ${(ribT * 8).toFixed(2)}px, 0) rotate(${(-2 + ribT * 4).toFixed(2)}deg)`;
-        ribbonRef.current.style.opacity = (0.4 + ribT * 0.6).toFixed(3);
+        ribbonRef.current.style.opacity = (0.38 + ribT * 0.62).toFixed(3);
       }
 
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${clamp01(p).toFixed(4)})`;
+      if (ringCircleRef.current) {
+        const offset = RING_CIRCUMFERENCE * (1 - clamp01(p));
+        ringCircleRef.current.style.strokeDashoffset = offset.toFixed(2);
       }
 
       if (metaWrapRef.current) {
-        metaWrapRef.current.style.opacity = (1 - easeOutCubic(Math.min(1, rev * 1.4))).toFixed(3);
-        metaWrapRef.current.style.transform = `translate3d(0, ${(rev * 10).toFixed(2)}px, 0)`;
+        metaWrapRef.current.style.opacity = (1 - easeOutCubic(Math.min(1, rev * 1.35))).toFixed(3);
+        metaWrapRef.current.style.transform = `translate3d(0, ${(revEase * 8).toFixed(2)}px, 0)`;
       }
 
       if (overlayRef.current) {
-        const overlayOpacity = 1 - easeInOutSine(rev);
+        const overlayOpacity = 1 - revEase;
         overlayRef.current.style.opacity = overlayOpacity.toFixed(3);
       }
     };
@@ -191,7 +225,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
       lastTs = now;
 
       const docReady = isDocReadyRef.current;
-      const goal = docReady ? 1 : clamp01(Math.max(0.06, targetProgressRef.current));
+      const goal = docReady ? 1 : clamp01(Math.max(0.08, targetProgressRef.current));
 
       if (reducedMotion) {
         visualProgress += (goal - visualProgress) * Math.min(1, dt * 6);
@@ -200,11 +234,9 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
         const remaining = Math.max(0, goal - visualProgress);
         const speedCap = docReady ? MAX_FINISH_SPEED : MAX_LOADING_SPEED;
 
-        // Smooth deceleration as we approach goal; never jump velocity upward instantaneously
-        let desiredVel = remaining * (docReady ? 2.4 : 2.1);
+        let desiredVel = remaining * (docReady ? 2.6 : 2.1);
         if (desiredVel > speedCap) desiredVel = speedCap;
 
-        // Gentle minimum creep toward goal while gap > 0.004 so motion stays alive and gradual
         if (remaining > 0.004 && desiredVel < 0.09) {
           desiredVel = Math.min(remaining / dt, 0.09);
         }
@@ -222,7 +254,12 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
         }
       }
 
-      // Update React display text only when discrete integer % or phase changes
+      openingHandoff = {
+        key: handoffKey,
+        progress: visualProgress,
+        ts: now,
+      };
+
       const pct = Math.min(100, Math.round(visualProgress * 100));
       if (pct !== lastShownPct) {
         lastShownPct = pct;
@@ -235,10 +272,8 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
         setStatusPhase(nextPhase);
       }
 
-      // Trigger gradual cross-dissolve ONLY after the book has finished opening smoothly
-      // AND either the first PDF page canvas is painted OR a calm 550ms buffer since doc ready elapsed.
       const readyWaitMs = docReadyAtRef.current !== null ? now - docReadyAtRef.current : 0;
-      const canvasOrGraceReady = isFirstPaintedRef.current || readyWaitMs >= 550;
+      const canvasOrGraceReady = isFirstPaintedRef.current || readyWaitMs >= 480;
 
       if (docReady && visualProgress >= 0.985 && canvasOrGraceReady) {
         if (!revealStarted) {
@@ -252,6 +287,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
 
       if (revealProgress >= 1 && !revealDone) {
         revealDone = true;
+        openingHandoff = null;
         onRevealCompleteRef.current?.();
         return;
       }
@@ -264,15 +300,35 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [reducedMotion]);
 
+  const effectivePhase = stage === 'revealing' ? 'settle' : statusPhase;
+
   const statusText = useMemo(() => {
-    if (stage === 'revealing' || statusPhase === 'settle') {
+    if (effectivePhase === 'settle') {
       return lang === 'bn' ? 'পড়ার জন্য প্রস্তুত হচ্ছে…' : 'Entering reading room…';
     }
-    if (statusPhase === 'prepare') {
+    if (effectivePhase === 'prepare') {
       return lang === 'bn' ? 'বইটি হাতে নেওয়া হচ্ছে…' : 'Preparing your book…';
     }
     return lang === 'bn' ? 'ধীরে ধীরে পাতা খুলছে…' : 'Opening pages…';
-  }, [lang, stage, statusPhase]);
+  }, [lang, effectivePhase]);
+
+  const stepLabels = useMemo(
+    () =>
+      lang === 'bn'
+        ? [
+            { id: 'prepare', text: 'সংযোগ' },
+            { id: 'open', text: 'লোডিং' },
+            { id: 'settle', text: 'প্রস্তুত' },
+          ]
+        : [
+            { id: 'prepare', text: 'Connect' },
+            { id: 'open', text: 'Load PDF' },
+            { id: 'settle', text: 'Render' },
+          ],
+    [lang]
+  );
+
+  const phaseIndex = effectivePhase === 'prepare' ? 0 : effectivePhase === 'open' ? 1 : 2;
 
   const showCoverImage = Boolean(coverUrl) && !coverFailed;
   const initials = useMemo(() => {
@@ -308,7 +364,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
       {/* 3D Book Perspective Stage */}
       <div
         className="relative flex items-center justify-center w-full max-w-md h-[230px] sm:h-[268px]"
-        style={{ perspective: '1350px' }}
+        style={{ perspective: '1400px' }}
       >
         {/* Grounding desk shadow */}
         <div
@@ -339,10 +395,10 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
             style={{
               background: 'var(--brand-800)',
               border: '1px solid var(--brand-900)',
-              transform: 'translateZ(-5px)',
+              transform: 'translateZ(-7px)',
             }}
           >
-            {/* Simulated stacked edge thickness on right & bottom */}
+            {/* Simulated stacked edge thickness on right edge */}
             <div
               className="absolute top-[4px] bottom-[4px] -right-[3px] w-[4px] rounded-r-[2px]"
               style={{
@@ -359,10 +415,9 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
             style={{
               background: '#FCF9F2',
               boxShadow: 'inset 10px 0 18px -10px rgba(24,24,27,0.22)',
-              transform: 'translateZ(-1px)',
+              transform: 'translateZ(-4.5px)',
             }}
           >
-            {/* Subtle typographic chapter sheet preview */}
             <div className="h-full w-full px-4 py-5 flex flex-col justify-between text-[#3c3832]">
               <div className="flex flex-col items-center gap-1.5 pt-1">
                 <span className="h-[2px] w-7 rounded-full bg-[var(--brand)]/45" />
@@ -391,13 +446,13 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
             className="absolute -bottom-3 left-[6px] w-[7px] h-7 rounded-b-[2px] shadow-xs"
             style={{
               background: 'var(--vote)',
-              transform: 'translateZ(0px)',
+              transform: 'translateZ(-4px)',
               clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%)',
               willChange: 'transform, opacity',
             }}
           />
 
-          {/* 4. Three Fanning Inner Leaves (Preliminary Endpapers / Half-Title) */}
+          {/* 4. Three Fanning Inner Leaves (Monotonically depth-ordered to avoid clipping) */}
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
@@ -409,7 +464,6 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
               style={{
                 transformOrigin: 'left center',
                 transformStyle: 'preserve-3d',
-                zIndex: 8 - idx,
                 willChange: 'transform',
               }}
             >
@@ -421,7 +475,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
                   boxShadow: 'inset 8px 0 14px -8px rgba(24,24,27,0.18)',
                   backfaceVisibility: 'hidden',
                   WebkitBackfaceVisibility: 'hidden',
-                  transform: 'translateZ(0.4px)',
+                  transform: 'translateZ(0.5px)',
                 }}
               >
                 {idx === 1 ? (
@@ -451,20 +505,19 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
                   boxShadow: 'inset -8px 0 14px -8px rgba(24,24,27,0.16)',
                   backfaceVisibility: 'hidden',
                   WebkitBackfaceVisibility: 'hidden',
-                  transform: 'rotateY(180deg) translateZ(0.4px)',
+                  transform: 'rotateY(180deg) translateZ(0.5px)',
                 }}
               />
             </div>
           ))}
 
-          {/* 5. Turning Front Hardcover Board (shows real cover thumbnail on front + Ex-Libris on inside) */}
+          {/* 5. Turning Front Hardcover Board */}
           <div
             ref={frontCoverRef}
             className="absolute inset-0 rounded-r-[7px] rounded-l-[3px]"
             style={{
               transformOrigin: 'left center',
               transformStyle: 'preserve-3d',
-              zIndex: 20,
               willChange: 'transform',
             }}
           >
@@ -476,7 +529,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
                 border: '1px solid var(--brand-700)',
                 backfaceVisibility: 'hidden',
                 WebkitBackfaceVisibility: 'hidden',
-                transform: 'translateZ(0.8px)',
+                transform: 'translateZ(0.75px)',
               }}
             >
               {showCoverImage ? (
@@ -516,6 +569,19 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
                     'linear-gradient(90deg, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0.14) 36%, rgba(255,255,255,0.16) 58%, rgba(0,0,0,0.08) 82%, transparent 100%)',
                 }}
               />
+
+              {/* Dynamic turn lighting sheen during mid-swing */}
+              <div
+                ref={coverSheenRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  opacity: 0,
+                  background:
+                    'linear-gradient(105deg, transparent 15%, rgba(255,255,255,0.28) 50%, transparent 85%)',
+                  willChange: 'opacity',
+                }}
+              />
             </div>
 
             {/* Inner Front Endpaper (visible once cover swings open past -90deg) */}
@@ -527,7 +593,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
                 border: '1px solid var(--brand-900)',
                 backfaceVisibility: 'hidden',
                 WebkitBackfaceVisibility: 'hidden',
-                transform: 'rotateY(180deg) translateZ(0.8px)',
+                transform: 'rotateY(180deg) translateZ(0.75px)',
               }}
             >
               <div
@@ -564,7 +630,7 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
         </div>
       </div>
 
-      {/* Book Identity & Calm Progress Readout */}
+      {/* Book Identity & Conventional Synced Progress Layer */}
       <div
         ref={metaWrapRef}
         className="mt-4 flex flex-col items-center text-center gap-2.5 max-w-xs w-full"
@@ -579,19 +645,78 @@ export const BookReadOpeningStage: React.FC<BookReadOpeningStageProps> = ({
           )}
         </div>
 
-        {/* Hairline synced progress rail */}
-        <div className="w-44 sm:w-52 h-[3px] rounded-full overflow-hidden bg-black/10 dark:bg-white/12">
-          <div
-            ref={progressBarRef}
-            className="h-full w-full origin-left bg-[var(--brand)] rounded-full"
-            style={{ transform: 'scaleX(0)', willChange: 'transform' }}
-          />
+        {/* Circular Synced Progress Ring + Step Milestones (no landscape slider) */}
+        <div className="flex items-center justify-center gap-3">
+          <div className="relative w-8 h-8 shrink-0 flex items-center justify-center">
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 32 32"
+              className="absolute inset-0 -rotate-90"
+              aria-hidden="true"
+            >
+              <circle
+                cx="16"
+                cy="16"
+                r={RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.14"
+                strokeWidth="2.4"
+              />
+              <circle
+                ref={ringCircleRef}
+                cx="16"
+                cy="16"
+                r={RING_RADIUS}
+                fill="none"
+                stroke="var(--brand)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={RING_CIRCUMFERENCE}
+              />
+            </svg>
+            {displayPercent >= 99 ? (
+              <Check className="w-3.5 h-3.5 text-[var(--brand)] animate-scale-in" aria-hidden="true" />
+            ) : (
+              <BookOpen className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[11px]">
+            {stepLabels.map((step, idx) => {
+              const done = idx < phaseIndex || displayPercent >= 99;
+              const active = idx === phaseIndex && !done;
+              return (
+                <React.Fragment key={step.id}>
+                  {idx > 0 && (
+                    <span className={`opacity-35 ${subtleTextCls}`} aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center gap-1 transition-colors duration-200 ${
+                      done
+                        ? 'text-[var(--brand)] font-semibold'
+                        : active
+                          ? `${inkTextCls} font-semibold`
+                          : `${subtleTextCls} opacity-65`
+                    }`}
+                  >
+                    {done && <Check className="w-3 h-3 text-[var(--brand)]" aria-hidden="true" />}
+                    <span>{step.text}</span>
+                  </span>
+                </React.Fragment>
+              );
+            })}
+          </div>
         </div>
 
         <div className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs ${subtleTextCls}`}>
           <span className="font-medium">{statusText}</span>
           <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
+          <span className="font-mono tabular-nums font-semibold text-[var(--brand)]">
             {formatNumber(displayPercent)}%
           </span>
           {sizeBytes && sizeBytes > 0 ? (

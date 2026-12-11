@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { Button } from './Button';
-import { RotateCcw, ArrowLeft, Pause, Check, BookOpen } from 'lucide-react';
+import { RotateCcw, ArrowLeft, Pause, Check, BookOpen, Upload, AlertTriangle } from 'lucide-react';
 
 export type ManuscriptStatus = 'uploading' | 'completed' | 'interrupted' | 'duplicate';
 export type ManuscriptPhase = 'preparing' | 'transferring' | 'finalizing';
@@ -1242,46 +1242,69 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
         </svg>
       </div>
 
-      {/* Live MB & Page Synced Progress Readout */}
+      {/* Live MB & Page Synced Progress Readout with Circular Progress Ring */}
       <div className="flex flex-col gap-2.5 max-w-lg mx-auto w-full">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            {status === 'completed' && (
-              <span className="w-5 h-5 rounded-full bg-[var(--ok-bg)] text-[var(--ok)] flex items-center justify-center shrink-0">
-                <Check className="w-3.5 h-3.5" />
-              </span>
-            )}
-            {status === 'duplicate' && (
-              <span className="w-5 h-5 rounded-full bg-[var(--vote-bg)] text-[var(--vote)] flex items-center justify-center shrink-0">
-                <BookOpen className="w-3.5 h-3.5" />
-              </span>
-            )}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-8 h-8 shrink-0 flex items-center justify-center">
+              <svg
+                width="32"
+                height="32"
+                viewBox="0 0 32 32"
+                className="absolute inset-0 -rotate-90"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="13"
+                  fill="none"
+                  stroke="var(--line)"
+                  strokeWidth="2.4"
+                />
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="13"
+                  fill="none"
+                  stroke={
+                    status === 'interrupted' || status === 'duplicate'
+                      ? 'var(--vote)'
+                      : status === 'completed'
+                        ? 'var(--ok)'
+                        : 'var(--brand)'
+                  }
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 13}
+                  strokeDashoffset={
+                    status === 'duplicate'
+                      ? 0
+                      : (2 * Math.PI * 13) * (1 - Math.max(0, Math.min(100, percentDisplay)) / 100)
+                  }
+                  style={{ transition: 'stroke-dashoffset 160ms ease-out' }}
+                />
+              </svg>
+              {status === 'completed' ? (
+                <Check className="w-3.5 h-3.5 text-[var(--ok)] animate-scale-in" aria-hidden="true" />
+              ) : status === 'duplicate' ? (
+                <BookOpen className="w-3.5 h-3.5 text-[var(--vote)]" aria-hidden="true" />
+              ) : status === 'interrupted' ? (
+                <AlertTriangle className="w-3.5 h-3.5 text-[var(--vote)]" aria-hidden="true" />
+              ) : (
+                <Upload className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+              )}
+            </div>
             <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] truncate">
               {statusHeadline}
             </span>
           </div>
           {status !== 'duplicate' && (
-            <span className="text-sm font-bold text-[var(--brand)] tabular-nums shrink-0">
+            <span className="text-sm font-mono font-bold text-[var(--brand)] tabular-nums shrink-0">
               {formatNumber(percentDisplay)}%
             </span>
           )}
         </div>
-
-        {/* Clean Progress Bar */}
-        {status !== 'duplicate' && (
-          <div className="w-full h-2 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-[width] duration-150 ease-out ${
-                status === 'interrupted'
-                  ? 'bg-[var(--vote)]'
-                  : status === 'completed'
-                  ? 'bg-[var(--ok)]'
-                  : 'bg-[var(--brand)]'
-              }`}
-              style={{ width: `${Math.max(2, percentDisplay)}%` }}
-            />
-          </div>
-        )}
 
         {/* Exact MB Counter + Synced Page Counter */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[var(--muted)] tabular-nums">

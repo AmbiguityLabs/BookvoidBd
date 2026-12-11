@@ -293,6 +293,9 @@ export interface Announcement {
 
 export interface SiteSettings {
   site_name: string;
+  site_logo_url?: string | null;
+  site_tagline?: string | null;
+  site_hide_title?: boolean;
   maintenance_mode: boolean;
   registration_open: boolean;
   uploads_enabled: boolean;

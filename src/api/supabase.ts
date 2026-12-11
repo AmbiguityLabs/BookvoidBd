@@ -13,6 +13,7 @@ import {
   cachedSWR,
   emitCategoriesChanged,
   emitRequestsChanged,
+  emitSiteSettingsChanged,
   getAuthCacheScope,
   invalidate,
   invalidateCatalogCaches,
@@ -1654,8 +1655,11 @@ export async function getActiveAnnouncement(): Promise<Announcement | null> {
   }
 }
 
-const DEFAULT_SITE_SETTINGS: SiteSettings = {
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   site_name: 'e-bookBd',
+  site_logo_url: null,
+  site_tagline: '',
+  site_hide_title: false,
   maintenance_mode: false,
   registration_open: true,
   uploads_enabled: true,
@@ -1675,13 +1679,27 @@ export async function getSiteSettings(): Promise<SiteSettings> {
         if (error) throw error;
         if (!data) return DEFAULT_SITE_SETTINGS;
 
-        const mapped: any = { ...DEFAULT_SITE_SETTINGS };
+        const mapped: Record<string, any> = { ...DEFAULT_SITE_SETTINGS };
         for (const item of data) {
           if (item.key in mapped) {
             mapped[item.key] = item.value;
           }
         }
-        return mapped as SiteSettings;
+        return {
+          ...DEFAULT_SITE_SETTINGS,
+          ...mapped,
+          site_name:
+            typeof mapped.site_name === 'string' && mapped.site_name.trim()
+              ? mapped.site_name.trim()
+              : DEFAULT_SITE_SETTINGS.site_name,
+          site_logo_url:
+            typeof mapped.site_logo_url === 'string' && mapped.site_logo_url.trim()
+              ? mapped.site_logo_url.trim()
+              : null,
+          site_tagline:
+            typeof mapped.site_tagline === 'string' ? mapped.site_tagline.trim() : '',
+          site_hide_title: Boolean(mapped.site_hide_title),
+        } as SiteSettings;
       },
       { persistL2: true }
     );
@@ -2287,13 +2305,33 @@ export async function adminUnbanUser(targetUserId: string): Promise<void> {
   invalidate('profile:');
 }
 
-export async function adminUpdateSiteSetting(key: string, value: any): Promise<void> {
+export async function adminUpdateSiteSetting(
+  key: string,
+  value: any,
+  isPublic = true
+): Promise<void> {
   const { error } = await supabase
     .from('site_settings')
-    .upsert({ key, value });
+    .upsert({ key, value, is_public: isPublic });
 
   if (error) throw error;
-  invalidate('site_settings');
+  emitSiteSettingsChanged();
+}
+
+export async function adminUpdateSiteSettingsBatch(
+  entries: Array<{ key: string; value: any; description?: string; is_public?: boolean }>
+): Promise<void> {
+  if (entries.length === 0) return;
+  const rows = entries.map((entry) => ({
+    key: entry.key,
+    value: entry.value,
+    is_public: entry.is_public ?? true,
+    ...(entry.description ? { description: entry.description } : {}),
+  }));
+
+  const { error } = await supabase.from('site_settings').upsert(rows);
+  if (error) throw error;
+  emitSiteSettingsChanged();
 }
 
 /**

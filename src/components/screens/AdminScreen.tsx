@@ -22,6 +22,7 @@ import {
   adminUnbanUser,
   getSiteSettings,
   adminUpdateSiteSetting,
+  adminUpdateSiteSettingsBatch,
   searchBooks,
   adminExportCatalogBackup,
   adminResolveReport,
@@ -62,9 +63,12 @@ import {
   Lock,
   Plus,
   Power,
+  Search,
   Settings,
   Trash2,
+  Upload,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 
@@ -75,7 +79,7 @@ const ADMIN_PAGE_SIZE = 20;
 export const AdminScreen: React.FC = () => {
   const { user, token, isLoading: authLoading, isAdminOrMod, openAuthModal } = useAuth();
   const { t, lang, formatNumber, formatFileSize } = useI18n();
-  const { config } = useAppConfig();
+  const { config, refreshSiteSettings } = useAppConfig();
   const isAdmin = user?.role === 'admin';
   const loadSeqRef = useRef(0);
 
@@ -126,6 +130,13 @@ export const AdminScreen: React.FC = () => {
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
   const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [brandNameInput, setBrandNameInput] = useState('e-bookBd');
+  const [brandTaglineInput, setBrandTaglineInput] = useState('');
+  const [brandLogoInput, setBrandLogoInput] = useState('');
+  const [brandHideTitle, setBrandHideTitle] = useState(false);
+  const [brandSaving, setBrandSaving] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const brandLogoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [reportsPage, setReportsPage] = useState(1);
@@ -326,6 +337,10 @@ export const AdminScreen: React.FC = () => {
         ]);
         if (seq !== loadSeqRef.current) return;
         setSettings(settingsData);
+        setBrandNameInput(settingsData.site_name || 'e-bookBd');
+        setBrandTaglineInput(settingsData.site_tagline || '');
+        setBrandLogoInput(settingsData.site_logo_url || '');
+        setBrandHideTitle(Boolean(settingsData.site_hide_title));
         setStats(statsData);
       } else if (tab === 'reports') {
         const offset = (reportsPage - 1) * ADMIN_PAGE_SIZE;
@@ -573,6 +588,99 @@ export const AdminScreen: React.FC = () => {
           lang === 'bn' ? 'সেটিংস আপডেট ব্যর্থ।' : 'Settings update failed.'
         )
       );
+    }
+  };
+
+  const handleUploadBrandLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user) return;
+    if (!file.type.startsWith('image/')) {
+      showError(lang === 'bn' ? 'সঠিক ইমেজ ফাইল নির্বাচন করুন।' : 'Please choose an image file.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showError(lang === 'bn' ? 'লোগো ফাইল ২ MB-এর কম হতে হবে।' : 'Logo file must be under 2 MB.');
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const extRaw = file.name.split('.').pop()?.toLowerCase() || '';
+      const safeExt = ['png', 'webp', 'jpg', 'jpeg', 'avif'].includes(extRaw) ? extRaw : 'png';
+      const filePath = `${user.id}/brand_logo_${Date.now()}.${safeExt}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, {
+          upsert: true,
+          cacheControl: '31536000',
+          contentType: file.type,
+        });
+
+      if (uploadErr) throw uploadErr;
+
+      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      setBrandLogoInput(urlData.publicUrl);
+      showToast(
+        lang === 'bn'
+          ? 'লোগো আপলোড হয়েছে। এখন ব্র্যান্ডিং সেভ করুন।'
+          : 'Logo uploaded. Save branding to apply it to the top bar.'
+      );
+    } catch (err: any) {
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'লোগো আপলোড ব্যর্থ হয়েছে।' : 'Failed to upload brand logo.'
+        )
+      );
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const cleanName = brandNameInput.trim() || 'e-bookBd';
+    const cleanLogo = brandLogoInput.trim() || null;
+    const cleanTagline = brandTaglineInput.trim();
+    const hideTitle = Boolean(brandHideTitle && cleanLogo);
+
+    setBrandSaving(true);
+    try {
+      await adminUpdateSiteSettingsBatch([
+        { key: 'site_name', value: cleanName, description: 'Top nav brand title', is_public: true },
+        { key: 'site_logo_url', value: cleanLogo, description: 'Top nav logo URL', is_public: true },
+        { key: 'site_tagline', value: cleanTagline, description: 'Top nav subtitle', is_public: true },
+        { key: 'site_hide_title', value: hideTitle, description: 'Hide title beside logo', is_public: true },
+      ]);
+      setSettings((prev) =>
+        prev
+          ? {
+              ...prev,
+              site_name: cleanName,
+              site_logo_url: cleanLogo,
+              site_tagline: cleanTagline,
+              site_hide_title: hideTitle,
+            }
+          : null
+      );
+      await refreshSiteSettings();
+      showToast(
+        lang === 'bn' ? 'টপ ন্যাভ ব্র্যান্ডিং আপডেট হয়েছে।' : 'Top nav branding updated.'
+      );
+    } catch (err: any) {
+      showError(
+        toUserFriendlyError(
+          err,
+          lang,
+          lang === 'bn' ? 'ব্র্যান্ডিং সেভ ব্যর্থ হয়েছে।' : 'Failed to save branding.'
+        )
+      );
+    } finally {
+      setBrandSaving(false);
     }
   };
 
@@ -1586,6 +1694,165 @@ export const AdminScreen: React.FC = () => {
                     </span>
                   </div>
                 </div>
+              )}
+
+              {/* Top Nav Branding Controls */}
+              {settings && (
+                <form
+                  onSubmit={handleSaveBranding}
+                  className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-subtle)]/45 border border-[var(--line-subtle)] flex flex-col gap-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-[var(--ink)] font-serif">
+                        {lang === 'bn' ? 'টপ ন্যাভ ব্র্যান্ডিং' : 'Top Nav Branding'}
+                      </h3>
+                      <p className="text-xs text-[var(--muted)] mt-0.5">
+                        {lang === 'bn'
+                          ? 'শীর্ষ বারের বাম পাশে আপনার সাইটের নাম ও লোগো নির্ধারণ করুন।'
+                          : 'Customize the logo, site title, and optional tagline displayed on the left of the top bar.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live Top Nav Preview */}
+                  <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] px-4 h-14 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {brandLogoInput.trim() ? (
+                        <img
+                          src={brandLogoInput.trim()}
+                          alt={brandNameInput || 'Logo preview'}
+                          className="h-8 w-auto max-w-[140px] object-contain rounded-lg shrink-0"
+                        />
+                      ) : (
+                        <span className="w-8 h-8 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
+                          <BookOpen className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                        </span>
+                      )}
+                      {!(brandHideTitle && brandLogoInput.trim()) && (
+                        <span className="flex flex-col min-w-0 leading-tight">
+                          <span className="font-display font-bold text-sm text-[var(--ink)] truncate">
+                            {brandNameInput.trim() || 'e-bookBd'}
+                          </span>
+                          {brandTaglineInput.trim() && (
+                            <span className="text-[11px] text-[var(--muted)] truncate">
+                              {brandTaglineInput.trim()}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <span className="w-9 h-9 rounded-full bg-[var(--surface)] border border-[var(--line)]/80 text-[var(--ink)] flex items-center justify-center shrink-0">
+                      <Search className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <Input
+                      label={lang === 'bn' ? 'ব্র্যান্ডের নাম' : 'Brand Name'}
+                      value={brandNameInput}
+                      onChange={(e) => setBrandNameInput(e.target.value)}
+                      placeholder="e-bookBd"
+                      maxLength={48}
+                      disabled={!isAdmin}
+                    />
+                    <Input
+                      label={lang === 'bn' ? 'ট্যাগলাইন (ঐচ্ছিক)' : 'Tagline (Optional)'}
+                      value={brandTaglineInput}
+                      onChange={(e) => setBrandTaglineInput(e.target.value)}
+                      placeholder={lang === 'bn' ? 'যেমন: ডিজিটাল লাইব্রেরি' : 'e.g. Digital Library'}
+                      maxLength={64}
+                      disabled={!isAdmin}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <div className="flex-1 min-w-0">
+                        <Input
+                          label={lang === 'bn' ? 'লোগো ইমেজ URL বা আপলোড' : 'Logo Image URL or Upload'}
+                          value={brandLogoInput}
+                          onChange={(e) => setBrandLogoInput(e.target.value)}
+                          placeholder="https://... or /assets/logo.png"
+                          disabled={!isAdmin}
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          ref={brandLogoFileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/avif"
+                          onChange={handleUploadBrandLogo}
+                          className="hidden"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={logoUploading}
+                          disabled={!isAdmin}
+                          onClick={() => brandLogoFileInputRef.current?.click()}
+                        >
+                          <Upload className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          {lang === 'bn' ? 'লোগো আপলোড' : 'Upload Logo'}
+                        </Button>
+                        {brandLogoInput.trim() && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={!isAdmin}
+                            onClick={() => {
+                              setBrandLogoInput('');
+                              setBrandHideTitle(false);
+                            }}
+                            aria-label={lang === 'bn' ? 'লোগো সরান' : 'Remove logo'}
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {brandLogoInput.trim() && (
+                      <label className="inline-flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer select-none pt-1">
+                        <input
+                          type="checkbox"
+                          checked={brandHideTitle}
+                          onChange={(e) => setBrandHideTitle(e.target.checked)}
+                          disabled={!isAdmin}
+                          className="w-4 h-4 accent-[var(--brand)] rounded cursor-pointer"
+                        />
+                        <span>
+                          {lang === 'bn'
+                            ? 'লোগো দেখালে ব্র্যান্ডের টেক্সট নাম লুকান (শব্দ-লোগোর জন্য)'
+                            : 'Hide brand text when logo image is shown (for wordmark logos)'}
+                        </span>
+                      </label>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    {!isAdmin ? (
+                      <span className="text-xs text-[var(--muted)]">
+                        {lang === 'bn'
+                          ? 'ব্র্যান্ডিং পরিবর্তন করতে অ্যাডমিন অ্যাক্সেস প্রয়োজন।'
+                          : 'Admin role is required to save site branding.'}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="primary"
+                      loading={brandSaving}
+                      disabled={!isAdmin}
+                    >
+                      {lang === 'bn' ? 'ব্র্যান্ডিং সেভ করুন' : 'Save Branding'}
+                    </Button>
+                  </div>
+                </form>
               )}
 
               {/* Site Settings Switches */}

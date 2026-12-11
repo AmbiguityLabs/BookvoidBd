@@ -830,7 +830,7 @@ function MainApp() {
       />
 
       {/* Main Content Area with responsive skeleton fallback */}
-      <main className="flex-1 w-full min-w-0 pt-16 sm:pt-18 pb-24" id="main-content">
+      <main className="flex-1 w-full min-w-0 pt-2 sm:pt-3 pb-24" id="main-content">
         <Suspense
           fallback={
             <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[55vh] flex items-center justify-center">

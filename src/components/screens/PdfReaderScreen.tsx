@@ -44,10 +44,12 @@ import {
 } from 'lucide-react';
 import type {
   Book,
+  NormalizedPoint,
   NormalizedRect,
   PageMark,
   PageMarkColor,
   ReaderPlaylistContext,
+  ShapeKind,
 } from '../../types';
 import {
   CachedStrictRangeTransport,
@@ -86,6 +88,8 @@ import {
   PdfEditingInspector,
   PdfEditingToolbar,
 } from '../reader/PdfEditingEngine';
+import { PdfAppleColorPicker } from '../reader/PdfAppleColorPicker';
+import { PdfSignatureModal } from '../reader/PdfSignatureModal';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -93,7 +97,9 @@ import {
   PROGRESS_DEBOUNCE_MS,
   READER_THEMES,
   ZOOM_STEP,
+  hexToMarkBucket,
   readSavedReaderTheme,
+  resolveMarkHex,
   type EditingTool,
   type FitMode,
   type OutlineItem,
@@ -124,6 +130,14 @@ interface TextSearchHit {
   page: number;
   snippet: string;
 }
+
+type MarkHistoryEntry =
+  | { type: 'create'; mark: PageMark }
+  | { type: 'delete'; mark: PageMark }
+  | { type: 'update'; before: PageMark; after: PageMark };
+
+const SWATCH_STORAGE_KEY = 'ebookbd_apple_swatches_v1';
+const DEFAULT_SAVED_SWATCHES = ['#FFCC00', '#34C759', '#007AFF', '#FF3B30', '#AF52DE', '#1C1C1E'];
 
 export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   book,
@@ -173,11 +187,35 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [progressSaved, setProgressSaved] = useState<boolean>(false);
 
-  // Separate Editing Engine state
+  // Separate Editing Engine state (Apple PencilKit / Notes Markup Layer)
   const [editEngineOpen, setEditEngineOpen] = useState<boolean>(false);
-  const [editingTool, setEditingTool] = useState<EditingTool>('highlight');
-  const [activeHighlightColor, setActiveHighlightColor] = useState<PageMarkColor>('amber');
+  const [editingTool, setEditingTool] = useState<EditingTool>('pen');
+  const [activeShape, setActiveShape] = useState<ShapeKind>('arrow');
+  const [shapeFilled, setShapeFilled] = useState<boolean>(false);
+  const [activeHex, setActiveHex] = useState<string>('#FFCC00');
+  const [activeOpacity, setActiveOpacity] = useState<number>(1);
+  const [activeStrokeW, setActiveStrokeW] = useState<number>(4);
+  const [rulerOpen, setRulerOpen] = useState<boolean>(false);
+  const [smartShapeEnabled, setSmartShapeEnabled] = useState<boolean>(true);
+  const [colorPickerOpen, setColorPickerOpen] = useState<boolean>(false);
+  const [signatureModalOpen, setSignatureModalOpen] = useState<boolean>(false);
+  const [pendingSignaturePaths, setPendingSignaturePaths] = useState<NormalizedPoint[][] | null>(null);
+  const [savedSwatches, setSavedSwatches] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(SWATCH_STORAGE_KEY);
+      if (!raw) return DEFAULT_SAVED_SWATCHES;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SAVED_SWATCHES;
+    } catch {
+      return DEFAULT_SAVED_SWATCHES;
+    }
+  });
+  const [undoStack, setUndoStack] = useState<MarkHistoryEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<MarkHistoryEntry[]>([]);
+  const activeHighlightColor = useMemo(() => hexToMarkBucket(activeHex), [activeHex]);
   const [pageMarks, setPageMarks] = useState<PageMark[]>([]);
+  const pageMarksRef = useRef<PageMark[]>(pageMarks);
+  pageMarksRef.current = pageMarks;
   const [activeInspector, setActiveInspector] = useState<ActiveInspector>(null);
   const [savingMark, setSavingMark] = useState<boolean>(false);
   const [editingDrawerMarkId, setEditingDrawerMarkId] = useState<string | null>(null);
@@ -257,6 +295,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   isSearchOpenRef.current = isSearchOpen;
   const activeInspectorRef = useRef<ActiveInspector>(activeInspector);
   activeInspectorRef.current = activeInspector;
+  const colorPickerOpenRef = useRef<boolean>(colorPickerOpen);
+  colorPickerOpenRef.current = colorPickerOpen;
+  const signatureModalOpenRef = useRef<boolean>(signatureModalOpen);
+  signatureModalOpenRef.current = signatureModalOpen;
   const progressSavedTimerRef = useRef<number | null>(null);
   const markNoticeTimerRef = useRef<number | null>(null);
 
@@ -801,6 +843,14 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
   const handleDismissPopovers = useCallback((): boolean => {
     let closed = false;
+    if (colorPickerOpenRef.current) {
+      setColorPickerOpen(false);
+      closed = true;
+    }
+    if (signatureModalOpenRef.current) {
+      setSignatureModalOpen(false);
+      closed = true;
+    }
     if (isSettingsOpenRef.current) {
       setIsSettingsOpen(false);
       closed = true;
@@ -884,6 +934,52 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   }, [goToPage]);
 
+  const pushMarkHistory = useCallback((entry: MarkHistoryEntry) => {
+    setUndoStack((prev) => [...prev.slice(-39), entry]);
+    setRedoStack([]);
+  }, []);
+
+  const remapMarkId = useCallback((oldId: string, newMark: PageMark) => {
+    const remapEntry = (e: MarkHistoryEntry): MarkHistoryEntry => {
+      if (e.type === 'create' || e.type === 'delete') {
+        return e.mark.id === oldId ? { ...e, mark: newMark } : e;
+      }
+      return {
+        ...e,
+        before: e.before.id === oldId ? newMark : e.before,
+        after: e.after.id === oldId ? newMark : e.after,
+      };
+    };
+    setPageMarks((prev) => prev.map((m) => (m.id === oldId ? newMark : m)));
+    setUndoStack((prev) => prev.map(remapEntry));
+    setRedoStack((prev) => prev.map(remapEntry));
+    setActiveInspector((cur) =>
+      cur && cur.mode === 'highlight' && cur.mark.id === oldId ? { mode: 'highlight', mark: newMark } : cur
+    );
+  }, []);
+
+  const handleAddSavedSwatch = useCallback((hex: string) => {
+    const upper = hex.toUpperCase();
+    setSavedSwatches((prev) => {
+      const next = [upper, ...prev.filter((c) => c.toUpperCase() !== upper)].slice(0, 12);
+      try {
+        localStorage.setItem(SWATCH_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const handleEyedropColor = useCallback(
+    (hex: string) => {
+      const upper = hex.toUpperCase();
+      setActiveHex(upper);
+      handleAddSavedSwatch(upper);
+      setEditingTool('pen');
+      showMarkNotice(upper);
+    },
+    [handleAddSavedSwatch, showMarkNotice]
+  );
+
   // Editing Engine Handlers (zero double-click friction or modal pop-ups)
   const openBookmarkInspector = useCallback(
     async (pageNum: number) => {
@@ -893,6 +989,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       }
       setIsSettingsOpen(false);
       setIsSearchOpen(false);
+      setColorPickerOpen(false);
       setActiveInspector({ mode: 'bookmark', pageNum });
 
       const existing = bookmarksByPage[pageNum] || null;
@@ -915,22 +1012,24 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         try {
           const saved = await upsertPageBookmark(user.id, book.id, pageNum, activeHighlightColor, null);
           setPageMarks((prev) => prev.map((m) => (m.id === tempId ? saved : m)));
+          pushMarkHistory({ type: 'create', mark: saved });
           showMarkNotice(t.reader.markSavedNotice);
         } catch {
           setPageMarks((prev) => prev.filter((m) => m.id !== tempId));
         }
       }
     },
-    [user?.id, openAuthModal, bookmarksByPage, activeHighlightColor, book.id, showMarkNotice, t.reader.markSavedNotice]
+    [user?.id, openAuthModal, bookmarksByPage, activeHighlightColor, book.id, pushMarkHistory, showMarkNotice, t.reader.markSavedNotice]
   );
 
-  const handleCreateHighlight = useCallback(
+  const handleCreateAnnotation = useCallback(
     async (pageNum: number, rect: NormalizedRect) => {
       if (!user?.id) {
         openAuthModal('signin');
         return;
       }
-      const tempId = `temp-hl-${Date.now()}`;
+      const bucketColor = hexToMarkBucket(rect.hex || activeHex);
+      const tempId = `temp-hl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
       const optimistic: PageMark = {
         id: tempId,
@@ -938,46 +1037,98 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         book_id: book.id,
         page_number: pageNum,
         mark_type: 'highlight',
-        color: activeHighlightColor,
+        color: bucketColor,
         note: null,
         rect,
         created_at: now,
         updated_at: now,
       };
       setPageMarks((prev) => [...prev, optimistic]);
+
+      const shouldAutoInspect = rect.kind === 'text' || rect.kind === 'sticky';
+      if (shouldAutoInspect) {
+        setIsSettingsOpen(false);
+        setIsSearchOpen(false);
+        setColorPickerOpen(false);
+        setActiveInspector({ mode: 'highlight', mark: optimistic });
+      }
+      if (rect.kind === 'signature') {
+        setEditingTool('select');
+      }
+
       try {
         const saved = await createPageHighlight(
           user.id,
           book.id,
           pageNum,
-          activeHighlightColor,
+          bucketColor,
           rect,
           null
         );
         setPageMarks((prev) => prev.map((m) => (m.id === tempId ? saved : m)));
-        setIsSettingsOpen(false);
-        setIsSearchOpen(false);
-        setActiveInspector({ mode: 'highlight', mark: saved });
-        showMarkNotice(t.reader.markSavedNotice);
+        setActiveInspector((cur) =>
+          cur && cur.mode === 'highlight' && cur.mark.id === tempId
+            ? { mode: 'highlight', mark: saved }
+            : cur
+        );
+        pushMarkHistory({ type: 'create', mark: saved });
       } catch {
         setPageMarks((prev) => prev.filter((m) => m.id !== tempId));
-        showMarkNotice(lang === 'bn' ? 'হাইলাইট সেভ হয়নি' : 'Could not save highlight');
+        setActiveInspector((cur) =>
+          cur && cur.mode === 'highlight' && cur.mark.id === tempId ? null : cur
+        );
+        showMarkNotice(lang === 'bn' ? 'মার্ক সংরক্ষণ হয়নি' : 'Could not save mark');
       }
     },
-    [user?.id, openAuthModal, book.id, activeHighlightColor, showMarkNotice, t.reader.markSavedNotice, lang]
+    [user?.id, openAuthModal, activeHex, book.id, pushMarkHistory, showMarkNotice, lang]
   );
 
   const handleSelectMark = useCallback((mark: PageMark) => {
     setIsSettingsOpen(false);
     setIsSearchOpen(false);
+    setColorPickerOpen(false);
     setActiveInspector({ mode: 'highlight', mark });
   }, []);
 
-  const handleSaveInspector = async (nextColor: PageMarkColor, nextNote: string) => {
+  const handleMoveMark = useCallback(
+    async (mark: PageMark, nextRect: NormalizedRect) => {
+      if (!user?.id) return;
+      const optimistic: PageMark = { ...mark, rect: nextRect };
+      setPageMarks((prev) => prev.map((m) => (m.id === mark.id ? optimistic : m)));
+      setActiveInspector((cur) =>
+        cur && cur.mode === 'highlight' && cur.mark.id === mark.id
+          ? { mode: 'highlight', mark: optimistic }
+          : cur
+      );
+      try {
+        const updated = await updatePageMark(user.id, book.id, mark.id, { rect: nextRect });
+        setPageMarks((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        pushMarkHistory({ type: 'update', before: mark, after: updated });
+      } catch {
+        setPageMarks((prev) => prev.map((m) => (m.id === mark.id ? mark : m)));
+        showMarkNotice(lang === 'bn' ? 'সরানো যায়নি' : 'Could not move mark');
+      }
+    },
+    [user?.id, book.id, pushMarkHistory, showMarkNotice, lang]
+  );
+
+  const handleSaveInspector = async (
+    nextColor: PageMarkColor,
+    nextNote: string,
+    patch?: {
+      hex?: string;
+      text?: string;
+      fontSize?: number;
+      bold?: boolean;
+      italic?: boolean;
+      filled?: boolean;
+    }
+  ) => {
     if (!user?.id || !activeInspector) return;
     setSavingMark(true);
     try {
       if (activeInspector.mode === 'bookmark') {
+        const prevMark = bookmarksByPage[activeInspector.pageNum] || null;
         const saved = await upsertPageBookmark(
           user.id,
           book.id,
@@ -996,14 +1147,33 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           }
           return [...prev, saved];
         });
+        if (prevMark) {
+          pushMarkHistory({ type: 'update', before: prevMark, after: saved });
+        }
         setActiveInspector(null);
         showMarkNotice(t.reader.markSavedNotice);
       } else {
-        const updated = await updatePageMark(user.id, book.id, activeInspector.mark.id, {
-          color: nextColor,
+        const target =
+          pageMarksRef.current.find((m) => m.id === activeInspector.mark.id) || activeInspector.mark;
+        const nextRect: NormalizedRect | null = target.rect
+          ? {
+              ...target.rect,
+              ...(patch?.hex ? { hex: patch.hex } : {}),
+              ...(patch?.text !== undefined ? { text: patch.text } : {}),
+              ...(patch?.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+              ...(patch?.bold !== undefined ? { bold: patch.bold } : {}),
+              ...(patch?.italic !== undefined ? { italic: patch.italic } : {}),
+              ...(patch?.filled !== undefined ? { filled: patch.filled } : {}),
+            }
+          : null;
+        const resolvedColor = patch?.hex ? hexToMarkBucket(patch.hex) : nextColor;
+        const updated = await updatePageMark(user.id, book.id, target.id, {
+          color: resolvedColor,
           note: nextNote,
+          ...(nextRect ? { rect: nextRect } : {}),
         });
         setPageMarks((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        pushMarkHistory({ type: 'update', before: target, after: updated });
         setActiveInspector(null);
         showMarkNotice(t.reader.markSavedNotice);
       }
@@ -1014,29 +1184,98 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     }
   };
 
-  const handleDeleteMarkInstant = async (target: PageMark) => {
-    if (!user?.id) return;
-    setSavingMark(true);
-    setPageMarks((prev) => prev.filter((m) => m.id !== target.id));
-    if (
-      activeInspector &&
-      ((activeInspector.mode === 'highlight' && activeInspector.mark.id === target.id) ||
-        (activeInspector.mode === 'bookmark' &&
-          target.mark_type === 'bookmark' &&
-          activeInspector.pageNum === target.page_number))
-    ) {
-      setActiveInspector(null);
-    }
+  const handleDeleteMarkInstant = useCallback(
+    async (target: PageMark) => {
+      if (!user?.id) return;
+      if (!pageMarksRef.current.some((m) => m.id === target.id)) return;
+      setSavingMark(true);
+      setPageMarks((prev) => prev.filter((m) => m.id !== target.id));
+      if (
+        activeInspectorRef.current &&
+        ((activeInspectorRef.current.mode === 'highlight' &&
+          activeInspectorRef.current.mark.id === target.id) ||
+          (activeInspectorRef.current.mode === 'bookmark' &&
+            target.mark_type === 'bookmark' &&
+            activeInspectorRef.current.pageNum === target.page_number))
+      ) {
+        setActiveInspector(null);
+      }
+      try {
+        await deletePageMark(user.id, book.id, target.id);
+        pushMarkHistory({ type: 'delete', mark: target });
+        showMarkNotice(t.reader.markDeletedNotice);
+      } catch {
+        setPageMarks((prev) => [...prev, target]);
+        showMarkNotice(lang === 'bn' ? 'মুছে ফেলা যায়নি' : 'Could not delete mark');
+      } finally {
+        setSavingMark(false);
+      }
+    },
+    [user?.id, book.id, pushMarkHistory, showMarkNotice, t.reader.markDeletedNotice, lang]
+  );
+
+  const handleUndo = useCallback(async () => {
+    if (!user?.id || undoStack.length === 0) return;
+    const entry = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev.slice(-39), entry]);
+
     try {
-      await deletePageMark(user.id, book.id, target.id);
-      showMarkNotice(t.reader.markDeletedNotice);
+      if (entry.type === 'create') {
+        setPageMarks((prev) => prev.filter((m) => m.id !== entry.mark.id));
+        if (activeInspectorRef.current?.mode === 'highlight' && activeInspectorRef.current.mark.id === entry.mark.id) {
+          setActiveInspector(null);
+        }
+        await deletePageMark(user.id, book.id, entry.mark.id);
+      } else if (entry.type === 'delete') {
+        const m = entry.mark;
+        setPageMarks((prev) => [...prev, m]);
+        const saved = m.rect
+          ? await createPageHighlight(user.id, book.id, m.page_number, m.color, m.rect, m.note)
+          : await upsertPageBookmark(user.id, book.id, m.page_number, m.color, m.note);
+        remapMarkId(m.id, saved);
+      } else {
+        setPageMarks((prev) => prev.map((m) => (m.id === entry.after.id ? entry.before : m)));
+        await updatePageMark(user.id, book.id, entry.before.id, {
+          color: entry.before.color,
+          note: entry.before.note || '',
+          ...(entry.before.rect ? { rect: entry.before.rect } : {}),
+        });
+      }
     } catch {
-      setPageMarks((prev) => [...prev, target]);
-      showMarkNotice(lang === 'bn' ? 'মুছে ফেলা যায়নি' : 'Could not delete mark');
-    } finally {
-      setSavingMark(false);
+      showMarkNotice(lang === 'bn' ? 'আনডু করা যায়নি' : 'Undo failed');
     }
-  };
+  }, [user?.id, undoStack, book.id, remapMarkId, showMarkNotice, lang]);
+
+  const handleRedo = useCallback(async () => {
+    if (!user?.id || redoStack.length === 0) return;
+    const entry = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev.slice(-39), entry]);
+
+    try {
+      if (entry.type === 'create') {
+        const m = entry.mark;
+        setPageMarks((prev) => [...prev, m]);
+        const saved = m.rect
+          ? await createPageHighlight(user.id, book.id, m.page_number, m.color, m.rect, m.note)
+          : await upsertPageBookmark(user.id, book.id, m.page_number, m.color, m.note);
+        remapMarkId(m.id, saved);
+      } else if (entry.type === 'delete') {
+        setPageMarks((prev) => prev.filter((m) => m.id !== entry.mark.id));
+        await deletePageMark(user.id, book.id, entry.mark.id);
+      } else {
+        setPageMarks((prev) => prev.map((m) => (m.id === entry.before.id ? entry.after : m)));
+        await updatePageMark(user.id, book.id, entry.after.id, {
+          color: entry.after.color,
+          note: entry.after.note || '',
+          ...(entry.after.rect ? { rect: entry.after.rect } : {}),
+        });
+      }
+    } catch {
+      showMarkNotice(lang === 'bn' ? 'রিডু করা যায়নি' : 'Redo failed');
+    }
+  }, [user?.id, redoStack, book.id, remapMarkId, showMarkNotice, lang]);
 
   const handleSaveDrawerNote = async (mark: PageMark) => {
     if (!user?.id) return;
@@ -1148,8 +1387,21 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && editEngineOpen && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) void handleRedo();
+        else void handleUndo();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && editEngineOpen && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        void handleRedo();
+        return;
+      }
       if (e.key === 'Escape') {
-        if (isSettingsOpen) setIsSettingsOpen(false);
+        if (signatureModalOpen) setSignatureModalOpen(false);
+        else if (colorPickerOpen) setColorPickerOpen(false);
+        else if (isSettingsOpen) setIsSettingsOpen(false);
         else if (isSearchOpen) {
           searchCancelRef.current = true;
           setSearching(false);
@@ -1189,6 +1441,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   }, [
     stepPage,
     onClose,
+    signatureModalOpen,
+    colorPickerOpen,
     isSettingsOpen,
     isSearchOpen,
     activeInspector,
@@ -1199,17 +1453,22 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     rotatePage,
     rotateAllPages,
     toggleFullscreen,
+    handleUndo,
+    handleRedo,
   ]);
 
   const showEditToolbar =
     loadingStage === 'ready' &&
     editEngineOpen &&
     chromeVisible &&
+    !activeInspector &&
     !isSettingsOpen &&
     !isSearchOpen &&
     (isRevealingReader || !isOpeningOverlayVisible);
-  const highlightBrushActive =
-    loadingStage === 'ready' && editEngineOpen && editingTool === 'highlight' && !isSettingsOpen;
+  const effectiveEditingTool: EditingTool =
+    loadingStage === 'ready' && editEngineOpen && !isSettingsOpen && !colorPickerOpen && !signatureModalOpen
+      ? editingTool
+      : 'select';
   const popoverTopCls = showEditToolbar ? 'top-[6.25rem]' : 'top-14';
   const hasAnyRotation = rotation !== 0 || Object.keys(pageRotations).length > 0;
   const currentPageEffectiveRot = (((rotation + (pageRotations[currentPage] || 0)) % 360) as PageRotation);
@@ -1379,15 +1638,17 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     setIsSettingsOpen(false);
                     setIsSearchOpen(false);
                     setIsTocOpen(false);
+                    setColorPickerOpen(false);
+                    setSignatureModalOpen(false);
                   }}
-                  aria-label={lang === 'bn' ? 'হাইলাইট ও নোট' : 'Annotate'}
-                  title={lang === 'bn' ? 'হাইলাইট ও নোট' : 'Annotate'}
+                  aria-label={lang === 'bn' ? 'মার্কআপ এডিটর' : 'Markup Editor'}
+                  title={lang === 'bn' ? 'মার্কআপ এডিটর' : 'Markup Editor'}
                   aria-pressed={editEngineOpen}
                   className={`w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
                     editEngineOpen ? activeIconCls : palette.hoverBg
                   }`}
                 >
-                  <Highlighter className="w-4 h-4" />
+                  <Pencil className="w-4 h-4" />
                 </button>
 
                 <button
@@ -1399,6 +1660,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                       setIsTocOpen(false);
                       setIsSearchOpen(false);
                       setActiveInspector(null);
+                      setColorPickerOpen(false);
+                      setSignatureModalOpen(false);
                     }
                   }}
                   aria-label={lang === 'bn' ? 'পড়ার সেটিংস' : 'Display settings'}
@@ -1434,28 +1697,56 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </div>
         </header>
 
-        {/* Docked Separate Editing Engine Hairline Strip */}
+        {/* Docked Separate Apple PencilKit Editing Strip */}
         <PdfEditingToolbar
           visible={showEditToolbar}
           tool={editingTool}
-          activeColor={activeHighlightColor}
+          activeShape={activeShape}
+          shapeFilled={shapeFilled}
+          activeHex={activeHex}
+          activeOpacity={activeOpacity}
+          activeStrokeW={activeStrokeW}
+          rulerOpen={rulerOpen}
+          smartShapeEnabled={smartShapeEnabled}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
           currentPageBookmark={currentPageBookmark}
           totalMarksCount={pageMarks.length}
           lang={lang}
           palette={palette}
           formatNumber={formatNumber}
-          onSetTool={setEditingTool}
-          onSetColor={setActiveHighlightColor}
+          onUndo={() => void handleUndo()}
+          onRedo={() => void handleRedo()}
+          onSetTool={(nextTool) => {
+            setEditingTool(nextTool);
+            if (nextTool === 'marker' && activeOpacity === 1) {
+              setActiveOpacity(0.45);
+            } else if ((nextTool === 'pen' || nextTool === 'fountain') && activeOpacity < 0.6) {
+              setActiveOpacity(1);
+            }
+          }}
+          onSelectShape={(shape) => {
+            setActiveShape(shape);
+            setEditingTool('shape');
+          }}
+          onToggleShapeFilled={() => setShapeFilled((v) => !v)}
+          onToggleRuler={() => setRulerOpen((v) => !v)}
+          onToggleSmartShape={() => setSmartShapeEnabled((v) => !v)}
+          onOpenColorPicker={() => setColorPickerOpen((v) => !v)}
+          onOpenSignature={() => setSignatureModalOpen(true)}
           onTogglePageBookmark={() => openBookmarkInspector(currentPage)}
           onOpenMarksList={() => {
             setTocTab('marks');
             setIsTocOpen(true);
             setIsSettingsOpen(false);
             setIsSearchOpen(false);
+            setColorPickerOpen(false);
           }}
           onClose={() => {
             setEditEngineOpen(false);
             setActiveInspector(null);
+            setColorPickerOpen(false);
+            setSignatureModalOpen(false);
           }}
         />
 
@@ -1990,7 +2281,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   </div>
                 ) : (
                   sortedMarks.map((mark) => {
-                    const tok = PAGE_MARK_COLOR_TOKENS[mark.color] || PAGE_MARK_COLOR_TOKENS.amber;
+                    const markHex = resolveMarkHex(mark);
                     const isEditing = editingDrawerMarkId === mark.id;
 
                     return (
@@ -2008,7 +2299,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                             className="flex-1 min-w-0 text-left flex items-start gap-2 cursor-pointer"
                           >
                             <span
-                              className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${tok.swatchClass}`}
+                              className="w-2.5 h-2.5 rounded-full mt-1 shrink-0 border border-black/15"
+                              style={{ backgroundColor: markHex }}
                             />
                             <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                               <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -2023,9 +2315,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                                     : `Page ${formatNumber(mark.page_number)}`}
                                 </span>
                               </div>
-                              {mark.note && !isEditing && (
+                              {(mark.rect?.text || mark.note) && !isEditing && (
                                 <p className={`text-xs leading-snug break-words ${palette.muted}`}>
-                                  {mark.note}
+                                  {mark.rect?.text || mark.note}
                                 </p>
                               )}
                             </div>
@@ -2228,14 +2520,24 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               }}
               bookmarksByPage={bookmarksByPage}
               highlightsByPage={highlightsByPage}
-              highlightBrushActive={highlightBrushActive}
-              activeHighlightColor={activeHighlightColor}
+              editingTool={effectiveEditingTool}
+              activeShape={activeShape}
+              shapeFilled={shapeFilled}
+              activeHex={activeHex}
+              activeOpacity={activeOpacity}
+              activeStrokeW={activeStrokeW}
+              smartShapeEnabled={smartShapeEnabled}
+              rulerOpen={rulerOpen}
+              pendingSignaturePaths={pendingSignaturePaths}
               selectedMarkId={
                 activeInspector?.mode === 'highlight' ? activeInspector.mark.id : null
               }
               onSelectMark={handleSelectMark}
               onBookmarkRibbonClick={(p) => openBookmarkInspector(p)}
-              onCreateHighlight={handleCreateHighlight}
+              onCreateAnnotation={handleCreateAnnotation}
+              onDeleteMark={handleDeleteMarkInstant}
+              onMoveMark={handleMoveMark}
+              onEyedropColor={handleEyedropColor}
             />
           </div>
         ) : (
@@ -2361,6 +2663,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   : activeInspector.mark
               }
               defaultColor={activeHighlightColor}
+              defaultHex={activeHex}
               saving={savingMark}
               lang={lang}
               palette={palette}
@@ -2371,7 +2674,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               onClose={() => setActiveInspector(null)}
             />
           </div>
-        ) : !isSettingsOpen ? (
+        ) : !isSettingsOpen && !editEngineOpen ? (
           <footer
             style={{ touchAction: 'manipulation' }}
             className={`fixed bottom-0 inset-x-0 z-30 border-t transition-transform duration-200 ${palette.barBg} ${palette.border} ${
@@ -2502,6 +2805,51 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           </footer>
         ) : null
       )}
+
+      {/* Apple iPadOS Color Picker & Stroke Sheet */}
+      <PdfAppleColorPicker
+        open={colorPickerOpen}
+        hex={activeHex}
+        opacity={activeOpacity}
+        strokeWidth={activeStrokeW}
+        showStrokeControls={
+          editingTool === 'pen' ||
+          editingTool === 'fountain' ||
+          editingTool === 'pencil' ||
+          editingTool === 'marker' ||
+          editingTool === 'crayon' ||
+          editingTool === 'shape'
+        }
+        savedSwatches={savedSwatches}
+        lang={lang}
+        palette={palette}
+        onChangeHex={setActiveHex}
+        onChangeOpacity={setActiveOpacity}
+        onChangeStrokeWidth={setActiveStrokeW}
+        onAddSavedSwatch={handleAddSavedSwatch}
+        onStartEyedropper={() => {
+          setEditingTool('eyedropper');
+          showMarkNotice(lang === 'bn' ? 'রঙ নিতে পৃষ্ঠায় ট্যাপ করুন' : 'Tap page to pick color');
+        }}
+        onClose={() => setColorPickerOpen(false)}
+      />
+
+      {/* Apple Notes / Preview Signature Pad Modal */}
+      <PdfSignatureModal
+        open={signatureModalOpen}
+        inkHex={activeHex === '#FFCC00' ? '#1C1C1E' : activeHex}
+        lang={lang}
+        palette={palette}
+        onSelectSignature={(paths) => {
+          setPendingSignaturePaths(paths);
+          setSignatureModalOpen(false);
+          setEditingTool('signature');
+          showMarkNotice(
+            lang === 'bn' ? 'স্বাক্ষর বসাতে পৃষ্ঠায় ট্যাপ করুন' : 'Tap page to place signature'
+          );
+        }}
+        onClose={() => setSignatureModalOpen(false)}
+      />
     </div>
   );
 };

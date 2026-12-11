@@ -153,6 +153,29 @@ export interface Bookmark {
 export type PageMarkType = 'bookmark' | 'highlight';
 export type PageMarkColor = 'amber' | 'emerald' | 'sky' | 'rose';
 
+export type PdfAnnotationKind =
+  | 'highlight'
+  | 'stroke'
+  | 'shape'
+  | 'text'
+  | 'sticky'
+  | 'signature';
+
+export type PenStyle = 'pen' | 'fountain' | 'pencil' | 'marker' | 'crayon';
+
+export type ShapeKind =
+  | 'line'
+  | 'arrow'
+  | 'double-arrow'
+  | 'rect'
+  | 'rounded-rect'
+  | 'circle'
+  | 'triangle'
+  | 'star'
+  | 'callout';
+
+export type NormalizedPoint = [number, number];
+
 export interface NormalizedRect {
   /** Normalized horizontal offset (0..1) in unrotated rotation=0 base page coordinates */
   x: number;
@@ -162,6 +185,25 @@ export interface NormalizedRect {
   w: number;
   /** Normalized height (0..1) in unrotated rotation=0 base page coordinates */
   h: number;
+  /** Rich vector annotation payload persisted inside page_marks.rect JSONB */
+  v?: 2;
+  kind?: PdfAnnotationKind;
+  pen?: PenStyle;
+  shape?: ShapeKind;
+  hex?: string;
+  opacity?: number;
+  strokeW?: number;
+  filled?: boolean;
+  points?: NormalizedPoint[];
+  paths?: NormalizedPoint[][];
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface PageMark {

@@ -1111,16 +1111,63 @@ export async function isBookmarked(userId: string, bookId: string): Promise<bool
  */
 function normalizeRectPayload(rect: NormalizedRect): NormalizedRect {
   const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+  const round4 = (v: number) => Number(clamp01(v).toFixed(4));
   const x = clamp01(rect.x);
   const y = clamp01(rect.y);
-  const w = clamp01(Math.min(1 - x, Math.max(0.01, rect.w)));
-  const h = clamp01(Math.min(1 - y, Math.max(0.01, rect.h)));
-  return {
+  const w = clamp01(Math.min(1 - x, Math.max(0.004, rect.w)));
+  const h = clamp01(Math.min(1 - y, Math.max(0.004, rect.h)));
+  const base: NormalizedRect = {
     x: Number(x.toFixed(4)),
     y: Number(y.toFixed(4)),
     w: Number(w.toFixed(4)),
     h: Number(h.toFixed(4)),
   };
+
+  if (rect.kind && rect.kind !== 'highlight') {
+    base.v = 2;
+    base.kind = rect.kind;
+  } else if (rect.v === 2) {
+    base.v = 2;
+    base.kind = 'highlight';
+  }
+  if (rect.pen) base.pen = rect.pen;
+  if (rect.shape) base.shape = rect.shape;
+  if (typeof rect.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(rect.hex)) {
+    base.hex = rect.hex.toUpperCase();
+  }
+  if (typeof rect.opacity === 'number' && Number.isFinite(rect.opacity)) {
+    base.opacity = Number(Math.max(0.08, Math.min(1, rect.opacity)).toFixed(2));
+  }
+  if (typeof rect.strokeW === 'number' && Number.isFinite(rect.strokeW)) {
+    base.strokeW = Number(Math.max(0.5, Math.min(28, rect.strokeW)).toFixed(1));
+  }
+  if (typeof rect.filled === 'boolean') base.filled = rect.filled;
+  if (typeof rect.x1 === 'number') base.x1 = round4(rect.x1);
+  if (typeof rect.y1 === 'number') base.y1 = round4(rect.y1);
+  if (typeof rect.x2 === 'number') base.x2 = round4(rect.x2);
+  if (typeof rect.y2 === 'number') base.y2 = round4(rect.y2);
+  if (Array.isArray(rect.points) && rect.points.length > 0) {
+    base.points = rect.points
+      .slice(0, 260)
+      .map((pt) => [round4(pt[0]), round4(pt[1])] as [number, number]);
+  }
+  if (Array.isArray(rect.paths) && rect.paths.length > 0) {
+    base.paths = rect.paths
+      .slice(0, 48)
+      .map((path) =>
+        path.slice(0, 140).map((pt) => [round4(pt[0]), round4(pt[1])] as [number, number])
+      );
+  }
+  if (typeof rect.text === 'string') {
+    base.text = rect.text.slice(0, 1200);
+  }
+  if (typeof rect.fontSize === 'number' && Number.isFinite(rect.fontSize)) {
+    base.fontSize = Math.max(8, Math.min(64, Math.round(rect.fontSize)));
+  }
+  if (typeof rect.bold === 'boolean') base.bold = rect.bold;
+  if (typeof rect.italic === 'boolean') base.italic = rect.italic;
+
+  return base;
 }
 
 export async function getBookPageMarks(userId: string, bookId: string): Promise<PageMark[]> {

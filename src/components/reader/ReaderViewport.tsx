@@ -18,7 +18,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { NormalizedRect, PageMark, PageMarkColor } from '../../types';
+import type {
+  NormalizedPoint,
+  NormalizedRect,
+  PageMark,
+  ShapeKind,
+} from '../../types';
 import { PdfPageSlot } from './PdfPageSlot';
 import type { PdfRenderQueue } from './PdfRenderQueue';
 import {
@@ -28,6 +33,7 @@ import {
   MIN_ZOOM,
   PAGE_GAP_PX,
   getReaderPerfProfile,
+  type EditingTool,
   type FitMode,
   type PageRotation,
   type ReaderTheme,
@@ -63,12 +69,22 @@ interface ReaderViewportProps {
   onPagePainted?: (pageNum: number) => void;
   bookmarksByPage?: Record<number, PageMark>;
   highlightsByPage?: Record<number, PageMark[]>;
-  highlightBrushActive?: boolean;
-  activeHighlightColor?: PageMarkColor;
+  editingTool?: EditingTool;
+  activeShape?: ShapeKind;
+  shapeFilled?: boolean;
+  activeHex?: string;
+  activeOpacity?: number;
+  activeStrokeW?: number;
+  smartShapeEnabled?: boolean;
+  rulerOpen?: boolean;
+  pendingSignaturePaths?: NormalizedPoint[][] | null;
   selectedMarkId?: string | null;
   onSelectMark?: (mark: PageMark) => void;
   onBookmarkRibbonClick?: (pageNum: number) => void;
-  onCreateHighlight?: (pageNum: number, rect: NormalizedRect) => void;
+  onCreateAnnotation?: (pageNum: number, rect: NormalizedRect) => void;
+  onDeleteMark?: (mark: PageMark) => void;
+  onMoveMark?: (mark: PageMark, nextRect: NormalizedRect) => void;
+  onEyedropColor?: (hex: string) => void;
 }
 
 interface PendingHandoff {
@@ -136,12 +152,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onPagePainted,
       bookmarksByPage = {},
       highlightsByPage = {},
-      highlightBrushActive = false,
-      activeHighlightColor = 'amber',
+      editingTool = 'select',
+      activeShape = 'arrow',
+      shapeFilled = false,
+      activeHex = '#FFCC00',
+      activeOpacity = 1,
+      activeStrokeW = 4,
+      smartShapeEnabled = true,
+      rulerOpen = false,
+      pendingSignaturePaths = null,
       selectedMarkId = null,
       onSelectMark,
       onBookmarkRibbonClick,
-      onCreateHighlight,
+      onCreateAnnotation,
+      onDeleteMark,
+      onMoveMark,
+      onEyedropColor,
     },
     ref
   ) => {
@@ -260,8 +286,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const isSpreadActive = viewMode === 'spread' && containerSize.w >= 768;
     const isSpreadRef = useRef(isSpreadActive);
     isSpreadRef.current = isSpreadActive;
-    const highlightBrushRef = useRef(highlightBrushActive);
-    highlightBrushRef.current = highlightBrushActive;
+    const markupCaptureActive = editingTool !== 'select';
+    const markupCaptureRef = useRef(markupCaptureActive);
+    markupCaptureRef.current = markupCaptureActive;
 
     const spreadLeftPage =
       isSpreadActive && currentPage > 1
@@ -910,7 +937,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     };
 
     const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (highlightBrushRef.current) return;
+      if (markupCaptureRef.current) return;
       if (Date.now() < ignoreClicksUntilRef.current) return;
       const down = pointerDownRef.current;
       pointerDownRef.current = null;
@@ -985,7 +1012,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         onTouchStart={(e) => {
           if (
             isPinchingRef.current ||
-            highlightBrushActive ||
+            markupCaptureActive ||
             viewMode === 'scroll' ||
             e.touches.length !== 1 ||
             zoomRef.current > 1.05
@@ -1001,7 +1028,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         onTouchEnd={(e) => {
           if (
             isPinchingRef.current ||
-            highlightBrushActive ||
+            markupCaptureActive ||
             viewMode === 'scroll' ||
             !singleSwipeStartRef.current ||
             e.changedTouches.length !== 1 ||
@@ -1059,12 +1086,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   onMeasureAspect={handleMeasureAspect}
                   pageBookmark={bookmarksByPage[p] || null}
                   pageHighlights={highlightsByPage[p]}
-                  highlightBrushActive={highlightBrushActive}
-                  activeHighlightColor={activeHighlightColor}
+                  editingTool={editingTool}
+                  activeShape={activeShape}
+                  shapeFilled={shapeFilled}
+                  activeHex={activeHex}
+                  activeOpacity={activeOpacity}
+                  activeStrokeW={activeStrokeW}
+                  smartShapeEnabled={smartShapeEnabled}
+                  rulerOpen={rulerOpen}
+                  pendingSignaturePaths={pendingSignaturePaths}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}
                   onBookmarkRibbonClick={onBookmarkRibbonClick}
-                  onCreateHighlight={onCreateHighlight}
+                  onCreateAnnotation={onCreateAnnotation}
+                  onDeleteMark={onDeleteMark}
+                  onMoveMark={onMoveMark}
+                  onEyedropColor={onEyedropColor}
                 />
               );
             })
@@ -1088,12 +1125,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 onMeasureAspect={handleMeasureAspect}
                 pageBookmark={bookmarksByPage[spreadLeftPage] || null}
                 pageHighlights={highlightsByPage[spreadLeftPage]}
-                highlightBrushActive={highlightBrushActive}
-                activeHighlightColor={activeHighlightColor}
+                editingTool={editingTool}
+                activeShape={activeShape}
+                shapeFilled={shapeFilled}
+                activeHex={activeHex}
+                activeOpacity={activeOpacity}
+                activeStrokeW={activeStrokeW}
+                smartShapeEnabled={smartShapeEnabled}
+                rulerOpen={rulerOpen}
+                pendingSignaturePaths={pendingSignaturePaths}
                 selectedMarkId={selectedMarkId}
                 onSelectMark={onSelectMark}
                 onBookmarkRibbonClick={onBookmarkRibbonClick}
-                onCreateHighlight={onCreateHighlight}
+                onCreateAnnotation={onCreateAnnotation}
+                onDeleteMark={onDeleteMark}
+                onMoveMark={onMoveMark}
+                onEyedropColor={onEyedropColor}
               />
               {spreadRightPage && (
                 <PdfPageSlot
@@ -1114,12 +1161,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   onMeasureAspect={handleMeasureAspect}
                   pageBookmark={bookmarksByPage[spreadRightPage] || null}
                   pageHighlights={highlightsByPage[spreadRightPage]}
-                  highlightBrushActive={highlightBrushActive}
-                  activeHighlightColor={activeHighlightColor}
+                  editingTool={editingTool}
+                  activeShape={activeShape}
+                  shapeFilled={shapeFilled}
+                  activeHex={activeHex}
+                  activeOpacity={activeOpacity}
+                  activeStrokeW={activeStrokeW}
+                  smartShapeEnabled={smartShapeEnabled}
+                  rulerOpen={rulerOpen}
+                  pendingSignaturePaths={pendingSignaturePaths}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}
                   onBookmarkRibbonClick={onBookmarkRibbonClick}
-                  onCreateHighlight={onCreateHighlight}
+                  onCreateAnnotation={onCreateAnnotation}
+                  onDeleteMark={onDeleteMark}
+                  onMoveMark={onMoveMark}
+                  onEyedropColor={onEyedropColor}
                 />
               )}
             </>

@@ -2,15 +2,46 @@
  * Shared types, theme tokens, and adaptive performance limits for the PDF reader.
  */
 
-import type { NormalizedRect, PageMarkColor } from '../../types';
+import type {
+  NormalizedPoint,
+  NormalizedRect,
+  PageMark,
+  PageMarkColor,
+  PenStyle,
+  ShapeKind,
+} from '../../types';
 
 export type ReaderTheme = 'paper' | 'sepia' | 'slate' | 'night';
 export type ViewMode = 'scroll' | 'single' | 'spread';
 export type FitMode = 'width' | 'page';
 export type PageRotation = 0 | 90 | 180 | 270;
-export type EditingTool = 'select' | 'highlight';
+
+export type EditingTool =
+  | 'select'
+  | 'lasso'
+  | 'pen'
+  | 'fountain'
+  | 'pencil'
+  | 'marker'
+  | 'crayon'
+  | 'highlight'
+  | 'eraser'
+  | 'shape'
+  | 'text'
+  | 'sticky'
+  | 'signature'
+  | 'eyedropper';
 
 export const PAGE_MARK_COLORS: PageMarkColor[] = ['amber', 'emerald', 'sky', 'rose'];
+
+/** Curated 30-swatch Apple Notes & Markup Grid Palette */
+export const APPLE_GRID_COLORS: string[] = [
+  '#1C1C1E', '#48484A', '#8E8E93', '#C7C7CC', '#FFFFFF', '#FF3B30',
+  '#FF6B6B', '#FF9500', '#FFCC00', '#FFD60A', '#34C759', '#30D158',
+  '#00C7BE', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#FF2D55',
+  '#A2845E', '#AC8E68', '#8B5E3C', '#0F5E54', '#1E3A8A', '#7C2D12',
+  '#FDE68A', '#A7F3D0', '#BAE6FD', '#FECDD3', '#DDD6FE', '#FED7AA',
+];
 
 export interface PageMarkColorToken {
   labelBn: string;
@@ -21,6 +52,7 @@ export interface PageMarkColorToken {
   fillLight: string;
   fillDark: string;
   ringClass: string;
+  defaultHex: string;
 }
 
 export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> = {
@@ -33,6 +65,7 @@ export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> =
     fillLight: 'rgba(251, 191, 36, 0.34)',
     fillDark: 'rgba(251, 191, 36, 0.26)',
     ringClass: 'ring-amber-500 border-amber-500',
+    defaultHex: '#FFCC00',
   },
   emerald: {
     labelBn: 'সবুজ',
@@ -43,6 +76,7 @@ export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> =
     fillLight: 'rgba(52, 211, 153, 0.30)',
     fillDark: 'rgba(52, 211, 153, 0.24)',
     ringClass: 'ring-emerald-500 border-emerald-500',
+    defaultHex: '#34C759',
   },
   sky: {
     labelBn: 'আকাশি',
@@ -53,6 +87,7 @@ export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> =
     fillLight: 'rgba(56, 189, 248, 0.30)',
     fillDark: 'rgba(56, 189, 248, 0.24)',
     ringClass: 'ring-sky-500 border-sky-500',
+    defaultHex: '#007AFF',
   },
   rose: {
     labelBn: 'গোলাপি',
@@ -63,8 +98,77 @@ export const PAGE_MARK_COLOR_TOKENS: Record<PageMarkColor, PageMarkColorToken> =
     fillLight: 'rgba(251, 113, 133, 0.30)',
     fillDark: 'rgba(251, 113, 133, 0.24)',
     ringClass: 'ring-rose-500 border-rose-500',
+    defaultHex: '#FF3B30',
   },
 };
+
+export function hexToMarkBucket(hex: string): PageMarkColor {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 'amber';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 'amber';
+  if (g >= r && g >= b) return g - b > 35 && r > 150 ? 'amber' : 'emerald';
+  if (b >= r && b >= g) return 'sky';
+  if (r > g + 55 && r > b + 45) return g > 140 ? 'amber' : 'rose';
+  if (r >= b && g >= b) return 'amber';
+  return 'rose';
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(255, 204, 0, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0.05, Math.min(1, alpha)).toFixed(2)})`;
+}
+
+export function resolveMarkHex(mark: Pick<PageMark, 'color' | 'rect'> | null | undefined): string {
+  const hex = mark?.rect?.hex;
+  if (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex)) {
+    return hex.toUpperCase();
+  }
+  const token = mark?.color ? PAGE_MARK_COLOR_TOKENS[mark.color] : PAGE_MARK_COLOR_TOKENS.amber;
+  return token?.defaultHex || '#FFCC00';
+}
+
+export function isFreehandPenTool(tool: EditingTool): tool is PenStyle {
+  return (
+    tool === 'pen' ||
+    tool === 'fountain' ||
+    tool === 'pencil' ||
+    tool === 'marker' ||
+    tool === 'crayon'
+  );
+}
+
+export function isDrawableTool(tool: EditingTool): boolean {
+  return (
+    isFreehandPenTool(tool) ||
+    tool === 'highlight' ||
+    tool === 'shape' ||
+    tool === 'eraser' ||
+    tool === 'lasso'
+  );
+}
+
+export function fromBasePoint(pt: NormalizedPoint, rotation: PageRotation): NormalizedPoint {
+  const [x, y] = pt;
+  if (rotation === 90) return [Math.max(0, 1 - y), x];
+  if (rotation === 180) return [Math.max(0, 1 - x), Math.max(0, 1 - y)];
+  if (rotation === 270) return [y, Math.max(0, 1 - x)];
+  return pt;
+}
+
+export function toBasePoint(pt: NormalizedPoint, rotation: PageRotation): NormalizedPoint {
+  const [x, y] = pt;
+  if (rotation === 90) return [y, Math.max(0, 1 - x)];
+  if (rotation === 180) return [Math.max(0, 1 - x), Math.max(0, 1 - y)];
+  if (rotation === 270) return [Math.max(0, 1 - y), x];
+  return pt;
+}
 
 /** Transform an unrotated (rotation=0) normalized rect into rotated page display coords */
 export function fromBaseRect(rect: NormalizedRect, rotation: PageRotation): NormalizedRect {
@@ -94,6 +198,150 @@ export function toBaseRect(viewRect: NormalizedRect, rotation: PageRotation): No
     return { x: Math.max(0, 1 - (y + h)), y: x, w: h, h: w };
   }
   return viewRect;
+}
+
+/** Ramer-Douglas-Peucker simplification keeps strokes crisp and JSONB lightweight */
+export function simplifyPoints(
+  pts: NormalizedPoint[],
+  epsilon = 0.0018
+): NormalizedPoint[] {
+  if (pts.length <= 2) return pts;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const dx = last[0] - first[0];
+  const dy = last[1] - first[1];
+  const lenSq = dx * dx + dy * dy;
+
+  let maxDist = 0;
+  let index = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i];
+    let dist: number;
+    if (lenSq < 1e-10) {
+      dist = Math.hypot(p[0] - first[0], p[1] - first[1]);
+    } else {
+      const t = Math.max(0, Math.min(1, ((p[0] - first[0]) * dx + (p[1] - first[1]) * dy) / lenSq));
+      dist = Math.hypot(p[0] - (first[0] + t * dx), p[1] - (first[1] + t * dy));
+    }
+    if (dist > maxDist) {
+      maxDist = dist;
+      index = i;
+    }
+  }
+
+  if (maxDist > epsilon) {
+    const left = simplifyPoints(pts.slice(0, index + 1), epsilon);
+    const right = simplifyPoints(pts.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+/** Convert normalized points (0..1) into a smooth quadratic-bezier SVG path in 0..1000 viewBox space */
+export function pointsToSmoothSvgPath(pts: NormalizedPoint[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) {
+    const x = (pts[0][0] * 1000).toFixed(1);
+    const y = (pts[0][1] * 1000).toFixed(1);
+    return `M ${x} ${y} L ${x} ${y}`;
+  }
+  const scaled = pts.map(([px, py]) => [px * 1000, py * 1000] as const);
+  let d = `M ${scaled[0][0].toFixed(1)} ${scaled[0][1].toFixed(1)}`;
+  for (let i = 1; i < scaled.length - 1; i++) {
+    const mx = ((scaled[i][0] + scaled[i + 1][0]) * 0.5).toFixed(1);
+    const my = ((scaled[i][1] + scaled[i + 1][1]) * 0.5).toFixed(1);
+    d += ` Q ${scaled[i][0].toFixed(1)} ${scaled[i][1].toFixed(1)} ${mx} ${my}`;
+  }
+  const last = scaled[scaled.length - 1];
+  d += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
+  return d;
+}
+
+export interface SmartShapeResult {
+  shape: ShapeKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+}
+
+/**
+ * Apple PencilKit "Draw & Hold" shape recognizer:
+ * Converts rough hand-drawn lines, circles/ovals, rectangles, and triangles into clean vector geometry.
+ */
+export function detectSmartShape(pts: NormalizedPoint[]): SmartShapeResult | null {
+  if (pts.length < 5) return null;
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  let pathLen = 0;
+
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (i > 0) {
+      pathLen += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    }
+  }
+
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const diag = Math.hypot(w, h);
+  if (diag < 0.03) return null;
+
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const endToEnd = Math.hypot(last[0] - first[0], last[1] - first[1]);
+
+  // 1. Straight line (start-to-end distance accounts for >88% of total stroke length)
+  if (endToEnd / Math.max(0.001, pathLen) > 0.88) {
+    return {
+      shape: 'line',
+      x: minX,
+      y: minY,
+      w: Math.max(0.004, w),
+      h: Math.max(0.004, h),
+      x1: first[0],
+      y1: first[1],
+      x2: last[0],
+      y2: last[1],
+    };
+  }
+
+  // Must be roughly closed for closed shapes
+  if (endToEnd > diag * 0.42 || w < 0.02 || h < 0.02) return null;
+
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const rx = w * 0.5;
+  const ry = h * 0.5;
+
+  // Test circularity/ellipticity via normalized radial variance
+  let radErrSum = 0;
+  for (const [px, py] of pts) {
+    const normR = Math.hypot((px - cx) / rx, (py - cy) / ry);
+    radErrSum += Math.abs(normR - 1);
+  }
+  const avgRadErr = radErrSum / pts.length;
+  if (avgRadErr < 0.2) {
+    return { shape: 'circle', x: minX, y: minY, w, h };
+  }
+
+  // Test simplified polygon vertex count for triangle vs rectangle
+  const corners = simplifyPoints(pts, diag * 0.09);
+  const cornerCount = corners.length;
+  if (cornerCount === 4) {
+    return { shape: 'triangle', x: minX, y: minY, w, h };
+  }
+  return { shape: 'rect', x: minX, y: minY, w, h };
 }
 
 export interface OutlineItem {

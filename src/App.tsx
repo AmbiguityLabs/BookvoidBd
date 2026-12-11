@@ -82,10 +82,11 @@ const PdfReaderScreen   = lz(() => import('./components/screens/PdfReaderScreen'
 const UploadScreen      = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
 const LibraryScreen     = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
 const DemandScreen      = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
-const ProfileScreen     = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
-const AdminScreen       = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
+const ProfileScreen      = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
+const PublicProfileScreen = lz(() => import('./components/screens/PublicProfileScreen'), 'PublicProfileScreen');
+const AdminScreen        = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
-type AppTab = 'home' | 'browse' | 'authors' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'admin';
+type AppTab = 'home' | 'browse' | 'authors' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'public_profile' | 'admin';
 
 const VALID_TABS: ReadonlySet<string> = new Set([
   'home',
@@ -104,6 +105,7 @@ function parseInitialRoute(): {
   browseCategory: string;
   collectionKey: string | null;
   authorName: string | null;
+  publicProfileKey: string | null;
   uploadEditionOf: string | null;
   uploadAuthor: string | null;
   uploadTitle: string | null;
@@ -115,6 +117,7 @@ function parseInitialRoute(): {
       browseCategory: '',
       collectionKey: null,
       authorName: null,
+      publicProfileKey: null,
       uploadEditionOf: null,
       uploadAuthor: null,
       uploadTitle: null,
@@ -133,6 +136,7 @@ function parseInitialRoute(): {
         browseCategory: '',
         collectionKey: null,
         authorName: null,
+        publicProfileKey: null,
         uploadEditionOf: null,
         uploadAuthor: null,
         uploadTitle: null,
@@ -149,6 +153,7 @@ function parseInitialRoute(): {
         browseCategory: '',
         collectionKey: key,
         authorName: null,
+        publicProfileKey: null,
         uploadEditionOf: null,
         uploadAuthor: null,
         uploadTitle: null,
@@ -165,6 +170,24 @@ function parseInitialRoute(): {
         browseCategory: '',
         collectionKey: null,
         authorName: author,
+        publicProfileKey: null,
+        uploadEditionOf: null,
+        uploadAuthor: null,
+        uploadTitle: null,
+        resolvingBookRoute: false,
+      };
+    }
+  }
+
+  if (cleanPath.startsWith('u/') || cleanPath.startsWith('user/')) {
+    const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    if (key) {
+      return {
+        tab: 'public_profile',
+        browseCategory: '',
+        collectionKey: null,
+        authorName: null,
+        publicProfileKey: key,
         uploadEditionOf: null,
         uploadAuthor: null,
         uploadTitle: null,
@@ -185,6 +208,7 @@ function parseInitialRoute(): {
       browseCategory: cat,
       collectionKey: null,
       authorName: null,
+      publicProfileKey: null,
       uploadEditionOf: null,
       uploadAuthor: null,
       uploadTitle: null,
@@ -209,6 +233,7 @@ function parseInitialRoute(): {
       browseCategory: '',
       collectionKey: null,
       authorName: null,
+      publicProfileKey: null,
       uploadEditionOf: editionOf,
       uploadAuthor: prefillAuthor,
       uploadTitle: prefillTitle,
@@ -222,6 +247,7 @@ function parseInitialRoute(): {
     browseCategory: '',
     collectionKey: null,
     authorName: null,
+    publicProfileKey: null,
     uploadEditionOf: null,
     uploadAuthor: null,
     uploadTitle: null,
@@ -243,6 +269,7 @@ function MainApp() {
   const [browseCategory, setBrowseCategory] = useState<string>(initialRoute.browseCategory);
   const [activeCollectionKey, setActiveCollectionKey] = useState<string | null>(initialRoute.collectionKey);
   const [activeAuthorName, setActiveAuthorName] = useState<string | null>(initialRoute.authorName);
+  const [activePublicProfileKey, setActivePublicProfileKey] = useState<string | null>(initialRoute.publicProfileKey);
   const [uploadEditionOf, setUploadEditionOf] = useState<string | null>(initialRoute.uploadEditionOf);
   const [uploadAuthor, setUploadAuthor] = useState<string | null>(initialRoute.uploadAuthor);
   const [uploadTitle, setUploadTitle] = useState<string | null>(initialRoute.uploadTitle);
@@ -269,10 +296,12 @@ function MainApp() {
       document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | ${t.app.name}`;
     } else if (currentTab === 'authors' && activeAuthorName) {
       document.title = `${activeAuthorName} | ${t.titles.authors}`;
+    } else if (currentTab === 'public_profile') {
+      document.title = `${activePublicProfileKey ? `@${activePublicProfileKey.replace(/^@/, '')} | ` : ''}${t.app.name}`;
     } else {
       document.title = t.titles[currentTab] || t.titles.home;
     }
-  }, [readingBook, selectedBook, currentTab, activeAuthorName, t]);
+  }, [readingBook, selectedBook, currentTab, activeAuthorName, activePublicProfileKey, t]);
 
   // Idle warm-up of the most visited dynamic routes (including PDF reader)
   useEffect(() => {
@@ -431,6 +460,7 @@ function MainApp() {
           readerPlaylistRef.current = null;
           setReaderPlaylist(null);
           setActiveAuthorName(null);
+          setActivePublicProfileKey(null);
           setActiveCollectionKey(key);
           setCurrentTab('collections');
           document.title = titlesRef.current.collections;
@@ -449,9 +479,28 @@ function MainApp() {
           readerPlaylistRef.current = null;
           setReaderPlaylist(null);
           setActiveCollectionKey(null);
+          setActivePublicProfileKey(null);
           setActiveAuthorName(author);
           setCurrentTab('authors');
           document.title = `${author} | ${titlesRef.current.authors}`;
+          return;
+        }
+      }
+
+      // Check if it's a public creator profile route: u/:idOrUsername or user/:idOrUsername
+      if (cleanPath.startsWith('u/') || cleanPath.startsWith('user/')) {
+        const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        if (key) {
+          selectedBookRef.current = null;
+          setSelectedBook(null);
+          readingBookRef.current = null;
+          setReadingBook(null);
+          readerPlaylistRef.current = null;
+          setReaderPlaylist(null);
+          setActiveCollectionKey(null);
+          setActiveAuthorName(null);
+          setActivePublicProfileKey(key);
+          setCurrentTab('public_profile');
           return;
         }
       }
@@ -506,6 +555,7 @@ function MainApp() {
         }
         setActiveAuthorName(null);
         setActiveCollectionKey(null);
+        setActivePublicProfileKey(null);
         setCurrentTab(targetTab);
         selectedBookRef.current = null;
         setSelectedBook(null);
@@ -513,7 +563,10 @@ function MainApp() {
         setReadingBook(null);
         readerPlaylistRef.current = null;
         setReaderPlaylist(null);
-        document.title = titlesRef.current[targetTab] || titlesRef.current.home;
+        document.title =
+          targetTab === 'public_profile'
+            ? titlesRef.current.home
+            : titlesRef.current[targetTab] || titlesRef.current.home;
       }
     };
 
@@ -638,6 +691,7 @@ function MainApp() {
     if (tab === 'collections') {
       setActiveCollectionKey(null);
     }
+    setActivePublicProfileKey(null);
     if (tab === 'upload') {
       setUploadEditionOf(null);
       setUploadAuthor(null);
@@ -782,6 +836,20 @@ function MainApp() {
               )}
               {currentTab === 'profile' && (
                 <ProfileScreen onSelectBook={handleSelectBook} />
+              )}
+              {currentTab === 'public_profile' && activePublicProfileKey && (
+                <PublicProfileScreen
+                  profileKey={activePublicProfileKey}
+                  onSelectBook={handleSelectBook}
+                  onBack={() => {
+                    setActivePublicProfileKey(null);
+                    if (window.history.length > 1) {
+                      window.history.back();
+                    } else {
+                      handleTabChange('home');
+                    }
+                  }}
+                />
               )}
               {currentTab === 'admin' && <AdminScreen />}
             </div>

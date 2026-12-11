@@ -36,22 +36,50 @@ create table if not exists public.authors (
   unique (normalized_name)
 );
 
+create or replace function public.authors_before_write() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.name := btrim(regexp_replace(new.name, '\s+', ' ', 'g'));
+  new.updated_at := now();
+  if auth.uid() is not null then
+    new.updated_by := auth.uid();
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists authors_before_write_trg on public.authors;
+create trigger authors_before_write_trg
+  before insert or update on public.authors
+  for each row execute function public.authors_before_write();
+
 alter table public.authors enable row level security;
 
 drop policy if exists "Authors are viewable by everyone" on public.authors;
-create policy "Authors are viewable by everyone"
-  on public.authors for select
-  using (true);
-
 drop policy if exists "Authenticated users can add or update author metadata" on public.authors;
-create policy "Authenticated users can add or update author metadata"
-  on public.authors for insert
-  to authenticated
-  with check (true);
-
 drop policy if exists "Authenticated users can update author metadata" on public.authors;
-create policy "Authenticated users can update author metadata"
-  on public.authors for update
-  to authenticated
-  using (true)
-  with check (true);
+drop policy if exists authors_select on public.authors;
+drop policy if exists authors_insert on public.authors;
+drop policy if exists authors_update on public.authors;
+drop policy if exists authors_delete on public.authors;
+
+create policy authors_select on public.authors
+  for select using (true);
+
+create policy authors_insert on public.authors
+  for insert to authenticated
+  with check (
+    not (select public.is_banned())
+    and (updated_by is null or updated_by = (select auth.uid()))
+  );
+
+create policy authors_update on public.authors
+  for update to authenticated
+  using (not (select public.is_banned()))
+  with check (
+    not (select public.is_banned())
+    and (updated_by is null or updated_by = (select auth.uid()))
+  );
+
+create policy authors_delete on public.authors
+  for delete to authenticated
+  using ((select public.is_staff()));

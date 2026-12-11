@@ -7,19 +7,24 @@ import {
   BookMarked,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Edit3,
   FileText,
   Globe,
+  HelpCircle,
   Info,
   Layers,
   LayoutGrid,
   ListVideo,
+  Lock,
+  Palette,
   Plus,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   User,
   type LucideIcon,
@@ -63,6 +68,8 @@ import {
 } from '../ui/CollectionCard';
 import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
+import { BooklistGuideModal } from '../ui/BooklistGuideModal';
+import { PublicProfileModal } from '../ui/PublicProfileModal';
 import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 
 interface CollectionsScreenProps {
@@ -114,16 +121,23 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
   const [editingCollection, setEditingCollection] = useState<BookCollection | null>(null);
   const [isAddBookOpen, setIsAddBookOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [curatorModalTarget, setCuratorModalTarget] = useState<{
+    id: string;
+    name?: string | null;
+  } | null>(null);
 
   // Folded descriptions / intros (all collapsed by default)
   const [dirSubtitleOpen, setDirSubtitleOpen] = useState(false);
   const [detailDescOpen, setDetailDescOpen] = useState(false);
+  const [howMadeOpen, setHowMadeOpen] = useState(false);
   const [featuredDescOpen, setFeaturedDescOpen] = useState(false);
   const [sampleInfoOpen, setSampleInfoOpen] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setDetailDescOpen(false);
+    setHowMadeOpen(false);
     setExpandedNotes({});
   }, [activeCollection?.id]);
 
@@ -671,12 +685,28 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       {activeCollection.name}
                     </h1>
 
-                    <p className="text-xs text-[var(--muted)]">
-                      {t.collections.curatorPrefix}{' '}
-                      <strong className="text-[var(--ink)] font-medium">
-                        {activeCollection.owner_name || t.book.contributor}
-                      </strong>
-                    </p>
+                    <div className="flex items-center gap-2 text-xs text-[var(--muted)] flex-wrap">
+                      <span>{t.collections.curatorPrefix}</span>
+                      {!activeCollection.isSamplePreview && activeCollection.owner_id ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCuratorModalTarget({
+                              id: activeCollection.owner_id,
+                              name: activeCollection.owner_name,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 font-semibold text-[var(--ink)] hover:text-[var(--brand)] underline decoration-[var(--line)] underline-offset-4 transition-colors cursor-pointer"
+                        >
+                          <User className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                          <span>{activeCollection.owner_name || t.book.contributor}</span>
+                        </button>
+                      ) : (
+                        <strong className="text-[var(--ink)] font-medium">
+                          {activeCollection.owner_name || t.book.contributor}
+                        </strong>
+                      )}
+                    </div>
 
                     {activeCollection.description && (
                       <div className="flex flex-col gap-1 pt-1">
@@ -738,7 +768,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         variant="primary"
                         size="md"
                         fullWidth
-                        className="group !rounded-full"
+                        className="group !rounded-xl"
                         onClick={() => handlePlayBook(primaryBook, primaryIdx)}
                         icon={<AnimatedIcon icon={BookOpen} motion="flutter" className="w-4 h-4" />}
                       >
@@ -753,7 +783,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         variant="secondary"
                         size="sm"
                         fullWidth
-                        className="group !rounded-full"
+                        className="group !rounded-xl"
                         onClick={handleToggleSave}
                         icon={
                           <AnimatedIcon
@@ -822,6 +852,116 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                       </Button>
                     </div>
                   )}
+
+                  {/* Collapsible: How This Booklist Was Curated */}
+                  <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setHowMadeOpen((v) => !v)}
+                      aria-expanded={howMadeOpen}
+                      className="w-full flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--ink)] hover:text-[var(--brand)] transition-colors cursor-pointer py-1"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                        <span>{t.collections.howThisWasMade}</span>
+                      </span>
+                      {howMadeOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                      )}
+                    </button>
+
+                    {howMadeOpen && (
+                      <div className="rounded-xl bg-[var(--surface-subtle)]/65 border border-[var(--line-subtle)] p-3.5 flex flex-col gap-3 text-xs animate-fade-in">
+                        <p className="text-[11px] font-medium text-[var(--muted)]">
+                          {t.collections.curatedBreakdownHint}
+                        </p>
+                        <ul className="flex flex-col gap-2 text-[var(--ink)]">
+                          <li className="flex items-start gap-2">
+                            <Layers className="w-3.5 h-3.5 text-[var(--brand)] shrink-0 mt-0.5" />
+                            <span>
+                              <strong>{t.collections.kindLabel}:</strong>{' '}
+                              {getCollectionKindLabel(activeCollection.kind, t)}
+                              {activeCollection.author_focus ? ` · ${activeCollection.author_focus}` : ''}
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <Palette className="w-3.5 h-3.5 text-[var(--brand)] shrink-0 mt-0.5" />
+                            <span className="inline-flex items-center gap-1.5 flex-wrap">
+                              <strong>{t.collections.toneLabel}:</strong>
+                              <span>
+                                {activeCollection.accent_tone === 'rust'
+                                  ? t.collections.toneRust
+                                  : activeCollection.accent_tone === 'indigo'
+                                  ? t.collections.toneIndigo
+                                  : activeCollection.accent_tone === 'amber'
+                                  ? t.collections.toneAmber
+                                  : activeCollection.accent_tone === 'crimson'
+                                  ? t.collections.toneCrimson
+                                  : t.collections.toneEvergreen}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 text-[var(--muted)]">
+                                {activeCollection.is_public ? (
+                                  <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                                )}
+                                <span>
+                                  {activeCollection.is_public
+                                    ? t.collections.visibilityPublicShort
+                                    : t.collections.visibilityPrivateShort}
+                                </span>
+                              </span>
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--brand)] shrink-0 mt-0.5" />
+                            <span>
+                              {lang === 'bn'
+                                ? `${formatNumber(items.length)}টি বই নির্দিষ্ট পাঠক্রমে সাজানো · ${formatNumber(
+                                    items.filter((it) => Boolean(it.volume_label)).length
+                                  )}টি পর্ব লেবেল · ${formatNumber(
+                                    items.filter((it) => Boolean(it.curator_note)).length
+                                  )}টি সংকলক নোট`
+                                : `${formatNumber(items.length)} books ordered · ${formatNumber(
+                                    items.filter((it) => Boolean(it.volume_label)).length
+                                  )} labeled parts · ${formatNumber(
+                                    items.filter((it) => Boolean(it.curator_note)).length
+                                  )} curator notes`}
+                            </span>
+                          </li>
+                        </ul>
+
+                        <div className="pt-2 border-t border-[var(--line-subtle)] flex items-center justify-between gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setIsGuideOpen(true)}
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                          >
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>{t.collections.howToCreateBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!user) {
+                                openAuthModal('signin');
+                                return;
+                              }
+                              setEditingCollection(null);
+                              setIsFormOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--ink)] hover:text-[var(--brand)] cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{t.collections.newCollection}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </aside>
 
@@ -1150,6 +1290,28 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             </div>
           </div>
         </Modal>
+
+        <BooklistGuideModal
+          isOpen={isGuideOpen}
+          onClose={() => setIsGuideOpen(false)}
+          onCreateClick={() => {
+            if (!user) {
+              showToast(t.collections.loginRequired);
+              openAuthModal('signin');
+              return;
+            }
+            setEditingCollection(null);
+            setIsFormOpen(true);
+          }}
+        />
+
+        <PublicProfileModal
+          uploaderId={curatorModalTarget?.id || null}
+          uploaderNameFallback={curatorModalTarget?.name}
+          isOpen={Boolean(curatorModalTarget)}
+          onClose={() => setCuratorModalTarget(null)}
+          onSelectBook={onSelectBook}
+        />
       </div>
     );
   }
@@ -1215,6 +1377,16 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             </div>
 
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsGuideOpen(true)}
+              icon={<HelpCircle className="w-4 h-4" />}
+              className="shrink-0 whitespace-nowrap !min-h-[40px] !rounded-xl"
+            >
+              {t.collections.howToCreateBtn}
+            </Button>
+
+            <Button
               variant="primary"
               size="sm"
               onClick={() => {
@@ -1227,7 +1399,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 setIsFormOpen(true);
               }}
               icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4" />}
-              className="group shrink-0 whitespace-nowrap !min-h-[40px] !rounded-full"
+              className="group shrink-0 whitespace-nowrap !min-h-[40px] !rounded-xl"
             >
               {t.collections.newCollection}
             </Button>
@@ -1544,6 +1716,20 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         }}
         initialCollection={editingCollection}
         onSubmit={handleSaveForm}
+      />
+
+      <BooklistGuideModal
+        isOpen={isGuideOpen}
+        onClose={() => setIsGuideOpen(false)}
+        onCreateClick={() => {
+          if (!user) {
+            showToast(t.collections.loginRequired);
+            openAuthModal('signin');
+            return;
+          }
+          setEditingCollection(null);
+          setIsFormOpen(true);
+        }}
       />
     </div>
   );

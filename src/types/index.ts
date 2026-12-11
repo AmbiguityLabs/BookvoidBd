@@ -208,6 +208,8 @@ export interface BookCollection {
   is_public: boolean;
   is_featured?: boolean;
   featured_order?: number | null;
+  profile_pinned?: boolean;
+  profile_order?: number;
   book_count: number;
   save_count: number;
   view_count?: number;

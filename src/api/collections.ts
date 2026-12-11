@@ -139,6 +139,8 @@ function normalizeCollectionRow(raw: any): BookCollection {
     is_public: Boolean(raw.is_public),
     is_featured: Boolean(raw.is_featured),
     featured_order: raw.featured_order ?? null,
+    profile_pinned: Boolean(raw.profile_pinned),
+    profile_order: typeof raw.profile_order === 'number' ? raw.profile_order : 0,
     book_count: typeof raw.book_count === 'number' ? raw.book_count : sortedItems.length,
     save_count: typeof raw.save_count === 'number' ? raw.save_count : 0,
     view_count: typeof raw.view_count === 'number' ? raw.view_count : 0,
@@ -280,18 +282,41 @@ export async function getPublicCollections(
   });
 }
 
+let getPublicCollectionsByOwnerRpcAvailable: boolean | null = null;
+
 export async function getPublicCollectionsByOwner(
   ownerId: string,
-  limit = 12
+  limit = 24
 ): Promise<BookCollection[]> {
   if (!ownerId) return [];
   const cacheKey = `collections:owner:${getAuthCacheScope()}:${ownerId}:${limit}`;
-  return cached(cacheKey, 45_000, async () => {
+  return cached(cacheKey, 35_000, async () => {
+    // 1. Prefer hardened security definer RPC (works cleanly for anon + returns profile_pinned & owner_username)
+    if (getPublicCollectionsByOwnerRpcAvailable !== false) {
+      try {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_collections_by_owner', {
+          p_owner_id: ownerId,
+          p_limit: limit,
+        });
+        if (!rpcErr && Array.isArray(rpcData)) {
+          getPublicCollectionsByOwnerRpcAvailable = true;
+          const normalized = rpcData.map(normalizeCollectionRow);
+          return hydrateMissingPreviewCovers(normalized);
+        }
+        if (isMissingSchemaError(rpcErr)) {
+          getPublicCollectionsByOwnerRpcAvailable = false;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    // 2. Fallback direct table select (note: anon cannot join private profiles table, so use public-safe query)
     try {
       const { data, error } = await supabase
         .from('collections')
         .select(
-          `*, profiles(display_name, avatar_url), collection_books(book_id, position, added_at, books(${BOOK_JOIN_FIELDS}))`
+          `*, collection_books(book_id, position, added_at, books(${BOOK_JOIN_FIELDS}))`
         )
         .eq('owner_id', ownerId)
         .eq('is_public', true)
@@ -302,7 +327,15 @@ export async function getPublicCollectionsByOwner(
         if (isMissingSchemaError(error)) return [];
         throw error;
       }
-      return (data || []).map(normalizeCollectionRow);
+      const rows = (data || []).map(normalizeCollectionRow);
+      rows.sort((a, b) => {
+        const pinDiff = Number(Boolean(b.profile_pinned)) - Number(Boolean(a.profile_pinned));
+        if (pinDiff !== 0) return pinDiff;
+        const ordDiff = (a.profile_order ?? 0) - (b.profile_order ?? 0);
+        if (ordDiff !== 0) return ordDiff;
+        return (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at);
+      });
+      return hydrateMissingPreviewCovers(rows);
     } catch {
       return [];
     }
@@ -327,6 +360,13 @@ export async function getMyCollections(userId: string): Promise<{
     }
 
     const owned = (ownedRows || []).map(normalizeCollectionRow);
+    owned.sort((a, b) => {
+      const pinDiff = Number(Boolean(b.profile_pinned)) - Number(Boolean(a.profile_pinned));
+      if (pinDiff !== 0) return pinDiff;
+      const ordDiff = (a.profile_order ?? 0) - (b.profile_order ?? 0);
+      if (ordDiff !== 0) return ordDiff;
+      return (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at);
+    });
 
     let saved: BookCollection[] = [];
     try {
@@ -396,6 +436,8 @@ export interface CreateCollectionPayload {
   accent_tone?: CollectionAccentTone;
   cover_url?: string | null;
   is_public: boolean;
+  profile_pinned?: boolean;
+  profile_order?: number;
 }
 
 export async function createCollection(
@@ -415,6 +457,8 @@ export async function createCollection(
     author_focus: payload.author_focus?.trim() || null,
     accent_tone: payload.accent_tone || 'evergreen',
     cover_url: payload.cover_url || null,
+    ...(payload.profile_pinned !== undefined ? { profile_pinned: payload.profile_pinned } : {}),
+    ...(payload.profile_order !== undefined ? { profile_order: payload.profile_order } : {}),
   };
 
   let res = await supabase.from('collections').insert(extendedRow).select().single();
@@ -433,6 +477,7 @@ export async function createCollection(
   writeLocalMeta(meta);
 
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  invalidate(`collections:owner:`, false);
   emitCollectionsChanged();
   return normalizeCollectionRow(res.data);
 }
@@ -452,6 +497,8 @@ export async function updateCollection(
   if (updates.author_focus !== undefined) extendedUpdates.author_focus = updates.author_focus?.trim() || null;
   if (updates.accent_tone !== undefined) extendedUpdates.accent_tone = updates.accent_tone;
   if (updates.cover_url !== undefined) extendedUpdates.cover_url = updates.cover_url;
+  if (updates.profile_pinned !== undefined) extendedUpdates.profile_pinned = updates.profile_pinned;
+  if (updates.profile_order !== undefined) extendedUpdates.profile_order = updates.profile_order;
 
   let res = await supabase
     .from('collections')
@@ -460,7 +507,7 @@ export async function updateCollection(
     .select()
     .single();
 
-  if (res.error && isMissingSchemaError(res.error)) {
+  if (res.error && isMissingSchemaError(res.error) && Object.keys(baseUpdates).length > 0) {
     res = await supabase
       .from('collections')
       .update(baseUpdates)
@@ -481,8 +528,28 @@ export async function updateCollection(
   writeLocalMeta(meta);
 
   invalidate(userCacheKey(ownerId, 'collections:'), false);
+  invalidate(`collections:owner:`, false);
+  invalidate(`collections:detail:`, false);
   emitCollectionsChanged();
   return normalizeCollectionRow(res.data);
+}
+
+export async function reorderProfileCollections(
+  ownerId: string,
+  orderedIds: string[]
+): Promise<void> {
+  await Promise.all(
+    orderedIds.map((id, idx) =>
+      supabase
+        .from('collections')
+        .update({ profile_order: idx + 1 })
+        .eq('id', id)
+        .eq('owner_id', ownerId)
+    )
+  );
+  invalidate(userCacheKey(ownerId, 'collections:'), false);
+  invalidate(`collections:owner:`, false);
+  emitCollectionsChanged();
 }
 
 export async function deleteCollection(collectionId: string, ownerId: string): Promise<void> {

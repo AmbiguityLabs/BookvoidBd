@@ -307,6 +307,9 @@ let topRequestsRpcAvailable: boolean | null = null;
 let topRequestsAnonAllowed: boolean | null = null;
 let bookRequestsCoverColAvailable: boolean | null = null;
 let publicProfilesViewAvailable: boolean | null = null;
+let getPublicProfileRpcAvailable: boolean | null = null;
+let creatorFollowsTableAvailable: boolean | null = null;
+let authorFollowsTableAvailable: boolean | null = null;
 let authorsTableAvailable: boolean | null = null;
 
 function isMissingCapabilityError(err: any): boolean {
@@ -2281,53 +2284,314 @@ export async function getUserUploadedBooks(
   return getMyUploads(userId, options);
 }
 
-/**
- * Fetch public profile information for any uploader
- */
-export async function getPublicProfile(userId: string): Promise<{
+export interface PublicProfileRecord {
   id: string;
   display_name: string | null;
   username?: string | null;
   avatar_url: string | null;
+  banner_url?: string | null;
   bio?: string | null;
+  role?: string | null;
+  follower_count?: number;
+  i_follow?: boolean;
+  preferences?: Record<string, any> | null;
   created_at: string;
-} | null> {
+}
+
+/**
+ * Fetch public profile information for any contributor by UUID or @username (anon safe)
+ */
+export async function getPublicProfile(idOrUsername: string): Promise<PublicProfileRecord | null> {
+  const cleanKey = (idOrUsername || '').trim().replace(/^@+/, '');
+  if (!cleanKey) return null;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanKey);
+
   try {
     return await cachedSWR(
-      `profile:${userId}`,
-      300_000,
-      900_000,
+      `profile:${getAuthCacheScope()}:${cleanKey.toLowerCase()}`,
+      120_000,
+      480_000,
       async () => {
+        // 1. Prefer hardened security definer RPC (supports UUID or username + anon safe)
+        if (getPublicProfileRpcAvailable !== false) {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_profile', {
+            p_id_or_username: cleanKey,
+          });
+          if (!rpcErr && rpcData) {
+            getPublicProfileRpcAvailable = true;
+            return rpcData as PublicProfileRecord;
+          }
+          if (isMissingCapabilityError(rpcErr)) {
+            getPublicProfileRpcAvailable = false;
+          }
+        }
+
+        // 2. Fallback to public_profiles view
         if (publicProfilesViewAvailable !== false) {
-          const { data, error } = await supabase
-            .from('public_profiles')
-            .select('*')
-            .eq('id', userId)
-            .maybeSingle();
+          let viewQ = supabase.from('public_profiles').select('*');
+          viewQ = isUuid ? viewQ.eq('id', cleanKey) : viewQ.ilike('username', cleanKey);
+          const { data, error } = await viewQ.maybeSingle();
 
           if (!error && data) {
             publicProfilesViewAvailable = true;
-            return data;
+            return data as PublicProfileRecord;
           }
           if (isMissingCapabilityError(error)) {
             publicProfilesViewAvailable = false;
           }
         }
 
-        const { data: pData, error: pError } = await supabase
+        // 3. Last-resort direct profiles select (works for own profile / staff)
+        let profQ = supabase
           .from('profiles')
-          .select('id, display_name, username, avatar_url, banner_url, preferences, bio, created_at')
-          .eq('id', userId)
-          .maybeSingle();
+          .select('id, display_name, username, avatar_url, banner_url, preferences, bio, role, created_at');
+        profQ = isUuid ? profQ.eq('id', cleanKey) : profQ.ilike('username', cleanKey);
+        const { data: pData, error: pError } = await profQ.maybeSingle();
 
         if (pError) throw pError;
-        return pData || null;
+        return (pData as PublicProfileRecord) || null;
       },
       { persistL2: true }
     );
   } catch (err) {
     console.warn('getPublicProfile error:', err);
     return null;
+  }
+}
+
+const CREATOR_FOLLOW_LOCAL_KEY = 'ebookbd_followed_creators_v1';
+
+function readLocalCreatorFollows(): Set<string> {
+  if (typeof window === 'undefined' || !window.localStorage) return new Set();
+  try {
+    const raw = window.localStorage.getItem(CREATOR_FOLLOW_LOCAL_KEY);
+    return new Set<string>(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeLocalCreatorFollows(set: Set<string>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(CREATOR_FOLLOW_LOCAL_KEY, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+/**
+ * Fetch creator follower count & viewer follow status from DB (or localStorage fallback if unmigrated)
+ */
+export async function getCreatorFollowState(
+  creatorId: string,
+  viewerId?: string | null
+): Promise<{ followerCount: number; iFollow: boolean }> {
+  if (!creatorId) return { followerCount: 0, iFollow: false };
+
+  if (creatorFollowsTableAvailable !== false) {
+    try {
+      const { data, error } = await supabase.rpc('get_creator_follow_state', {
+        p_creator_id: creatorId,
+      });
+      if (!error && data) {
+        creatorFollowsTableAvailable = true;
+        return {
+          followerCount: Number((data as any).follower_count || 0),
+          iFollow: Boolean((data as any).i_follow),
+        };
+      }
+      if (isMissingCapabilityError(error)) {
+        creatorFollowsTableAvailable = false;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // Direct table fallback if RPC unavailable but table exists
+  if (creatorFollowsTableAvailable !== false && viewerId) {
+    try {
+      const { data, error } = await supabase
+        .from('creator_follows')
+        .select('follower_id')
+        .eq('creator_id', creatorId)
+        .eq('follower_id', viewerId)
+        .maybeSingle();
+      if (!error) {
+        creatorFollowsTableAvailable = true;
+        return { followerCount: data ? 1 : 0, iFollow: Boolean(data) };
+      }
+      if (isMissingCapabilityError(error)) {
+        creatorFollowsTableAvailable = false;
+      }
+    } catch {}
+  }
+
+  const localSet = readLocalCreatorFollows();
+  const has = localSet.has(creatorId);
+  return { followerCount: has ? 1 : 0, iFollow: has };
+}
+
+/**
+ * Toggle creator follow in PostgreSQL (public.creator_follows), with graceful fallback
+ */
+export async function toggleCreatorFollow(
+  creatorId: string,
+  viewerId?: string | null
+): Promise<{ following: boolean; followerCount: number }> {
+  if (!creatorId) return { following: false, followerCount: 0 };
+
+  if (viewerId && creatorFollowsTableAvailable !== false) {
+    try {
+      const { data: existing, error: selErr } = await supabase
+        .from('creator_follows')
+        .select('follower_id')
+        .eq('follower_id', viewerId)
+        .eq('creator_id', creatorId)
+        .maybeSingle();
+
+      if (!selErr) {
+        creatorFollowsTableAvailable = true;
+        let nextFollowing = false;
+        if (existing) {
+          const { error: delErr } = await supabase
+            .from('creator_follows')
+            .delete()
+            .eq('follower_id', viewerId)
+            .eq('creator_id', creatorId);
+          if (delErr) throw delErr;
+          nextFollowing = false;
+        } else {
+          const { error: insErr } = await supabase
+            .from('creator_follows')
+            .insert({ follower_id: viewerId, creator_id: creatorId });
+          if (insErr) throw insErr;
+          nextFollowing = true;
+        }
+        invalidate(`profile:${getAuthCacheScope()}:`);
+        const state = await getCreatorFollowState(creatorId, viewerId);
+        return { following: nextFollowing, followerCount: state.followerCount };
+      } else if (isMissingCapabilityError(selErr)) {
+        creatorFollowsTableAvailable = false;
+      }
+    } catch (err) {
+      if (isMissingCapabilityError(err)) {
+        creatorFollowsTableAvailable = false;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  const localSet = readLocalCreatorFollows();
+  const nextFollowing = !localSet.has(creatorId);
+  if (nextFollowing) localSet.add(creatorId);
+  else localSet.delete(creatorId);
+  writeLocalCreatorFollows(localSet);
+  return { following: nextFollowing, followerCount: nextFollowing ? 1 : 0 };
+}
+
+/**
+ * Load user's followed & notified authors from public.author_follows
+ */
+export async function getUserAuthorFollows(userId: string): Promise<{
+  followed: Set<string>;
+  notified: Set<string>;
+  fromDb: boolean;
+}> {
+  if (!userId || authorFollowsTableAvailable === false) {
+    return { followed: new Set(), notified: new Set(), fromDb: false };
+  }
+  try {
+    const { data, error } = await supabase
+      .from('author_follows')
+      .select('normalized_author_name, notify_new_books')
+      .eq('user_id', userId);
+
+    if (error) {
+      if (isMissingCapabilityError(error)) authorFollowsTableAvailable = false;
+      return { followed: new Set(), notified: new Set(), fromDb: false };
+    }
+    authorFollowsTableAvailable = true;
+    const followed = new Set<string>();
+    const notified = new Set<string>();
+    for (const row of (data || []) as Array<{ normalized_author_name: string; notify_new_books: boolean }>) {
+      const k = normalizeAuthorKey(row.normalized_author_name);
+      if (!k) continue;
+      followed.add(k);
+      if (row.notify_new_books) notified.add(k);
+    }
+    return { followed, notified, fromDb: true };
+  } catch {
+    return { followed: new Set(), notified: new Set(), fromDb: false };
+  }
+}
+
+export async function toggleAuthorFollowDB(
+  userId: string,
+  authorName: string,
+  shouldFollow: boolean
+): Promise<boolean> {
+  const cleanName = authorName.trim().replace(/\s+/g, ' ');
+  const key = normalizeAuthorKey(cleanName);
+  if (!userId || !key || authorFollowsTableAvailable === false) return false;
+  try {
+    if (shouldFollow) {
+      const { error } = await supabase.from('author_follows').upsert(
+        {
+          user_id: userId,
+          normalized_author_name: key,
+          author_name: cleanName,
+        },
+        { onConflict: 'user_id,normalized_author_name' }
+      );
+      if (error) {
+        if (isMissingCapabilityError(error)) authorFollowsTableAvailable = false;
+        return false;
+      }
+    } else {
+      const { error } = await supabase
+        .from('author_follows')
+        .delete()
+        .eq('user_id', userId)
+        .eq('normalized_author_name', key);
+      if (error) {
+        if (isMissingCapabilityError(error)) authorFollowsTableAvailable = false;
+        return false;
+      }
+    }
+    authorFollowsTableAvailable = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function toggleAuthorNotifyDB(
+  userId: string,
+  authorName: string,
+  shouldNotify: boolean
+): Promise<boolean> {
+  const cleanName = authorName.trim().replace(/\s+/g, ' ');
+  const key = normalizeAuthorKey(cleanName);
+  if (!userId || !key || authorFollowsTableAvailable === false) return false;
+  try {
+    const { error } = await supabase.from('author_follows').upsert(
+      {
+        user_id: userId,
+        normalized_author_name: key,
+        author_name: cleanName,
+        notify_new_books: shouldNotify,
+      },
+      { onConflict: 'user_id,normalized_author_name' }
+    );
+    if (error) {
+      if (isMissingCapabilityError(error)) authorFollowsTableAvailable = false;
+      return false;
+    }
+    authorFollowsTableAvailable = true;
+    return true;
+  } catch {
+    return false;
   }
 }
 

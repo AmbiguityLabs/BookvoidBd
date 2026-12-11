@@ -23,6 +23,8 @@ alter table public.collections
   add column if not exists accent_tone    text not null default 'evergreen',
   add column if not exists is_featured    boolean not null default false,
   add column if not exists featured_order int,
+  add column if not exists profile_pinned boolean not null default false,
+  add column if not exists profile_order  int not null default 0,
   add column if not exists book_count     int not null default 0,
   add column if not exists save_count     int not null default 0,
   add column if not exists view_count     int not null default 0;
@@ -273,11 +275,22 @@ create policy coll_delete on public.collections
 
 drop policy if exists cb_select on public.collection_books;
 create policy cb_select on public.collection_books
-  for select using (exists (
-    select 1 from public.collections c
-    where c.id = collection_id
-      and (c.is_public or c.owner_id = (select auth.uid()) or (select public.is_staff()))
-  ));
+  for select using (
+    exists (
+      select 1 from public.collections c
+      where c.id = collection_id
+        and (c.is_public or c.owner_id = (select auth.uid()) or (select public.is_staff()))
+    )
+    and exists (
+      select 1 from public.books b
+      where b.id = book_id
+        and (
+          (b.status = 'approved' and not coalesce(b.is_private, false))
+          or b.uploader_id = (select auth.uid())
+          or (select public.is_staff())
+        )
+    )
+  );
 
 drop policy if exists cb_write on public.collection_books;
 create policy cb_write on public.collection_books
@@ -542,7 +555,82 @@ language sql security definer set search_path = public as $$
   where id = p_collection_id and is_public = true;
 $$;
 
+create or replace function public.get_public_collections_by_owner(
+  p_owner_id uuid,
+  p_limit    int default 24
+)
+returns table (
+  id             uuid,
+  owner_id       uuid,
+  slug           text,
+  name           text,
+  description    text,
+  kind           text,
+  author_focus   text,
+  cover_url      text,
+  accent_tone    text,
+  is_public      boolean,
+  is_featured    boolean,
+  featured_order int,
+  profile_pinned boolean,
+  profile_order  int,
+  book_count     int,
+  save_count     int,
+  view_count     int,
+  created_at     timestamptz,
+  updated_at     timestamptz,
+  owner_name     text,
+  owner_username text,
+  owner_avatar   text,
+  i_saved        boolean,
+  preview_covers jsonb
+)
+language sql stable security definer set search_path = public as $$
+  with me as (select auth.uid() as uid)
+  select
+    c.id, c.owner_id, c.slug, c.name, c.description, c.kind, c.author_focus,
+    c.cover_url, c.accent_tone, c.is_public, c.is_featured, c.featured_order,
+    c.profile_pinned, c.profile_order, c.book_count, c.save_count, c.view_count,
+    c.created_at, c.updated_at,
+    p.display_name as owner_name,
+    p.username     as owner_username,
+    p.avatar_url   as owner_avatar,
+    exists (
+      select 1 from public.collection_saves cs, me
+      where cs.collection_id = c.id and cs.user_id = me.uid
+    ) as i_saved,
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'book_id', b.id,
+        'title', b.title,
+        'author', b.author,
+        'cover_url', b.cover_url,
+        'category', b.category
+      ) order by cb.position asc, cb.added_at asc)
+      from (
+        select cb2.book_id, cb2.position, cb2.added_at
+        from public.collection_books cb2
+        join public.books b2
+          on b2.id = cb2.book_id
+         and b2.status = 'approved'
+         and not coalesce(b2.is_private, false)
+        where cb2.collection_id = c.id
+        order by cb2.position asc, cb2.added_at asc
+        limit 250
+      ) cb
+      join public.books b on b.id = cb.book_id
+    ), '[]'::jsonb) as preview_covers
+  from public.collections c
+  left join public.profiles p on p.id = c.owner_id
+  where c.owner_id = p_owner_id
+    and c.is_public = true
+    and not coalesce(p.banned, false)
+  order by c.profile_pinned desc, c.profile_order asc, c.updated_at desc
+  limit greatest(1, least(coalesce(p_limit, 24), 60));
+$$;
+
 grant execute on function public.get_public_collections(text, text, boolean, text, int, int) to anon, authenticated;
+grant execute on function public.get_public_collections_by_owner(uuid, int) to anon, authenticated;
 grant execute on function public.get_collection_detail(text) to anon, authenticated;
 grant execute on function public.toggle_collection_save(uuid) to authenticated;
 grant execute on function public.reorder_collection_books(uuid, uuid[]) to authenticated;

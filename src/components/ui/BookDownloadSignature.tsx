@@ -5,10 +5,10 @@ import { useI18n } from '../../context/I18nContext';
 
 export interface BookDownloadSignatureProps {
   book: Pick<Book, 'title' | 'author' | 'cover_url'>;
-  signerName: string;
+  signerName?: string;
   /** Real processing/download progress from 0 to 1 */
   targetProgress: number;
-  statusLabel: string;
+  statusLabel?: string;
   loadedBytes?: number;
   totalBytes?: number | null;
   onCancel?: () => void;
@@ -43,13 +43,11 @@ function easeInOutSine(t: number): number {
 }
 
 /**
- * Live Progress-Driven Book-Opening, Inkwell & Dip-Pen Signature Stage
- * Runs at true 60fps via direct DOM refs (zero per-frame React re-renders),
- * layered with conventional circular progress, byte telemetry, and GPU progress bar.
+ * Live Progress-Driven Book-Opening, Inkwell & Dip-Pen Animation Stage
+ * Direct-DOM 60fps updates with clean numeric telemetry only.
  */
 export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
   book,
-  signerName,
   targetProgress,
   statusLabel,
   loadedBytes = 0,
@@ -58,7 +56,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
 }) => {
   const { lang, formatNumber, formatFileSize } = useI18n();
 
-  // SVG & DOM refs updated directly in RAF for smooth zero-jank 60fps motion
   const sigPathRef = useRef<SVGPathElement | null>(null);
   const flourishPathRef = useRef<SVGPathElement | null>(null);
   const shadowEllipseRef = useRef<SVGEllipseElement | null>(null);
@@ -89,7 +86,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
     return () => mq.removeEventListener?.('change', sync);
   }, []);
 
-  // True 60fps direct-DOM RAF integrator (no per-frame React re-renders)
   useEffect(() => {
     let rafId = 0;
     const mountedAt = performance.now();
@@ -120,13 +116,13 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
     let lastShownPct = -1;
     let lastComplete = false;
 
-    const MAX_SIGN_SPEED = 0.68; // keeps ink-dip -> signature -> seal smooth even on instant tickets
+    const MAX_SIGN_SPEED = 0.68;
     const MAX_ACCEL = 2.2;
 
     const applyScene = (openFrac: number, p: number) => {
       const openEase = easeOutCubic(openFrac);
-      const openAngle = Math.PI * (1 - openEase); // π -> 0
-      const cosOpen = Math.cos(openAngle); // -1 -> +1
+      const openAngle = Math.PI * (1 - openEase);
+      const cosOpen = Math.cos(openAngle);
       const sinOpen = Math.sin(openAngle);
 
       const isPastHalfOpen = cosOpen >= 0;
@@ -179,7 +175,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
         ribbonPathRef.current.style.transform = `scaleY(${(0.3 + 0.7 * ribbonReveal).toFixed(3)})`;
       }
 
-      // Dip pen kinematics & ink flow
       let nibX = INKPOT_MOUTH.x;
       let nibY = 48;
       let nibAngle = 22;
@@ -218,7 +213,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
         nibY = lerp(60, startPt.y, t) - arcLift;
         nibAngle = lerp(28, 34, t);
         inkBeadVisible = true;
-      } else if (p < 0.90) {
+      } else if (p < 0.9) {
         const t = clamp01((p - 0.26) / 0.64);
         sigDrawRatio = t;
         if (sigPath) {
@@ -238,7 +233,7 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
         inkBeadVisible = true;
       } else if (p < 0.97) {
         sigDrawRatio = 1;
-        const t = easeInOutSine(clamp01((p - 0.90) / 0.07));
+        const t = easeInOutSine(clamp01((p - 0.9) / 0.07));
         flourishDrawRatio = t;
         if (flourishPath) {
           const pt = flourishPath.getPointAtLength(flourishLen * t);
@@ -359,6 +354,10 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
         setIsComplete(doneNow);
       }
 
+      if (doneNow && openProgress >= 1) {
+        return;
+      }
+
       rafId = requestAnimationFrame(tick);
     };
 
@@ -373,11 +372,12 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="w-full rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)]/60 p-4 sm:p-5 flex flex-col gap-3.5 animate-fade-in"
+      aria-label={statusLabel || book.title || 'Downloading'}
+      className="w-full rounded-xl bg-[var(--surface-subtle)]/50 border border-[var(--line)]/60 p-4 sm:p-5 flex flex-col gap-3 animate-fade-in"
     >
-      {/* Conventional Download Header Row (Circular Progress Ring + Status + Telemetry + Cancel) */}
+      {/* Compact Header Row: Progress Ring + Numeric Telemetry + Cancel */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 tabular-nums text-xs">
           <div className="relative w-8 h-8 shrink-0 flex items-center justify-center">
             <svg
               width="32"
@@ -414,49 +414,34 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             )}
           </div>
 
-          <div className="flex flex-col min-w-0">
-            <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] truncate">
-              {statusLabel}
-            </span>
-            <span className="text-[11px] text-[var(--muted)] truncate">
-              {book.title}
-              <span aria-hidden="true"> · </span>
-              PDF
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 shrink-0 tabular-nums text-xs">
+          <span className="font-mono font-bold text-sm text-[var(--brand)]">
+            {formatNumber(displayPercent)}%
+          </span>
           {totalBytes && totalBytes > 0 ? (
-            <span className="hidden sm:inline text-[var(--muted)] font-mono">
+            <span className="text-[var(--muted)] font-mono">
               {loadedBytes > 0 && loadedBytes < totalBytes
                 ? `${formatFileSize(loadedBytes)} / ${formatFileSize(totalBytes)}`
                 : formatFileSize(totalBytes)}
             </span>
           ) : loadedBytes > 0 ? (
-            <span className="hidden sm:inline text-[var(--muted)] font-mono">
-              {formatFileSize(loadedBytes)}
-            </span>
+            <span className="text-[var(--muted)] font-mono">{formatFileSize(loadedBytes)}</span>
           ) : null}
-          <span className="font-mono font-semibold text-[var(--brand)]">
-            {formatNumber(displayPercent)}%
-          </span>
-          {onCancel && !isComplete && (
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label={lang === 'bn' ? 'বাতিল' : 'Cancel'}
-              className="inline-flex items-center gap-1 text-[var(--muted)] hover:text-[var(--danger)] font-medium transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{lang === 'bn' ? 'বাতিল' : 'Cancel'}</span>
-            </button>
-          )}
         </div>
+
+        {onCancel && !isComplete && (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label={lang === 'bn' ? 'বাতিল' : 'Cancel'}
+            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {/* Inline Scholarly Book-Opening + Inkpot + Dip-Pen Scene */}
-      <div className="w-full max-w-[400px] mx-auto">
+      {/* Clean Book-Opening + Inkpot + Dip-Pen Scene (Zero Decorative Prose) */}
+      <div className="w-full max-w-[380px] mx-auto">
         <svg
           viewBox="0 0 340 162"
           className="w-full h-auto overflow-visible select-none"
@@ -485,10 +470,8 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             </clipPath>
           </defs>
 
-          {/* Subtle desk shadow beneath book (expands smoothly as book unfolds) */}
           <ellipse ref={shadowEllipseRef} cx="198" cy="151" rx="64" ry="6.5" fill="rgba(0,0,0,0.14)" />
 
-          {/* Right Hardcover Backing (always anchored on the desk) */}
           <path
             d="M 135 14 L 255 14 Q 260 14 260 19 L 260 145 Q 260 150 255 150 L 135 150 Z"
             fill="url(#bookDeskCover)"
@@ -496,7 +479,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             strokeWidth="1.1"
           />
 
-          {/* Right Page (Reveals smoothly once cover swings past 90 deg) */}
           <g ref={rightPageGroupRef} style={{ opacity: 0 }}>
             <path
               d="M 138 23 L 253 20 L 253 139 L 138 142 Z"
@@ -511,7 +493,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               strokeWidth="0.6"
             />
 
-            {/* Personal Copy Inner Frame */}
             <rect
               x="147"
               y="29"
@@ -520,44 +501,13 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               rx="2"
               fill="none"
               stroke="var(--brand)"
-              strokeOpacity="0.3"
+              strokeOpacity="0.28"
               strokeWidth="0.85"
             />
-            <text
-              x="195.5"
-              y="41"
-              textAnchor="middle"
-              fill="var(--brand)"
-              fontSize="6.4"
-              fontWeight="700"
-              letterSpacing="0.9"
-            >
-              {lang === 'bn' ? 'ব্যক্তিগত কপি' : 'PERSONAL COPY'}
-            </text>
-            <line x1="162" y1="47" x2="229" y2="47" stroke="var(--line)" strokeWidth="0.7" />
+            <line x1="162" y1="45" x2="229" y2="45" stroke="var(--line)" strokeWidth="0.8" />
+            <line x1="158" y1="62" x2="233" y2="62" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
+            <line x1="154" y1="108" x2="237" y2="108" stroke="var(--muted)" strokeOpacity="0.4" strokeWidth="0.75" />
 
-            {/* Signer Name */}
-            <text
-              x="195.5"
-              y="62"
-              textAnchor="middle"
-              fill="var(--ink)"
-              fontSize="8.4"
-              fontWeight="600"
-              className="font-display"
-            >
-              {(signerName || (lang === 'bn' ? 'পাঠক' : 'Reader')).slice(0, 18)}
-              {(signerName?.length || 0) > 18 ? '…' : ''}
-            </text>
-            <line x1="158" y1="69" x2="233" y2="69" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
-
-            {/* Signature Baseline */}
-            <line x1="154" y1="108" x2="237" y2="108" stroke="var(--muted)" strokeOpacity="0.45" strokeWidth="0.75" />
-            <text x="155" y="118" fill="var(--text-muted)" fontSize="5.8">
-              {lang === 'bn' ? 'পাঠকের স্বাক্ষর' : 'Reader Signature'}
-            </text>
-
-            {/* Live Ink Signature Path */}
             <path
               ref={sigPathRef}
               d={SIGNATURE_PATH}
@@ -577,7 +527,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               opacity="0.85"
             />
 
-            {/* Wet Ink Glint right where nib touches paper */}
             <circle
               ref={wetGlintRef}
               cx="156"
@@ -588,7 +537,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               style={{ display: 'none' }}
             />
 
-            {/* Authoritative Seal Stamp */}
             <g ref={sealGroupRef} transform="translate(226, 121) scale(0.82)" style={{ opacity: 0 }}>
               <circle cx="0" cy="0" r="10.5" fill="var(--brand-50)" stroke="var(--brand)" strokeWidth="1" />
               <circle cx="0" cy="0" r="7.8" fill="none" stroke="var(--brand)" strokeWidth="0.55" strokeDasharray="1.6 1.2" />
@@ -603,7 +551,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             </g>
           </g>
 
-          {/* Left Unfolding Wing (Unfolds smoothly from spine x=136 out to x=12 after 90 deg) */}
           <g ref={leftWingGroupRef} style={{ display: 'none' }}>
             <path
               d="M 17 14 L 136 14 L 136 150 L 17 150 Q 12 150 12 145 L 12 19 Q 12 14 17 14 Z"
@@ -639,29 +586,19 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
               <g>
                 <rect x="27" y="29" width="32" height="46" rx="2" fill="var(--brand-800)" />
                 <rect x="30" y="32" width="26" height="40" rx="1" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="0.7" />
-                <text x="43" y="56" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="700" className="font-display">
-                  {bookInitial}
-                </text>
               </g>
             )}
             <rect x="27" y="29" width="32" height="46" rx="2" fill="none" stroke="var(--line)" strokeWidth="0.7" />
 
-            <text x="65" y="42" fill="var(--ink)" fontSize="8.2" fontWeight="700" className="font-display">
-              {(book.title || '').slice(0, 14)}
-              {(book.title?.length || 0) > 14 ? '…' : ''}
-            </text>
-            <text x="65" y="54" fill="var(--muted)" fontSize="6.6">
-              {(book.author || '').slice(0, 16)}
-              {(book.author?.length || 0) > 16 ? '…' : ''}
-            </text>
-            <line x1="65" y1="63" x2="118" y2="63" stroke="var(--brand)" strokeOpacity="0.45" strokeWidth="1" />
+            <line x1="65" y1="42" x2="118" y2="42" stroke="var(--brand)" strokeOpacity="0.45" strokeWidth="1.5" />
+            <line x1="65" y1="53" x2="108" y2="53" stroke="var(--line)" strokeWidth="1" />
+            <line x1="65" y1="63" x2="115" y2="63" stroke="var(--line)" strokeWidth="0.8" />
             <line x1="27" y1="88" x2="122" y2="88" stroke="var(--line)" strokeWidth="0.8" />
             <line x1="27" y1="98" x2="116" y2="98" stroke="var(--line)" strokeWidth="0.8" opacity="0.75" />
             <line x1="27" y1="108" x2="120" y2="108" stroke="var(--line)" strokeWidth="0.8" opacity="0.65" />
             <line x1="27" y1="118" x2="105" y2="118" stroke="var(--line)" strokeWidth="0.8" opacity="0.55" />
           </g>
 
-          {/* Closed Front Cover Flap (visible 0 -> 90 deg as the book opens from closed state) */}
           <g ref={frontFlapGroupRef}>
             <path
               d="M 255 18 L 262 20 L 262 146 L 255 148 Z"
@@ -721,7 +658,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             />
           </g>
 
-          {/* Center Spine Binding & Unfurling Bookmark Ribbon */}
           <rect x="131" y="14" width="10" height="136" fill="var(--brand-900)" opacity="0.45" />
           <path
             ref={ribbonPathRef}
@@ -734,7 +670,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             }}
           />
 
-          {/* Faceted Glass Inkpot / Doat ("দোয়াত") — Collar center at (292, 74) */}
           <g transform="translate(272, 62)">
             <ellipse cx="20" cy="48" rx="18" ry="4" fill="rgba(0,0,0,0.16)" />
             <path
@@ -765,7 +700,6 @@ export const BookDownloadSignature: React.FC<BookDownloadSignatureProps> = ({
             />
           </g>
 
-          {/* Precision Dip Pen — Sharp Nib Tip is EXACTLY at local (0, 0) */}
           <g ref={penGroupRef} transform="translate(292, 48) rotate(22)">
             <path
               d="M -2.3 -16 L -1.3 -62 Q 0 -64.5 1.3 -62 L 2.3 -16 Z"

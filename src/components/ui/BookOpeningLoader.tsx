@@ -87,17 +87,6 @@ export const BookOpeningLoader: React.FC<BookOpeningLoaderProps> = ({
           </div>
         </div>
       </div>
-
-      {(label || sublabel) && (
-        <div className="mt-3 text-center flex flex-col gap-0.5">
-          {label && (
-            <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">{label}</span>
-          )}
-          {sublabel && (
-            <span className="text-[11px] text-[var(--muted)]">{sublabel}</span>
-          )}
-        </div>
-      )}
     </div>
   );
 };

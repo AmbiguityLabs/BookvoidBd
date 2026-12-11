@@ -1,17 +1,11 @@
 /**
  * Native-grade virtualized PDF scroll & GPU-composited gesture viewport.
  *
- * Key engineering invariants:
- *  1. True virtualization: only ~5-7 page DOM nodes are mounted even for a 2,000-page PDF.
- *  2. Exact centering with zero flex-clipping traps: stageWidth = max(viewportW, pageWidth + 2*padX).
- *  3. 60fps GPU-composited two-finger pinch-to-zoom + simultaneous pan via `transformOrigin: 0 0`
- *     and exact `translate3d(tx, ty, 0) scale(s)` math (zero React re-renders during gesture).
- *  4. Sub-pixel exact handoff from GPU transform to real layout dimensions inside `useLayoutEffect`
- *     BEFORE the browser paints (zero jump, zero wobble, zero broken animation).
- *  5. Smooth animated double-tap zoom (`100% <-> 200%`), desktop Ctrl+Wheel / trackpad pinch,
- *     and live GPU preview for the toolbar zoom slider.
- *  6. Scroll anchoring when an off-screen page above the viewport reports a custom aspect ratio.
- *  7. Debounced ResizeObserver that ignores mobile address-bar height changes in Fit Width mode.
+ * Fixes & low-end optimizations:
+ *  - Adaptive virtualization & raster window via getReaderPerfProfile().
+ *  - Spread mode zoom handoff uses `maxPagedHeight` accurately.
+ *  - Multi-touch pinch cancels tap/swipe detection immediately; pinch-zoom works even during annotation brush.
+ *  - Highlight drawing locks single-finger drag ONLY while `highlightBrushActive` is on, keeping native scrolling smooth otherwise.
  */
 
 import React, {
@@ -33,8 +27,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   PAGE_GAP_PX,
-  RENDER_WINDOW_PAGES,
-  VIRTUAL_OVERSCAN_PAGES,
+  getReaderPerfProfile,
   type FitMode,
   type PageRotation,
   type ReaderTheme,
@@ -61,8 +54,8 @@ interface ReaderViewportProps {
   pageRotations: Record<number, PageRotation>;
   theme: ReaderTheme;
   invertInDark: boolean;
-  brightness: number;
   lang: 'bn' | 'en';
+  topOffsetPx?: number;
   onPageChange: (page: number) => void;
   onZoomChange: (zoom: number) => void;
   onToggleChrome: () => void;
@@ -70,7 +63,7 @@ interface ReaderViewportProps {
   onPagePainted?: (pageNum: number) => void;
   bookmarksByPage?: Record<number, PageMark>;
   highlightsByPage?: Record<number, PageMark[]>;
-  highlightMode?: boolean;
+  highlightBrushActive?: boolean;
   activeHighlightColor?: PageMarkColor;
   selectedMarkId?: string | null;
   onSelectMark?: (mark: PageMark) => void;
@@ -79,13 +72,9 @@ interface ReaderViewportProps {
 }
 
 interface PendingHandoff {
-  /** Normalized horizontal offset within the page box [can be outside 0..1 if in margin] */
   relX: number;
-  /** Vertical offset within the unpadded pages block divided by previous pages block height */
   relY: number;
-  /** Viewport X coordinate where that exact point should land after layout commit */
   viewportX: number;
-  /** Viewport Y coordinate where that exact point should land after layout commit */
   viewportY: number;
 }
 
@@ -93,9 +82,6 @@ function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(z.toFixed(4))));
 }
 
-/**
- * Binary search for the 1-indexed page whose vertical range contains or is closest to `y`.
- */
 function findPageAtY(
   tops: Float64Array,
   heights: Float64Array,
@@ -139,8 +125,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       pageRotations,
       theme,
       invertInDark,
-      brightness,
       lang,
+      topOffsetPx = 68,
       onPageChange,
       onZoomChange,
       onToggleChrome,
@@ -148,7 +134,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onPagePainted,
       bookmarksByPage = {},
       highlightsByPage = {},
-      highlightMode = false,
+      highlightBrushActive = false,
       activeHighlightColor = 'amber',
       selectedMarkId = null,
       onSelectMark,
@@ -157,6 +143,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     },
     ref
   ) => {
+    const perfProfile = useMemo(() => getReaderPerfProfile(), []);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -165,18 +152,15 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       h: typeof window !== 'undefined' ? Math.floor(window.innerHeight) : 720,
     }));
 
-    // Per-page measured aspect ratios (for rotated = 0 base orientation, keyed by `${pageNum}:${rotation}`)
     const [aspectMap, setAspectMap] = useState<Record<string, number>>({});
     const aspectMapRef = useRef<Record<string, number>>(aspectMap);
     aspectMapRef.current = aspectMap;
 
-    // Virtualization scroll window state (only updated when the visible page range changes)
     const [scrollRange, setScrollRange] = useState<{ first: number; last: number }>(() => {
       const p = Math.max(1, Math.min(numPages || 1, initialStartPage));
       return { first: p, last: p };
     });
 
-    // Live refs for zero-re-render gesture callbacks
     const zoomRef = useRef(zoom);
     zoomRef.current = zoom;
     const fitModeRef = useRef(fitMode);
@@ -194,7 +178,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const didInitialJumpRef = useRef(false);
     const prevViewModeRef = useRef<ViewMode>(viewMode);
 
-    // Gesture & animation refs
     const pendingHandoffRef = useRef<PendingHandoff | null>(null);
     const pendingAspectScrollDeltaRef = useRef<number>(0);
     const zoomAnimTimerRef = useRef<number | null>(null);
@@ -204,7 +187,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
     const singleTapTimerRef = useRef<number | null>(null);
 
-    // Debounced ResizeObserver (ignores mobile address-bar height changes during Fit Width scrolling)
     useEffect(() => {
       const el = containerRef.current;
       let timer: number | null = null;
@@ -243,7 +225,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       };
     }, []);
 
-    // Refresh height immediately if user switches to Fit Page or paged modes
     useEffect(() => {
       if (fitMode !== 'page' && viewMode === 'scroll') return;
       const node = containerRef.current;
@@ -266,21 +247,19 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         rot % 180 === 0
           ? defaultAspectRatio
           : defaultAspectRatio > 0
-          ? 1 / defaultAspectRatio
-          : 0.707,
+            ? 1 / defaultAspectRatio
+            : 0.707,
       [defaultAspectRatio]
     );
 
-    // Effective default aspect ratio considering current page's rotation for Fit Page
     const currentPageRot = getEffectiveRotation(currentPage);
     const rotatedDefaultAspect = getDefaultAspectForRot(currentPageRot);
 
-    // Spread mode active on tablet/desktop width (>=768px); otherwise gracefully single page
     const isSpreadActive = viewMode === 'spread' && containerSize.w >= 768;
     const isSpreadRef = useRef(isSpreadActive);
     isSpreadRef.current = isSpreadActive;
-    const highlightModeRef = useRef(highlightMode);
-    highlightModeRef.current = highlightMode;
+    const highlightBrushRef = useRef(highlightBrushActive);
+    highlightBrushRef.current = highlightBrushActive;
 
     const spreadLeftPage =
       isSpreadActive && currentPage > 1
@@ -293,9 +272,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         ? spreadLeftPage + 1
         : null;
 
-    // Document geometry (single source of truth for layout, centering, virtualization, and scroll math)
     const padX = containerSize.w < 640 ? 10 : 28;
-    const padTop = 74;
+    const padTop = Math.max(64, topOffsetPx);
     const padBottom = 104;
     const innerW = Math.max(200, containerSize.w - padX * 2);
     const hasTwoUp = isSpreadActive && spreadRightPage !== null;
@@ -314,7 +292,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const pageLeft = Math.floor((stageWidth - spreadTotalWidth) / 2);
     const rightPageLeft = pageLeft + pageWidth + PAGE_GAP_PX;
 
-    // Cumulative vertical layout for Scroll mode (respects individual rotated pages)
     const layout = useMemo(() => {
       const tops = new Float64Array(numPages + 1);
       const heights = new Float64Array(numPages + 1);
@@ -330,9 +307,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       const pagesBlockHeight = Math.max(1, cursor - padTop);
       const scrollStageHeight = Math.max(containerSize.h, cursor + padBottom);
       return { tops, heights, pagesBlockHeight, scrollStageHeight };
-    }, [numPages, pageWidth, aspectMap, getEffectiveRotation, getDefaultAspectForRot, containerSize.h]);
+    }, [numPages, pageWidth, padTop, aspectMap, getEffectiveRotation, getDefaultAspectForRot, containerSize.h]);
 
-    // Geometry snapshot ref for handoff calculations
     const geomRef = useRef({
       pageWidth,
       pageLeft,
@@ -342,7 +318,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       heights: layout.heights,
     });
 
-    // Single / spread vertical position
     const singlePageHeight = useMemo(() => {
       const pRot = getEffectiveRotation(spreadLeftPage);
       const ratio = aspectMap[`${spreadLeftPage}:${pRot}`] ?? getDefaultAspectForRot(pRot);
@@ -358,7 +333,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const singleStageHeight = Math.max(containerSize.h, padTop + maxPagedHeight + padBottom);
     const singlePageTop = Math.max(padTop, Math.floor((singleStageHeight - maxPagedHeight) / 2));
 
-    // Debounced PDF.js rasterization width (CSS scales instantly at 60fps; crisp DPR swaps in after settle)
     const [renderWidth, setRenderWidth] = useState<number>(pageWidth);
     useEffect(() => {
       if (pageWidth === renderWidth) return;
@@ -366,12 +340,10 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       return () => window.clearTimeout(id);
     }, [pageWidth, renderWidth]);
 
-    // Reprioritize render queue whenever active page changes
     useEffect(() => {
       queue.reprioritize(currentPage);
     }, [queue, currentPage]);
 
-    // Helper: capture normalized focal anchor from viewport point (vpX, vpY)
     const captureAnchor = useCallback(
       (vpX: number, vpY: number): PendingHandoff | null => {
         const container = containerRef.current;
@@ -384,12 +356,12 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           relY:
             viewModeRef.current === 'scroll'
               ? (contentY - g.padTop) / Math.max(1, g.pagesBlockHeight)
-              : (contentY - singlePageTop) / Math.max(1, singlePageHeight),
+              : (contentY - singlePageTop) / Math.max(1, maxPagedHeight),
           viewportX: vpX,
           viewportY: vpY,
         };
       },
-      [singlePageHeight, singlePageTop]
+      [maxPagedHeight, singlePageTop]
     );
 
     const clearStageTransform = useCallback(() => {
@@ -418,7 +390,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           container.scrollTo({ top: 0, behavior: 'auto' });
           return;
         }
-        const targetTop = Math.max(0, geomRef.current.tops[clamped] - padTop + 8);
+        const targetTop = Math.max(0, geomRef.current.tops[clamped] - geomRef.current.padTop + 8);
         setScrollSuppression(smooth ? 480 : 180);
         container.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' });
         setScrollRange({ first: clamped, last: clamped });
@@ -426,7 +398,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       [setScrollSuppression]
     );
 
-    // Smooth GPU-composited animated zoom (double-tap, +/- buttons, Reset, keyboard)
     const animateZoomTo = useCallback(
       (targetZoom: number, focalClientX?: number, focalClientY?: number) => {
         const clamped = clampZoom(targetZoom);
@@ -486,7 +457,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       [captureAnchor, onZoomChange]
     );
 
-    // Live GPU preview while dragging the toolbar zoom slider
     const previewZoom = useCallback((targetZoom: number) => {
       const container = containerRef.current;
       const stage = stageRef.current;
@@ -536,7 +506,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       [scrollToPageInternal, animateZoomTo, previewZoom, commitZoom]
     );
 
-    // Initial direct jump to resumed page (runs synchronously before first visible paint!)
     useLayoutEffect(() => {
       if (didInitialJumpRef.current || numPages <= 0) return;
       didInitialJumpRef.current = true;
@@ -547,9 +516,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         container.scrollTop = Math.max(0, layout.tops[target] - padTop + 8);
       }
       setScrollRange({ first: target, last: target });
-    }, [numPages, initialStartPage, viewMode, layout.tops, setScrollSuppression]);
+    }, [numPages, initialStartPage, viewMode, padTop, layout.tops, setScrollSuppression]);
 
-    // Preserve active page when switching from single/spread mode back to scroll mode
     useLayoutEffect(() => {
       const prev = prevViewModeRef.current;
       prevViewModeRef.current = viewMode;
@@ -562,9 +530,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           setScrollRange({ first: target, last: target });
         }
       }
-    }, [viewMode, numPages, layout.tops, setScrollSuppression]);
+    }, [viewMode, numPages, padTop, layout.tops, setScrollSuppression]);
 
-    // Synchronous GPU -> Layout zoom handoff & aspect-ratio scroll compensation BEFORE paint
     useLayoutEffect(() => {
       clearStageTransform();
 
@@ -585,7 +552,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         return;
       }
 
-      // 1. Compensate if an off-screen page above the viewport changed aspect ratio
       if (pendingAspectScrollDeltaRef.current !== 0 && viewMode === 'scroll') {
         const delta = pendingAspectScrollDeltaRef.current;
         pendingAspectScrollDeltaRef.current = 0;
@@ -593,7 +559,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         container.scrollTop = Math.max(0, container.scrollTop + delta);
       }
 
-      // 2. Hand off zoom focal point exactly
       const handoff = pendingHandoffRef.current;
       pendingHandoffRef.current = null;
 
@@ -617,11 +582,10 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             const nextContentY = padTop + handoff.relY * layout.pagesBlockHeight;
             container.scrollTop = Math.max(0, Math.round(nextContentY - handoff.viewportY));
           } else {
-            const nextContentY = singlePageTop + handoff.relY * singlePageHeight;
+            const nextContentY = singlePageTop + handoff.relY * maxPagedHeight;
             container.scrollTop = Math.max(0, Math.round(nextContentY - handoff.viewportY));
           }
         } else {
-          // Fallback: keep viewport center anchored (e.g. window resize / orientation change)
           const ratio = pageWidth / prevGeom.pageWidth;
           if (viewMode === 'scroll') {
             const cy = container.scrollTop + container.clientHeight * 0.5;
@@ -638,16 +602,16 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     }, [
       pageWidth,
       pageLeft,
+      padTop,
       stageWidth,
       layout,
       viewMode,
       singlePageTop,
-      singlePageHeight,
+      maxPagedHeight,
       clearStageTransform,
       setScrollSuppression,
     ]);
 
-    // Record measured per-page aspect ratio without jumping the visible page
     const handleMeasureAspect = useCallback(
       (pageNum: number, ratio: number) => {
         onPagePaintedRef.current?.(pageNum);
@@ -671,7 +635,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       [rotation, getDefaultAspectForRot]
     );
 
-    // Virtual scroll window & O(log N) current page detection
     useEffect(() => {
       if (viewMode !== 'scroll' || numPages <= 0) return;
       const container = containerRef.current;
@@ -710,7 +673,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       };
     }, [viewMode, numPages, onPageChange]);
 
-    // Native-grade non-passive two-finger pinch-to-zoom + simultaneous pan & desktop Ctrl+Wheel
+    // Two-finger pinch-zoom + desktop Ctrl+Wheel
     useEffect(() => {
       const container = containerRef.current;
       if (!container) return;
@@ -739,6 +702,12 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             window.clearTimeout(zoomAnimTimerRef.current);
             zoomAnimTimerRef.current = null;
           }
+          if (singleTapTimerRef.current !== null) {
+            window.clearTimeout(singleTapTimerRef.current);
+            singleTapTimerRef.current = null;
+          }
+          singleSwipeStartRef.current = null;
+
           const [t0, t1] = [e.touches[0], e.touches[1]];
           const rect = container.getBoundingClientRect();
           const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
@@ -755,7 +724,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             startScrollLeft: container.scrollLeft,
             startScrollTop: container.scrollTop,
           };
-          singleSwipeStartRef.current = null;
 
           stage.style.transition = 'none';
           stage.style.willChange = 'transform';
@@ -782,7 +750,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         pinch.curMidY = curMidY;
         pinch.ratio = s;
 
-        // Exact sub-pixel transform keeping the initial world point glued between the two fingers
         const tx = pinch.startScrollLeft + curMidX - pinch.contentX * s;
         const ty = pinch.startScrollTop + curMidY - pinch.contentY * s;
         stage.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${s})`;
@@ -806,14 +773,13 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           relY:
             viewModeRef.current === 'scroll'
               ? (session.contentY - g.padTop) / Math.max(1, g.pagesBlockHeight)
-              : (session.contentY - singlePageTop) / Math.max(1, singlePageHeight),
+              : (session.contentY - singlePageTop) / Math.max(1, maxPagedHeight),
           viewportX: session.curMidX,
           viewportY: session.curMidY,
         };
         onZoomChange(nextZoom);
       };
 
-      // Desktop Ctrl+Wheel / trackpad pinch zoom centered on cursor
       const onWheel = (e: WheelEvent) => {
         if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
@@ -840,9 +806,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         container.removeEventListener('touchcancel', endPinch);
         container.removeEventListener('wheel', onWheel);
       };
-    }, [captureAnchor, clearStageTransform, onZoomChange, singlePageHeight, singlePageTop]);
+    }, [captureAnchor, clearStageTransform, onZoomChange, maxPagedHeight, singlePageTop]);
 
-    // Cleanup timers on unmount
     useEffect(() => {
       return () => {
         if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
@@ -851,21 +816,20 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       };
     }, []);
 
-    // Mounted virtual page numbers for scroll mode
     const mountedPages = useMemo(() => {
       if (viewMode !== 'scroll' || numPages <= 0) return [];
-      const start = Math.max(1, scrollRange.first - VIRTUAL_OVERSCAN_PAGES);
-      const end = Math.min(numPages, scrollRange.last + VIRTUAL_OVERSCAN_PAGES);
+      const start = Math.max(1, scrollRange.first - perfProfile.virtualOverscanPages);
+      const end = Math.min(numPages, scrollRange.last + perfProfile.virtualOverscanPages);
       const list: number[] = [];
       for (let p = start; p <= end; p++) list.push(p);
       return list;
-    }, [viewMode, numPages, scrollRange]);
+    }, [viewMode, numPages, scrollRange, perfProfile.virtualOverscanPages]);
 
     const stepPagedBy = (dir: 1 | -1) => {
       const cur = currentPageRef.current;
       if (isSpreadRef.current) {
         if (dir === 1) {
-          const next = cur === 1 ? 2 : (cur % 2 === 0 ? cur + 2 : cur + 1);
+          const next = cur === 1 ? 2 : cur % 2 === 0 ? cur + 2 : cur + 1;
           return Math.min(numPagesRef.current, next);
         } else {
           if (cur <= 2) return 1;
@@ -877,7 +841,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     };
 
     const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (highlightModeRef.current) return;
+      if (highlightBrushRef.current) return;
       if (Date.now() < ignoreClicksUntilRef.current) return;
       const down = pointerDownRef.current;
       pointerDownRef.current = null;
@@ -896,7 +860,6 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         return;
       }
 
-      // Double-tap / double-click smooth zoom centered on tapped word
       const now = Date.now();
       const prev = lastTapRef.current;
       if (prev && now - prev.time < 275 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 36) {
@@ -918,11 +881,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           const rect = containerRef.current?.getBoundingClientRect();
           if (rect) {
             const relX = (clickX - rect.left) / rect.width;
-            if (relX < 0.24 && currentPageRef.current > 1) {
+            if (relX < 0.22 && currentPageRef.current > 1) {
               onPageChange(stepPagedBy(-1));
               return;
             }
-            if (relX > 0.76 && currentPageRef.current < numPagesRef.current) {
+            if (relX > 0.78 && currentPageRef.current < numPagesRef.current) {
               onPageChange(stepPagedBy(1));
               return;
             }
@@ -948,7 +911,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onClick={handleClick}
         onTouchStart={(e) => {
-          if (highlightMode || viewMode === 'scroll' || e.touches.length !== 1 || zoomRef.current > 1.05) {
+          if (highlightBrushActive || viewMode === 'scroll' || e.touches.length !== 1 || zoomRef.current > 1.05) {
             singleSwipeStartRef.current = null;
             return;
           }
@@ -959,7 +922,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }}
         onTouchEnd={(e) => {
           if (
-            highlightMode ||
+            highlightBrushActive ||
             viewMode === 'scroll' ||
             !singleSwipeStartRef.current ||
             e.changedTouches.length !== 1 ||
@@ -989,8 +952,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             mountedPages.map((p) => {
               const dist = Math.abs(p - currentPage);
               const shouldRender =
-                p >= scrollRange.first - RENDER_WINDOW_PAGES &&
-                p <= scrollRange.last + RENDER_WINDOW_PAGES;
+                p >= scrollRange.first - perfProfile.renderWindowPages &&
+                p <= scrollRange.last + perfProfile.renderWindowPages;
               const priority = dist === 0 ? 0 : dist * 2 + (p < currentPage ? 1 : 0);
               return (
                 <PdfPageSlot
@@ -1007,12 +970,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   rotation={getEffectiveRotation(p)}
                   theme={theme}
                   invertInDark={invertInDark}
-                  brightness={brightness}
                   lang={lang}
                   onMeasureAspect={handleMeasureAspect}
                   pageBookmark={bookmarksByPage[p] || null}
                   pageHighlights={highlightsByPage[p]}
-                  highlightMode={highlightMode}
+                  highlightBrushActive={highlightBrushActive}
                   activeHighlightColor={activeHighlightColor}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}
@@ -1037,12 +999,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 rotation={getEffectiveRotation(spreadLeftPage)}
                 theme={theme}
                 invertInDark={invertInDark}
-                brightness={brightness}
                 lang={lang}
                 onMeasureAspect={handleMeasureAspect}
                 pageBookmark={bookmarksByPage[spreadLeftPage] || null}
                 pageHighlights={highlightsByPage[spreadLeftPage]}
-                highlightMode={highlightMode}
+                highlightBrushActive={highlightBrushActive}
                 activeHighlightColor={activeHighlightColor}
                 selectedMarkId={selectedMarkId}
                 onSelectMark={onSelectMark}
@@ -1064,12 +1025,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   rotation={getEffectiveRotation(spreadRightPage)}
                   theme={theme}
                   invertInDark={invertInDark}
-                  brightness={brightness}
                   lang={lang}
                   onMeasureAspect={handleMeasureAspect}
                   pageBookmark={bookmarksByPage[spreadRightPage] || null}
                   pageHighlights={highlightsByPage[spreadRightPage]}
-                  highlightMode={highlightMode}
+                  highlightBrushActive={highlightBrushActive}
                   activeHighlightColor={activeHighlightColor}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}

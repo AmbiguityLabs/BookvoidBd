@@ -8,7 +8,7 @@ export type ManuscriptPhase = 'preparing' | 'transferring' | 'finalizing';
 
 export interface BookUploadManuscriptProps {
   title: string;
-  author: string;
+  author?: string;
   coverUrl: string | null;
   uploadedBytes: number;
   totalBytes: number;
@@ -26,14 +26,13 @@ const SPINE_X = 148;
 const SPINE_Y = 96;
 const INKWELL_MOUTH = { x: 315, y: 71 };
 const INKWELL_DEPTH = { x: 315, y: 81 };
-// Resting cradle inside the angled brass & walnut pen holder on the right desk
 const PEN_HOLDER_REST = { x: 349, y: 127, angle: 22 };
 
 const BOOK_OPEN_MS = 620;
-const BOOK_CLOSE_MS = 700;
-const CLOSE_SETTLE_DELAY_MS = 480;
-const DUPLICATE_SETTLE_DELAY_MS = 280;
-const DUPLICATE_CLOSE_MS = 600;
+const BOOK_CLOSE_MS = 640;
+const CLOSE_SETTLE_DELAY_MS = 380;
+const DUPLICATE_SETTLE_DELAY_MS = 240;
+const DUPLICATE_CLOSE_MS = 520;
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -43,19 +42,11 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-/**
- * Deterministic pseudo-random helper so each spread/line has unique, repeatable calligraphy.
- */
 function seededNoise(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/**
- * Generates an organic, continuous Bengali-matra / cursive calligraphic SVG path
- * between x1..x2 around baseline y. Continuous single-subpath geometry guarantees
- * zero nib jumps during getPointAtLength() tracking at 60fps.
- */
 function buildCalligraphicLinePath(
   x1: number,
   x2: number,
@@ -75,18 +66,13 @@ function buildCalligraphicLinePath(
     const n1 = seededNoise(seed * 31 + i * 7);
     const n2 = seededNoise(seed * 53 + i * 11);
 
-    // Occasional word-space bridge along upper matra line
     if (i > 0 && i < steps - 1 && n1 > 0.78) {
       d += ` Q ${mx.toFixed(1)} ${(y - 3.0).toFixed(1)}, ${ex.toFixed(1)} ${(y - 2.1).toFixed(1)}`;
       continue;
     }
 
-    const dip = isHeading
-      ? 2.2 + n2 * 2.4
-      : 1.5 + n2 * 3.1;
-    const crest = isHeading
-      ? -3.4 - n1 * 1.4
-      : -2.4 - n1 * 2.0;
+    const dip = isHeading ? 2.2 + n2 * 2.4 : 1.5 + n2 * 3.1;
+    const crest = isHeading ? -3.4 - n1 * 1.4 : -2.4 - n1 * 2.0;
 
     const ctrlY = i % 2 === 0 ? y + dip : y + crest;
     const endY = y - 1.0 + (n1 - 0.5) * 1.8;
@@ -107,15 +93,11 @@ interface LineSpec {
   isHeading?: boolean;
 }
 
-function buildSpreadLines(
-  spreadIdx: number,
-  totalSpreads: number
-): LineSpec[] {
+function buildSpreadLines(spreadIdx: number, totalSpreads: number): LineSpec[] {
   const lines: LineSpec[] = [];
   const isFirstSpread = spreadIdx === 0;
   const isLastSpread = spreadIdx === totalSpreads - 1;
 
-  // On Spread 0, the left page is the Thumbnail Flyleaf, so pen writes only on Right Page
   if (!isFirstSpread) {
     const leftYs = [47, 60, 73, 86, 99, 112, 125];
     leftYs.forEach((y, idx) => {
@@ -142,17 +124,15 @@ function buildSpreadLines(
     : [47, 60, 73, 86, 99, 112, 125];
 
   rightYs.forEach((y, idx) => {
-    // Last line on final spread leaves room for colophon flourish
     if (isLastSpread && idx === rightYs.length - 1) return;
     const isHeading = (isFirstSpread && idx === 0) || (!isFirstSpread && idx === 0 && spreadIdx % 2 === 0);
     const startX = isHeading ? 168 : idx === 0 || idx === 4 ? 170 : 164;
-    const isShortTail =
-      (isLastSpread && idx === rightYs.length - 2) || idx === 3;
+    const isShortTail = (isLastSpread && idx === rightYs.length - 2) || idx === 3;
     const lenFactor = isHeading
       ? 0.64
       : isShortTail
-      ? 0.56 + seededNoise(spreadIdx * 41 + idx) * 0.18
-      : 0.85 + seededNoise(spreadIdx * 37 + idx) * 0.13;
+        ? 0.56 + seededNoise(spreadIdx * 41 + idx) * 0.18
+        : 0.85 + seededNoise(spreadIdx * 37 + idx) * 0.13;
     const endX = startX + (264 - startX) * lenFactor;
 
     lines.push({
@@ -172,7 +152,6 @@ function buildSpreadLines(
 
 export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
   title,
-  author,
   coverUrl,
   uploadedBytes,
   totalBytes,
@@ -191,32 +170,28 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-  // Compute raw target progress 0..1 driven strictly by real MBs + phases
   const byteRatio = totalBytes > 0 ? clamp01(uploadedBytes / totalBytes) : 0;
   const rawTargetProgress =
     status === 'completed'
       ? 1
       : phase === 'preparing'
-      ? Math.max(0.015, byteRatio * 0.04)
-      : phase === 'finalizing'
-      ? Math.max(0.95, 0.95 + byteRatio * 0.03)
-      : 0.04 + byteRatio * 0.91;
+        ? Math.max(0.015, byteRatio * 0.04)
+        : phase === 'finalizing'
+          ? Math.max(0.95, 0.95 + byteRatio * 0.03)
+          : 0.04 + byteRatio * 0.91;
 
-  const [openProgress, setOpenProgress] = useState(
-    reducedMotion ? (status === 'completed' || status === 'duplicate' ? 0 : 1) : 0
-  );
-  const [displayProgress, setDisplayProgress] = useState(rawTargetProgress);
-  const [penReturnProgress, setPenReturnProgress] = useState(
-    status === 'interrupted' || status === 'duplicate' ? 1 : 0
-  );
-  const [bookClosedAfterSuccess, setBookClosedAfterSuccess] = useState(false);
+  const [animState, setAnimState] = useState(() => ({
+    openProgress: reducedMotion ? (status === 'completed' || status === 'duplicate' ? 0 : 1) : 0,
+    displayProgress: rawTargetProgress,
+    penReturnProgress: status === 'interrupted' || status === 'duplicate' ? 1 : 0,
+    bookClosedAfterSuccess: reducedMotion && (status === 'completed' || status === 'duplicate'),
+  }));
 
   const statusRef = useRef(status);
   statusRef.current = status;
   const targetRef = useRef(rawTargetProgress);
   targetRef.current = rawTargetProgress;
 
-  // Refs for measuring active SVG stroke accurately at 60fps
   const lineElsRef = useRef<Map<string, SVGPathElement>>(new Map());
   const colophonPathRef = useRef<SVGPathElement | null>(null);
   const lastNibPosRef = useRef<{ x: number; y: number; angle: number }>({
@@ -225,41 +200,38 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     angle: PEN_HOLDER_REST.angle,
   });
 
-  // Number of visual notebook spreads scaled smoothly to page count
   const totalSpreads = useMemo(
     () => Math.max(4, Math.min(12, Math.round(totalPages / 28) || 5)),
     [totalPages]
   );
 
-  // Main 60fps physics & state-machine loop (Opening -> Dipping -> Writing -> Docking Pen -> Closing Book)
+  // Throttled (~30fps max) RAF integrator that stops cleanly once settled — light on low-end devices
   useEffect(() => {
     if (reducedMotion) {
-      setDisplayProgress(targetRef.current);
-      if (statusRef.current === 'completed' || statusRef.current === 'duplicate') {
-        setPenReturnProgress(1);
-        setOpenProgress(0);
-        setBookClosedAfterSuccess(true);
-      } else if (statusRef.current === 'interrupted') {
-        setPenReturnProgress(1);
-        setOpenProgress(1);
-        setBookClosedAfterSuccess(false);
-      } else {
-        setPenReturnProgress(0);
-        setOpenProgress(1);
-        setBookClosedAfterSuccess(false);
-      }
+      setAnimState({
+        displayProgress: targetRef.current,
+        penReturnProgress: statusRef.current === 'interrupted' || statusRef.current === 'completed' || statusRef.current === 'duplicate' ? 1 : 0,
+        openProgress: statusRef.current === 'completed' || statusRef.current === 'duplicate' ? 0 : 1,
+        bookClosedAfterSuccess: statusRef.current === 'completed' || statusRef.current === 'duplicate',
+      });
       return;
     }
 
     let rafId = 0;
     const mountedAt = performance.now();
     let lastTime = mountedAt;
+    let lastCommit = mountedAt;
     let closedPhaseStartedAt: number | null =
       statusRef.current === 'completed' || statusRef.current === 'duplicate' ? mountedAt : null;
     let closeStartOpenAngle = 1;
 
+    let displayP = rawTargetProgress;
+    let penRetP = statusRef.current === 'interrupted' || statusRef.current === 'duplicate' ? 1 : 0;
+    let openP = 0;
+    let closedAfter = false;
+
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const curStatus = statusRef.current;
@@ -271,81 +243,79 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
         }
       } else {
         closedPhaseStartedAt = null;
-        setBookClosedAfterSuccess(false);
+        closedAfter = false;
       }
 
-      // 1. Follow real MB progress smoothly (freeze writing stroke when duplicate detected)
-      setDisplayProgress((prev) => {
-        if (curStatus === 'duplicate') return prev;
+      if (curStatus !== 'duplicate') {
         const target = curStatus === 'completed' ? 1 : targetRef.current;
-        const diff = target - prev;
-        if (Math.abs(diff) < 0.0015) return target;
-        const alpha = 1 - Math.exp(-10 * dt);
-        return clamp01(prev + diff * alpha);
-      });
+        const diff = target - displayP;
+        if (Math.abs(diff) < 0.0015) displayP = target;
+        else displayP = clamp01(displayP + diff * (1 - Math.exp(-10 * dt)));
+      }
 
-      // 2. Pen return-to-holder progress (0 = active/writing, 1 = docked inside pen holder)
-      setPenReturnProgress((prev) => {
-        const wantParked = curStatus === 'interrupted' || isClosingStatus;
-        const target = wantParked ? 1 : 0;
-        const diff = target - prev;
-        if (Math.abs(diff) < 0.004) return target;
-        const speed = wantParked ? 5.6 : 6.5;
-        return clamp01(prev + diff * (1 - Math.exp(-speed * dt)));
-      });
+      const wantParked = curStatus === 'interrupted' || isClosingStatus;
+      const penTarget = wantParked ? 1 : 0;
+      const penDiff = penTarget - penRetP;
+      if (Math.abs(penDiff) < 0.004) penRetP = penTarget;
+      else penRetP = clamp01(penRetP + penDiff * (1 - Math.exp(-(wantParked ? 5.6 : 6.5) * dt)));
 
-      // 3. Book hinge open/close progress (0 = closed thumbnail cover, 1 = open two-page spread)
-      setOpenProgress((prev) => {
-        if (isClosingStatus && closedPhaseStartedAt !== null) {
-          const settleDelay =
-            curStatus === 'duplicate' ? DUPLICATE_SETTLE_DELAY_MS : CLOSE_SETTLE_DELAY_MS;
-          const closeDur = curStatus === 'duplicate' ? DUPLICATE_CLOSE_MS : BOOK_CLOSE_MS;
-          const sinceCloseStart = now - closedPhaseStartedAt;
+      if (isClosingStatus && closedPhaseStartedAt !== null) {
+        const settleDelay =
+          curStatus === 'duplicate' ? DUPLICATE_SETTLE_DELAY_MS : CLOSE_SETTLE_DELAY_MS;
+        const closeDur = curStatus === 'duplicate' ? DUPLICATE_CLOSE_MS : BOOK_CLOSE_MS;
+        const sinceCloseStart = now - closedPhaseStartedAt;
 
-          if (sinceCloseStart < settleDelay) {
-            const targetOpen =
-              curStatus === 'duplicate' ? Math.max(prev, Math.min(0.75, prev + dt * 2.4)) : Math.min(1, prev + dt * 2.5);
-            closeStartOpenAngle = targetOpen;
-            return targetOpen;
-          }
-
+        if (sinceCloseStart < settleDelay) {
+          const targetOpen =
+            curStatus === 'duplicate'
+              ? Math.max(openP, Math.min(0.75, openP + dt * 2.4))
+              : Math.min(1, openP + dt * 2.5);
+          closeStartOpenAngle = targetOpen;
+          openP = targetOpen;
+        } else {
           const closeT = clamp01((sinceCloseStart - settleDelay) / closeDur);
-          const next = closeStartOpenAngle * (1 - closeT);
+          openP = closeStartOpenAngle * (1 - closeT);
           if (closeT >= 0.995) {
-            setBookClosedAfterSuccess(true);
+            closedAfter = true;
           }
-          return next;
         }
+      } else {
         const elapsed = now - mountedAt;
-        return Math.max(prev, clamp01(elapsed / BOOK_OPEN_MS));
-      });
+        openP = Math.max(openP, clamp01(elapsed / BOOK_OPEN_MS));
+      }
+
+      if (now - lastCommit >= 33 || closedAfter) {
+        lastCommit = now;
+        setAnimState({
+          displayProgress: displayP,
+          penReturnProgress: penRetP,
+          openProgress: openP,
+          bookClosedAfterSuccess: closedAfter,
+        });
+      }
+
+      // Stop animation loop once book closes or interrupted pen settles
+      const isIdleClosed = isClosingStatus && closedAfter && penRetP >= 0.999 && openP <= 0.001;
+      const isIdlePaused = curStatus === 'interrupted' && penRetP >= 0.999 && openP >= 0.999;
+      if (isIdleClosed || isIdlePaused) {
+        setAnimState({
+          displayProgress: displayP,
+          penReturnProgress: penRetP,
+          openProgress: openP,
+          bookClosedAfterSuccess: closedAfter,
+        });
+        return;
+      }
 
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [reducedMotion]);
+  }, [reducedMotion, status, rawTargetProgress]);
 
-  useEffect(() => {
-    if (!reducedMotion) return;
-    setDisplayProgress(rawTargetProgress);
-    if (status === 'completed' || status === 'duplicate') {
-      setPenReturnProgress(1);
-      setOpenProgress(0);
-      setBookClosedAfterSuccess(true);
-    } else if (status === 'interrupted') {
-      setPenReturnProgress(1);
-      setOpenProgress(1);
-      setBookClosedAfterSuccess(false);
-    } else {
-      setPenReturnProgress(0);
-      setOpenProgress(1);
-      setBookClosedAfterSuccess(false);
-    }
-  }, [reducedMotion, rawTargetProgress, status]);
+  const { openProgress, displayProgress, penReturnProgress, bookClosedAfterSuccess } = animState;
 
-  // Book 3D fold math (0 = closed hardcover with thumbnail, 1 = flat spread)
   const openEase =
     status === 'completed' || status === 'duplicate'
       ? 1 - Math.pow(1 - clamp01(openProgress), 2.2)
@@ -366,14 +336,12 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
   const shadowRx = lerp(68, 134, shadowSpread);
   const ribbonReveal = clamp01((openEase - 0.65) / 0.35);
 
-  // Sync writing spread & line strictly to MB progress
   const p = clamp01(displayProgress);
   const writeFraction = clamp01((p - 0.04) / 0.93);
   const spreadFloat = writeFraction * totalSpreads;
   const currentSpreadIdx = Math.min(totalSpreads - 1, Math.floor(spreadFloat));
   const rawSpreadProgress = spreadFloat - currentSpreadIdx;
 
-  // Last 12% of intermediate spreads triggers a crisp page turn to the next spread
   const hasTurnAfterThisSpread = currentSpreadIdx < totalSpreads - 1;
   const turnStart = 0.88;
   const isTurningPage = hasTurnAfterThisSpread && rawSpreadProgress >= turnStart && openEase > 0.85;
@@ -394,27 +362,20 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
   const colophonWeight = isFinalSpread ? 0.14 : 0;
   const linesBudget = 1 - colophonWeight;
 
-  // Determine which line is currently active and its exact local draw ratio
   const lineUnits = clamp01(drawProgressInSpread / linesBudget) * totalLinesInSpread;
   const activeLineIdx = Math.min(totalLinesInSpread - 1, Math.floor(lineUnits));
   const activeLineLocalT =
-    drawProgressInSpread >= linesBudget
-      ? 1
-      : clamp01(lineUnits - activeLineIdx);
+    drawProgressInSpread >= linesBudget ? 1 : clamp01(lineUnits - activeLineIdx);
 
   const colophonRatio = isFinalSpread
     ? clamp01((drawProgressInSpread - linesBudget) / colophonWeight)
     : 0;
 
-  // Compute live left & right page numbers synced to MB count
   const approxCurrentPage = Math.max(
     1,
     Math.min(totalPages, Math.round(writeFraction * totalPages))
   );
-  const leftPageNum = currentSpreadIdx === 0 ? 1 : Math.max(2, approxCurrentPage - 1);
-  const rightPageNum = currentSpreadIdx === 0 ? Math.max(1, approxCurrentPage) : approxCurrentPage;
 
-  // Compute pen coordinates (world SVG coords)
   let nibX = PEN_HOLDER_REST.x;
   let nibY = PEN_HOLDER_REST.y;
   let nibAngle = PEN_HOLDER_REST.angle;
@@ -423,14 +384,12 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
   let isActivelyInking = false;
 
   if (openEase < 0.65 && status !== 'completed') {
-    // Book is still unfolding open; pen lifts smoothly out of its pen holder toward the inkwell
     const liftT = clamp01(openEase / 0.65);
     const liftArc = Math.sin(liftT * Math.PI) * 18;
     nibX = lerp(PEN_HOLDER_REST.x, INKWELL_MOUTH.x, liftT);
     nibY = lerp(PEN_HOLDER_REST.y, 50, liftT) - liftArc;
     nibAngle = lerp(PEN_HOLDER_REST.angle, 20, liftT);
   } else if (p < 0.04 && status === 'uploading') {
-    // Dip pen smoothly into glass inkwell and travel to first line
     const t = clamp01(p / 0.04);
     if (t < 0.48) {
       const dipT = t / 0.48;
@@ -455,11 +414,9 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
       inkBeadVisible = true;
     }
   } else if (isTurningPage) {
-    // Lift pen cleanly above the turning page (and take a quick ink dip on alternating spreads)
     const firstNextLine = buildSpreadLines(currentSpreadIdx + 1, totalSpreads)[0];
     const lastLine = spreadLines[spreadLines.length - 1];
     if (currentSpreadIdx % 2 === 0) {
-      // Quick inkwell refresh during page turn
       if (pageTurnRatio < 0.5) {
         const t = pageTurnRatio / 0.5;
         nibX = lerp(lastLine?.endX ?? 245, INKWELL_MOUTH.x, t);
@@ -481,7 +438,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
       inkBeadVisible = true;
     }
   } else if (isFinalSpread && drawProgressInSpread >= linesBudget && colophonRatio < 1) {
-    // Draw closing colophon flourish on final spread
     const pathEl = colophonPathRef.current;
     if (pathEl) {
       const totalL = pathEl.getTotalLength() || 58;
@@ -497,7 +453,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     inkBeadVisible = true;
     isActivelyInking = true;
   } else {
-    // Active line-by-line writing tracked strictly by SVG getPointAtLength()
     const activeSpec = spreadLines[activeLineIdx];
     const pathEl = activeSpec ? lineElsRef.current.get(activeSpec.id) : undefined;
     if (pathEl && activeSpec) {
@@ -519,12 +474,10 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     isActivelyInking = status === 'uploading' && activeLineLocalT > 0 && activeLineLocalT < 1;
   }
 
-  // Track last active writing point so pen return-to-holder starts cleanly from exact ink position
   if (penReturnProgress < 0.02) {
     lastNibPosRef.current = { x: nibX, y: nibY, angle: nibAngle };
   }
 
-  // Smoothly park pen inside the pen holder whenever interrupted OR completed
   if (penReturnProgress > 0) {
     const from = lastNibPosRef.current;
     const t = penReturnProgress;
@@ -537,7 +490,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
     if (t > 0.75) inkBeadVisible = false;
   }
 
-  // Page turn 3D geometry
   const turnAngle = Math.PI * pageTurnRatio;
   const turnCos = Math.cos(turnAngle);
   const turnSin = Math.sin(turnAngle);
@@ -545,53 +497,20 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
   const turnScale = Math.max(0.001, Math.abs(turnCos));
   const turnSkew = (turningRightHalf ? -1 : 1) * turnSin * 5.8;
 
-  // Formatting metrics
   const percentDisplay = Math.round(p * 100);
   const displayBytes = status === 'completed' ? totalBytes : uploadedBytes;
   const bookInitial = (title || 'ব').trim().charAt(0);
   const sealVisible = isFinalSpread && colophonRatio >= 0.85;
 
-  const statusHeadline =
-    status === 'completed'
-      ? lang === 'bn'
-        ? bookClosedAfterSuccess
-          ? 'বই আপলোড সম্পন্ন হয়েছে'
-          : 'সংরক্ষণ ও বাঁধাই সম্পন্ন হচ্ছে…'
-        : bookClosedAfterSuccess
-        ? 'Book upload complete'
-        : 'Finishing & sealing book…'
-      : status === 'duplicate'
-      ? lang === 'bn'
-        ? bookClosedAfterSuccess
-          ? 'এই বইটি ইতোমধ্যে লাইব্রেরিতে সংরক্ষিত আছে'
-          : 'বইটি আগেই রয়েছে — লাইব্রেরিতে যুক্ত আছে'
-        : bookClosedAfterSuccess
-        ? 'Already archived in library'
-        : 'Book already exists in library'
-      : status === 'interrupted'
-      ? lang === 'bn'
-        ? 'আপলোড সাময়িকভাবে বিরতিতে রয়েছে'
-        : 'Upload paused — ready to resume'
-      : phase === 'preparing'
-      ? lang === 'bn'
-        ? 'বইয়ের ফাইল প্রস্তুত হচ্ছে…'
-        : 'Preparing book file…'
-      : phase === 'finalizing'
-      ? lang === 'bn'
-        ? 'লাইব্রেরিতে সংরক্ষণ সম্পন্ন হচ্ছে…'
-        : 'Finalizing & saving to library…'
-      : lang === 'bn'
-      ? 'বই আপলোড হচ্ছে…'
-      : 'Uploading book…';
-
   return (
     <div
       role="status"
       aria-live="polite"
-      className="w-full rounded-2xl bg-[var(--surface-subtle)]/45 p-5 sm:p-7 flex flex-col gap-5"
+      aria-label={title || 'Uploading'}
+      className="w-full rounded-2xl bg-[var(--surface-subtle)]/45 p-5 sm:p-6 flex flex-col gap-4"
     >
-      {/* Archival Desk Scene: Thumbnail-Covered Book + Inkwell + Pen Stand + Dip Pen */}
-      <div className="w-full max-w-[490px] mx-auto">
+      {/* Pure Archival Desk Animation (Zero SVG Chapter Titles / Descriptions) */}
+      <div className="w-full max-w-[460px] mx-auto">
         <svg
           viewBox="0 0 380 202"
           className="w-full h-auto overflow-visible select-none"
@@ -634,7 +553,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             </clipPath>
           </defs>
 
-          {/* Grounding desk shadow */}
           <ellipse
             cx={shadowCx.toFixed(1)}
             cy="176"
@@ -643,7 +561,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             fill="rgba(0,0,0,0.14)"
           />
 
-          {/* Right Hardcover Backing (anchored to desk) */}
           <path
             d="M 147 16 L 275 16 Q 280 16 280 21 L 280 167 Q 280 172 275 172 L 147 172 Z"
             fill="url(#msDeskCover)"
@@ -651,9 +568,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             strokeWidth="1.15"
           />
 
-          {/* Right Page Spread (Visible once cover opens past ~80 deg) */}
           <g style={{ opacity: rightPageReveal }}>
-            {/* Stacked bottom page thickness */}
             <path
               d="M 150 158 L 273 155 L 275 164 L 150 167 Z"
               fill="var(--surface-subtle)"
@@ -663,7 +578,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             <line x1="152" y1="162" x2="273" y2="159" stroke="var(--line)" strokeWidth="0.45" />
             <line x1="152" y1="164.5" x2="274" y2="161.5" stroke="var(--line)" strokeWidth="0.45" />
 
-            {/* Right Ruled Sheet */}
             <path
               d="M 150 26 L 272 23 L 272 156 L 150 159 Z"
               fill="url(#msPaperRight)"
@@ -671,7 +585,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               strokeWidth="0.85"
             />
 
-            {/* Archival margin vertical line & ruled writing lines */}
             <line
               x1="161"
               y1="26"
@@ -681,19 +594,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               strokeOpacity="0.28"
               strokeWidth="0.7"
             />
-            <text
-              x="165"
-              y="36"
-              fill="var(--text-muted)"
-              fontSize="5.4"
-              letterSpacing="0.5"
-            >
-              {currentSpreadIdx === 0
-                ? lang === 'bn'
-                  ? 'পর্ব ১'
-                  : 'PART I'
-                : `${lang === 'bn' ? 'অধ্যায়' : 'CHAPTER'} ${formatNumber(currentSpreadIdx + 1)}`}
-            </text>
             <line x1="164" y1="39.5" x2="264" y2="39.5" stroke="var(--line)" strokeWidth="0.55" />
 
             {[49, 62, 75, 88, 101, 114, 127].map((ry) => (
@@ -709,19 +609,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               />
             ))}
 
-            {/* Right Page Corner Page Number */}
-            <text
-              x="262"
-              y="150"
-              textAnchor="end"
-              fill="var(--text-muted)"
-              fontSize="6"
-              className="tabular-nums"
-            >
-              {formatNumber(rightPageNum)}
-            </text>
-
-            {/* Right-Page Ink Strokes */}
             {spreadLines
               .filter((l) => l.side === 'right')
               .map((line) => {
@@ -730,9 +617,8 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                   idx < activeLineIdx
                     ? 1
                     : idx === activeLineIdx
-                    ? activeLineLocalT
-                    : 0;
-                const estLen = (line.endX - line.startX) * 1.45;
+                      ? activeLineLocalT
+                      : 0;
                 return (
                   <path
                     key={line.id}
@@ -750,12 +636,10 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     pathLength={1000}
                     strokeDasharray="1000"
                     strokeDashoffset={1000 * (1 - ratio)}
-                    data-est-len={estLen}
                   />
                 );
               })}
 
-            {/* Final Colophon Underline & Archival Stamp */}
             {isFinalSpread && (
               <>
                 <path
@@ -790,20 +674,16 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             )}
           </g>
 
-          {/* Left Unfolding Wing (Visible once front cover swings past 90 deg) */}
           {isPastHalfOpen && (
             <g
               transform={`translate(${SPINE_X}, ${SPINE_Y}) skewY(${leftWingSkew.toFixed(2)}) scale(${leftWingScale.toFixed(4)}, 1) translate(${-SPINE_X}, ${-SPINE_Y})`}
             >
-              {/* Left Hardcover Board */}
               <path
                 d="M 21 16 L 148 16 L 148 172 L 21 172 Q 16 172 16 167 L 16 21 Q 16 16 21 16 Z"
                 fill="url(#msDeskCover)"
                 stroke="var(--brand-900)"
                 strokeWidth="1.15"
               />
-
-              {/* Stacked left page block */}
               <path
                 d="M 22 155 L 146 158 L 146 167 L 20 164 Z"
                 fill="var(--surface-subtle)"
@@ -811,8 +691,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 strokeWidth="0.65"
               />
               <line x1="23" y1="159" x2="144" y2="162" stroke="var(--line)" strokeWidth="0.45" />
-
-              {/* Left Sheet */}
               <path
                 d="M 24 23 L 146 26 L 146 159 L 24 156 Z"
                 fill="url(#msPaperLeft)"
@@ -821,7 +699,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               />
 
               {currentSpreadIdx === 0 ? (
-                /* Spread 0 Left Page: Thumbnail Bookplate Flyleaf */
                 <g>
                   <rect
                     x="29"
@@ -872,44 +749,14 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     strokeWidth="0.7"
                   />
 
-                  {/* Title, Author, Size & Pages */}
-                  <text x="76" y="45" fill="var(--ink)" fontSize="7.4" fontWeight="700" className="font-display">
-                    {(title || (lang === 'bn' ? 'শিরোনামহীন' : 'Untitled')).slice(0, 14)}
-                    {(title?.length || 0) > 14 ? '…' : ''}
-                  </text>
-                  <text x="76" y="56" fill="var(--muted)" fontSize="5.8">
-                    {(author || (lang === 'bn' ? 'লেখক' : 'Author')).slice(0, 16)}
-                    {(author?.length || 0) > 16 ? '…' : ''}
-                  </text>
-                  <line x1="76" y1="63" x2="132" y2="63" stroke="var(--brand)" strokeOpacity="0.4" strokeWidth="0.8" />
-                  <text x="76" y="74" fill="var(--brand)" fontSize="5.8" fontWeight="600" className="tabular-nums">
-                    {formatFileSize(totalBytes)}
-                  </text>
-                  <text x="76" y="84" fill="var(--muted)" fontSize="5.5" className="tabular-nums">
-                    {pagesExact ? '' : '~'}
-                    {formatNumber(totalPages)} {lang === 'bn' ? 'পৃষ্ঠা' : 'pages'}
-                  </text>
-
-                  {/* Bookplate Decorative Rules */}
-                  <line x1="35" y1="103" x2="133" y2="103" stroke="var(--line)" strokeWidth="0.7" />
-                  <text
-                    x="84"
-                    y="115"
-                    textAnchor="middle"
-                    fill="var(--brand)"
-                    fontSize="5.4"
-                    fontWeight="700"
-                    letterSpacing="0.8"
-                  >
-                    {lang === 'bn' ? 'লাইব্রেরি সংস্করণ' : 'LIBRARY EDITION'}
-                  </text>
-                  <line x1="45" y1="124" x2="123" y2="124" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
-                  <text x="84" y="138" textAnchor="middle" fill="var(--text-muted)" fontSize="5.2" className="tabular-nums">
-                    {formatFileSize(displayBytes)} / {formatFileSize(totalBytes)}
-                  </text>
+                  <line x1="76" y1="44" x2="130" y2="44" stroke="var(--brand)" strokeOpacity="0.45" strokeWidth="1.6" />
+                  <line x1="76" y1="54" x2="122" y2="54" stroke="var(--line)" strokeWidth="1" />
+                  <line x1="76" y1="64" x2="128" y2="64" stroke="var(--line)" strokeWidth="0.8" />
+                  <line x1="76" y1="74" x2="114" y2="74" stroke="var(--line)" strokeWidth="0.8" />
+                  <line x1="35" y1="104" x2="133" y2="104" stroke="var(--line)" strokeWidth="0.7" />
+                  <line x1="45" y1="118" x2="123" y2="118" stroke="var(--line)" strokeWidth="0.6" strokeDasharray="2 2" />
                 </g>
               ) : (
-                /* Spreads 1..N Left Page: Ruled Sheet + Live Ink Strokes */
                 <g>
                   <line
                     x1="34"
@@ -920,10 +767,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     strokeOpacity="0.28"
                     strokeWidth="0.7"
                   />
-                  <text x="38" y="36" fill="var(--text-muted)" fontSize="5.4">
-                    {(title || 'e-bookBd').slice(0, 22)}
-                    {(title?.length || 0) > 22 ? '…' : ''}
-                  </text>
                   <line x1="36" y1="39.5" x2="136" y2="39.5" stroke="var(--line)" strokeWidth="0.55" />
 
                   {[47, 60, 73, 86, 99, 112, 125].map((ry) => (
@@ -939,16 +782,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     />
                   ))}
 
-                  <text
-                    x="33"
-                    y="150"
-                    fill="var(--text-muted)"
-                    fontSize="6"
-                    className="tabular-nums"
-                  >
-                    {formatNumber(leftPageNum)}
-                  </text>
-
                   {spreadLines
                     .filter((l) => l.side === 'left')
                     .map((line) => {
@@ -957,8 +790,8 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                         idx < activeLineIdx
                           ? 1
                           : idx === activeLineIdx
-                          ? activeLineLocalT
-                          : 0;
+                            ? activeLineLocalT
+                            : 0;
                       return (
                         <path
                           key={line.id}
@@ -984,7 +817,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             </g>
           )}
 
-          {/* 3D Animated Turning Page Sheet between spreads */}
           {isTurningPage && (
             <g
               transform={`translate(${SPINE_X}, ${SPINE_Y}) skewY(${turnSkew.toFixed(2)}) scale(${turnScale.toFixed(4)}, 1) translate(${-SPINE_X}, ${-SPINE_Y})`}
@@ -1014,12 +846,10 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             </g>
           )}
 
-          {/* Closed Front Cover Flap (visible on opening 0..90deg AND on completion close 90..0deg!) */}
           {!isPastHalfOpen && (
             <g
               transform={`translate(${SPINE_X}, ${SPINE_Y}) skewY(${frontFlapSkew.toFixed(2)}) scale(${frontFlapScale.toFixed(4)}, 1) translate(${-SPINE_X}, ${-SPINE_Y})`}
             >
-              {/* Stacked Page Edge Thickness on Closed Book */}
               <path
                 d="M 274 20 L 283 22 L 283 166 L 274 168 Z"
                 fill="var(--surface-subtle)"
@@ -1029,19 +859,14 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               <line x1="277" y1="24" x2="277" y2="164" stroke="var(--line)" strokeWidth="0.5" />
               <line x1="280" y1="25" x2="280" y2="163" stroke="var(--line)" strokeWidth="0.5" />
 
-              {/* Hardcover Board */}
               <path
                 d="M 148 16 L 275 16 Q 280 16 280 21 L 280 167 Q 280 172 275 172 L 148 172 Z"
                 fill="url(#msDeskCover)"
                 stroke="var(--brand-900)"
                 strokeWidth="1.15"
               />
-
-              {/* Spine Hinge Groove & Embossed Ribs */}
               <line x1="157" y1="17" x2="157" y2="171" stroke="rgba(0,0,0,0.22)" strokeWidth="1.2" />
               <line x1="158.2" y1="17" x2="158.2" y2="171" stroke="rgba(255,255,255,0.12)" strokeWidth="0.7" />
-
-              {/* Decorative Brass Cover Rule */}
               <rect
                 x="163"
                 y="24"
@@ -1053,7 +878,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 strokeWidth="0.85"
               />
 
-              {/* Mandatory Cover Thumbnail on Front Cover */}
               {coverUrl ? (
                 <g clipPath="url(#msFrontCoverClip)">
                   <image
@@ -1079,7 +903,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 </text>
               )}
 
-              {/* Cover Thumbnail Frame */}
               <rect
                 x="174"
                 y="34"
@@ -1091,7 +914,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 strokeWidth="0.9"
               />
 
-              {/* Completion or Already-Archived Seal when closed */}
               {(status === 'completed' || status === 'duplicate') && bookClosedAfterSuccess && (
                 <g transform="translate(248, 144)">
                   <circle
@@ -1103,10 +925,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                     strokeWidth="1.2"
                   />
                   {status === 'duplicate' ? (
-                    <path
-                      d="M -3.5 -4.2 L 3.5 -4.2 L 3.5 4.5 L 0 2.2 L -3.5 4.5 Z"
-                      fill="#FFFFFF"
-                    />
+                    <path d="M -3.5 -4.2 L 3.5 -4.2 L 3.5 4.5 L 0 2.2 L -3.5 4.5 Z" fill="#FFFFFF" />
                   ) : (
                     <path
                       d="M -3.8 0.4 L -1.0 3.2 L 4.2 -2.6"
@@ -1122,7 +941,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             </g>
           )}
 
-          {/* Center Spine & Bookmark Ribbon */}
           <rect x="143" y="16" width="10" height="156" fill="var(--brand-900)" opacity="0.46" />
           <path
             d="M 146 158 L 146 184 L 149.5 179 L 153 184 L 153 158 Z"
@@ -1144,12 +962,10 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             }}
           />
 
-          {/* Wet Ink Glint right where nib touches paper */}
           {isActivelyInking && (
             <circle cx={nibX} cy={nibY} r="2.0" fill="var(--brand)" opacity="0.85" />
           )}
 
-          {/* Faceted Glass Inkwell (দোয়াত) — Mouth at (315, 71) */}
           <g transform="translate(295, 59)">
             <ellipse cx="20" cy="50" rx="18" ry="4.2" fill="rgba(0,0,0,0.16)" />
             <path
@@ -1181,15 +997,11 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             )}
           </g>
 
-          {/* Sculpted Pen Holder Stand — Back Layer (where the pen belongs!) */}
           <g transform="translate(349, 134)">
             <ellipse cx="0" cy="17" rx="18" ry="5.5" fill="rgba(0,0,0,0.18)" />
-            {/* Turned Walnut Plinth */}
             <ellipse cx="0" cy="14" rx="16.5" ry="5.2" fill="url(#msWalnut)" stroke="#23140B" strokeWidth="0.8" />
             <ellipse cx="0" cy="11.5" rx="14.5" ry="4.2" fill="#6E4930" stroke="#362113" strokeWidth="0.6" />
-            {/* Brass Gimbal Base */}
             <ellipse cx="0" cy="10" rx="7.5" ry="2.5" fill="url(#msBrass)" stroke="#6E5015" strokeWidth="0.6" />
-            {/* Angled Brass Socket Back Rim (tilted at 22 deg to cradle pen cleanly) */}
             <g transform="rotate(22)">
               <path
                 d="M -5.5 -10 L 5.5 -10 L 4.2 8 L -4.2 8 Z"
@@ -1201,21 +1013,16 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             </g>
           </g>
 
-          {/* Precision Dip/Fountain Pen — Exact Nib Tip at local (0, 0) */}
           <g transform={`translate(${nibX.toFixed(2)}, ${nibY.toFixed(2)}) rotate(${nibAngle.toFixed(2)})`}>
-            {/* Fluted Barrel */}
             <path
               d="M -2.5 -18 L -1.4 -66 Q 0 -69 1.4 -66 L 2.5 -18 Z"
               fill="url(#msPenShaft)"
               stroke="#0C1210"
               strokeWidth="0.55"
             />
-            {/* Barrel Brass Cap Band */}
             <rect x="-2.1" y="-54" width="4.2" height="2" rx="0.4" fill="url(#msBrass)" />
-            {/* Stepped Grip Section & Brass Ferrule */}
             <rect x="-2.7" y="-18.5" width="5.4" height="3.8" rx="0.7" fill="url(#msBrass)" stroke="#6E5015" strokeWidth="0.45" />
             <path d="M -2.3 -14.7 L -2.9 -9.5 L 2.9 -9.5 L 2.3 -14.7 Z" fill="#1E2724" />
-            {/* Split 14k Gold Nib */}
             <path
               d="M 0 0 L -3.1 -9.5 L -2.2 -13.5 L 2.2 -13.5 L 3.1 -9.5 Z"
               fill="url(#msBrass)"
@@ -1227,7 +1034,6 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
             {inkBeadVisible && <circle cx="0" cy="0" r="1.4" fill="var(--brand)" />}
           </g>
 
-          {/* Pen Holder Stand — Front Sleeve Lip (overlaps nib so pen sits INSIDE stand) */}
           <g transform="translate(349, 134)">
             <g transform="rotate(22)">
               <path
@@ -1242,10 +1048,10 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
         </svg>
       </div>
 
-      {/* Live MB & Page Synced Progress Readout with Circular Progress Ring */}
+      {/* Minimal Progress Ring + Numeric Telemetry Only */}
       <div className="flex flex-col gap-2.5 max-w-lg mx-auto w-full">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center justify-between gap-3 tabular-nums">
+          <div className="flex items-center gap-2.5">
             <div className="relative w-8 h-8 shrink-0 flex items-center justify-center">
               <svg
                 width="32"
@@ -1295,34 +1101,28 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 <Upload className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
               )}
             </div>
-            <span className="text-xs sm:text-sm font-semibold text-[var(--ink)] truncate">
-              {statusHeadline}
+
+            {status !== 'duplicate' && (
+              <span className="text-sm font-mono font-bold text-[var(--brand)]">
+                {formatNumber(percentDisplay)}%
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-[var(--muted)] font-mono">
+            <span>
+              {status === 'duplicate'
+                ? formatFileSize(totalBytes)
+                : `${formatFileSize(displayBytes)} / ${formatFileSize(totalBytes)}`}
+            </span>
+            <span>
+              {status === 'duplicate'
+                ? `${pagesExact ? '' : '~'}${formatNumber(totalPages)}`
+                : `${formatNumber(status === 'completed' ? totalPages : approxCurrentPage)} / ${pagesExact ? '' : '~'}${formatNumber(totalPages)}`}
             </span>
           </div>
-          {status !== 'duplicate' && (
-            <span className="text-sm font-mono font-bold text-[var(--brand)] tabular-nums shrink-0">
-              {formatNumber(percentDisplay)}%
-            </span>
-          )}
         </div>
 
-        {/* Exact MB Counter + Synced Page Counter */}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[var(--muted)] tabular-nums">
-          <span>
-            {status === 'duplicate'
-              ? formatFileSize(totalBytes)
-              : `${formatFileSize(displayBytes)} / ${formatFileSize(totalBytes)}`}
-          </span>
-          <span>
-            {status === 'duplicate'
-              ? `${pagesExact ? '' : '~'}${formatNumber(totalPages)} ${lang === 'bn' ? 'পৃষ্ঠা' : 'pages'}`
-              : lang === 'bn'
-              ? `পৃষ্ঠা ${formatNumber(status === 'completed' ? totalPages : approxCurrentPage)} / ${pagesExact ? '' : '~'}${formatNumber(totalPages)}`
-              : `Page ${formatNumber(status === 'completed' ? totalPages : approxCurrentPage)} of ${pagesExact ? '' : '~'}${formatNumber(totalPages)}`}
-          </span>
-        </div>
-
-        {/* Error notice when interrupted by failure */}
         {status === 'interrupted' && errorMessage && (
           <div
             role="alert"
@@ -1332,9 +1132,8 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
           </div>
         )}
 
-        {/* Controls */}
         {status === 'uploading' && onPauseOrCancel && (
-          <div className="pt-2 flex justify-center">
+          <div className="pt-1 flex justify-center">
             <Button
               type="button"
               variant="ghost"
@@ -1343,13 +1142,13 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
               className="gap-1.5"
             >
               <Pause className="w-3.5 h-3.5" />
-              {lang === 'bn' ? 'বিরতি দিন / বাতিল' : 'Pause / Cancel'}
+              {lang === 'bn' ? 'বিরতি দিন' : 'Pause'}
             </Button>
           </div>
         )}
 
         {status === 'interrupted' && (
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+          <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
             {onResume && (
               <Button
                 type="button"
@@ -1359,7 +1158,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 className="gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                {lang === 'bn' ? 'আবার শুরু করুন' : 'Resume Upload'}
+                {lang === 'bn' ? 'আবার শুরু' : 'Resume'}
               </Button>
             )}
             {onBackToForm && (
@@ -1371,7 +1170,7 @@ export const BookUploadManuscript: React.FC<BookUploadManuscriptProps> = ({
                 className="gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                {lang === 'bn' ? 'ফর্মে ফিরে যান' : 'Back to Form'}
+                {lang === 'bn' ? 'ফিরে যান' : 'Back'}
               </Button>
             )}
           </div>

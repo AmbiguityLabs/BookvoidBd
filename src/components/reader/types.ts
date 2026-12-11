@@ -1,5 +1,5 @@
 /**
- * Shared types, theme tokens, and rendering constants for the native-grade PDF reader.
+ * Shared types, theme tokens, and adaptive performance limits for the PDF reader.
  */
 
 import type { NormalizedRect, PageMarkColor } from '../../types';
@@ -8,6 +8,7 @@ export type ReaderTheme = 'paper' | 'sepia' | 'slate' | 'night';
 export type ViewMode = 'scroll' | 'single' | 'spread';
 export type FitMode = 'width' | 'page';
 export type PageRotation = 0 | 90 | 180 | 270;
+export type EditingTool = 'select' | 'highlight';
 
 export const PAGE_MARK_COLORS: PageMarkColor[] = ['amber', 'emerald', 'sky', 'rose'];
 
@@ -102,13 +103,9 @@ export interface OutlineItem {
 }
 
 export interface ZoomAnchor {
-  /** Horizontal coordinate inside the unscaled stage content at zoom start */
   contentX: number;
-  /** Vertical coordinate inside the unscaled stage content at zoom start */
   contentY: number;
-  /** Target horizontal coordinate inside the scroll container viewport after zoom */
   viewportX: number;
-  /** Target vertical coordinate inside the scroll container viewport after zoom */
   viewportY: number;
 }
 
@@ -118,18 +115,54 @@ export const ZOOM_STEP = 0.25;
 export const DOUBLE_TAP_ZOOM = 2.0;
 
 export const PAGE_GAP_PX = 16;
-export const VIRTUAL_OVERSCAN_PAGES = 3; // DOM slots mounted above/below viewport
-export const RENDER_WINDOW_PAGES = 2;    // Canvases kept rasterized around visible range
 export const PROGRESS_DEBOUNCE_MS = 25000;
-
-/**
- * Mobile GPU safety limits:
- * Android/iOS browsers silently corrupt or drop canvases above ~16.7M pixels (4096×4096).
- * 12M px / 3600px side preserves full native 3x DPR on phones at 100%–200% while never crashing at 300%.
- */
-export const MAX_CANVAS_PIXELS = 12_000_000;
-export const MAX_CANVAS_SIDE = 3600;
 export const MAX_DESKTOP_PAGE_WIDTH = 880;
+
+export interface ReaderPerfProfile {
+  isLowEnd: boolean;
+  maxCanvasPixels: number;
+  maxCanvasSide: number;
+  maxDpr: number;
+  virtualOverscanPages: number;
+  renderWindowPages: number;
+}
+
+let cachedPerfProfile: ReaderPerfProfile | null = null;
+
+export function getReaderPerfProfile(): ReaderPerfProfile {
+  if (cachedPerfProfile) return cachedPerfProfile;
+
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+  const mem = nav?.deviceMemory;
+  const cores = nav?.hardwareConcurrency;
+  const isTouch =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+
+  const isLowEnd =
+    (typeof mem === 'number' && mem <= 4) ||
+    (typeof cores === 'number' && cores <= 4) ||
+    (isTouch && (typeof mem !== 'number' || mem <= 6));
+
+  cachedPerfProfile = isLowEnd
+    ? {
+        isLowEnd: true,
+        maxCanvasPixels: 4_800_000,
+        maxCanvasSide: 2400,
+        maxDpr: 2,
+        virtualOverscanPages: 2,
+        renderWindowPages: 1,
+      }
+    : {
+        isLowEnd: false,
+        maxCanvasPixels: 9_600_000,
+        maxCanvasSide: 3200,
+        maxDpr: 2.5,
+        virtualOverscanPages: 3,
+        renderWindowPages: 2,
+      };
+
+  return cachedPerfProfile;
+}
 
 export interface ThemePalette {
   bg: string;
@@ -151,8 +184,8 @@ export const READER_THEMES: Record<ReaderTheme, ThemePalette> = {
   paper: {
     bg: 'bg-[#ebe9e4]',
     pageBg: 'bg-white border-black/10',
-    barBg: 'bg-[#f8f7f4]/92 text-[#1b1a17]',
-    panelBg: 'bg-[#fcfbf9]/96 text-[#1b1a17]',
+    barBg: 'bg-[#f8f7f4]/[0.97] text-[#1b1a17]',
+    panelBg: 'bg-[#fcfbf9] text-[#1b1a17]',
     ink: 'text-[#1b1a17]',
     muted: 'text-[#625e56]',
     border: 'border-black/10',
@@ -166,8 +199,8 @@ export const READER_THEMES: Record<ReaderTheme, ThemePalette> = {
   sepia: {
     bg: 'bg-[#e8decb]',
     pageBg: 'bg-[#f7f0e2] border-[#6b5335]/15',
-    barBg: 'bg-[#f3ead8]/94 text-[#2f2417]',
-    panelBg: 'bg-[#f8f1e3]/96 text-[#2f2417]',
+    barBg: 'bg-[#f3ead8]/[0.97] text-[#2f2417]',
+    panelBg: 'bg-[#f8f1e3] text-[#2f2417]',
     ink: 'text-[#2f2417]',
     muted: 'text-[#6d583e]',
     border: 'border-[#5c4529]/15',
@@ -181,8 +214,8 @@ export const READER_THEMES: Record<ReaderTheme, ThemePalette> = {
   slate: {
     bg: 'bg-[#1c2026]',
     pageBg: 'bg-[#252a32] border-white/10',
-    barBg: 'bg-[#1f242b]/92 text-[#e8ecf2]',
-    panelBg: 'bg-[#242a33]/96 text-[#e8ecf2]',
+    barBg: 'bg-[#1f242b]/[0.97] text-[#e8ecf2]',
+    panelBg: 'bg-[#242a33] text-[#e8ecf2]',
     ink: 'text-[#e8ecf2]',
     muted: 'text-[#9aa4b2]',
     border: 'border-white/10',
@@ -196,8 +229,8 @@ export const READER_THEMES: Record<ReaderTheme, ThemePalette> = {
   night: {
     bg: 'bg-[#0b0b0c]',
     pageBg: 'bg-[#141416] border-white/10',
-    barBg: 'bg-[#111113]/92 text-[#ececef]',
-    panelBg: 'bg-[#17171a]/96 text-[#ececef]',
+    barBg: 'bg-[#111113]/[0.97] text-[#ececef]',
+    panelBg: 'bg-[#17171a] text-[#ececef]',
     ink: 'text-[#ececef]',
     muted: 'text-[#8e8e98]',
     border: 'border-white/10',
@@ -222,24 +255,15 @@ export function readSavedReaderTheme(): ReaderTheme {
   }
 }
 
-export function buildPageFilter(
-  theme: ReaderTheme,
-  invertInDark: boolean,
-  brightness: number
-): string | undefined {
+export function buildPageFilter(theme: ReaderTheme, invertInDark: boolean): string | undefined {
   const palette = READER_THEMES[theme];
-  const parts: string[] = [];
   if (palette.isDark && invertInDark) {
-    parts.push(
-      theme === 'night'
-        ? 'invert(0.9) hue-rotate(180deg) contrast(0.94)'
-        : 'invert(0.84) hue-rotate(180deg) contrast(0.92)'
-    );
-  } else if (theme === 'sepia') {
-    parts.push('sepia(0.22) contrast(0.97)');
+    return theme === 'night'
+      ? 'invert(0.9) hue-rotate(180deg) contrast(0.94)'
+      : 'invert(0.84) hue-rotate(180deg) contrast(0.92)';
   }
-  if (brightness < 0.995) {
-    parts.push(`brightness(${brightness.toFixed(2)})`);
+  if (theme === 'sepia') {
+    return 'sepia(0.22) contrast(0.97)';
   }
-  return parts.length > 0 ? parts.join(' ') : undefined;
+  return undefined;
 }

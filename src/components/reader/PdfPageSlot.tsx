@@ -1,13 +1,11 @@
 /**
- * Virtualized, double-buffered PDF page slot with DB-persisted Page Marks & Highlights.
+ * Virtualized, double-buffered PDF page slot + decoupled annotation overlay slots.
  *
- * - Positioned absolutely inside the virtual stage (zero flex-centering clip traps).
- * - Renders via PdfRenderQueue onto an isolated offscreen canvas and atomically swaps
- *   in 1 frame onto the visible <canvas>.
- * - Once painted, NEVER blanks or flashes a spinner during zoom or resize; the existing
- *   crisp bitmap scales smoothly via CSS until the new native-DPR bitmap is ready.
- * - Supports normalized (0..1) drag-to-highlight rects across scanned & text PDFs
- *   and per-page corner bookmark ribbons that transform cleanly with page rotation.
+ * Fixes applied:
+ *  - Tracks active effect lifetime + retryToken cleanly so retries & zoom transitions never race.
+ *  - Existing highlights (z-25) remain directly clickable even when highlight brush is armed.
+ *  - Multi-touch pinch gesture cancels draft highlight strokes cleanly instead of fighting pinch-zoom.
+ *  - Releases GPU backing buffers cleanly on virtual window exit & unmount.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -37,12 +35,11 @@ interface PdfPageSlotProps {
   rotation: PageRotation;
   theme: ReaderTheme;
   invertInDark: boolean;
-  brightness: number;
   lang: 'bn' | 'en';
   onMeasureAspect: (pageNum: number, ratio: number) => void;
   pageBookmark?: PageMark | null;
   pageHighlights?: PageMark[];
-  highlightMode?: boolean;
+  highlightBrushActive?: boolean;
   activeHighlightColor?: PageMarkColor;
   selectedMarkId?: string | null;
   onSelectMark?: (mark: PageMark) => void;
@@ -66,12 +63,11 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     rotation,
     theme,
     invertInDark,
-    brightness,
     lang,
     onMeasureAspect,
     pageBookmark = null,
     pageHighlights = EMPTY_HIGHLIGHTS,
-    highlightMode = false,
+    highlightBrushActive = false,
     activeHighlightColor = 'amber',
     selectedMarkId = null,
     onSelectMark,
@@ -82,29 +78,33 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const paintedKeyRef = useRef<string>('');
     const hasPaintedRef = useRef<boolean>(false);
+    const lastRetryTokenRef = useRef<number>(0);
+
     const [hasPainted, setHasPainted] = useState<boolean>(false);
     const [hasError, setHasError] = useState<boolean>(false);
     const [retryToken, setRetryToken] = useState<number>(0);
 
-    // Highlight drag state (only active when highlightMode is enabled)
+    // Highlight brush stroke state (multi-touch cancels drawing so pinch-zoom always works)
+    const activePointersRef = useRef<Set<number>>(new Set());
     const dragOriginRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
     const [draftRect, setDraftRect] = useState<NormalizedRect | null>(null);
 
     const safeRenderW = Math.max(64, Math.floor(renderWidth));
     const palette = READER_THEMES[theme];
-    const filterCss = buildPageFilter(theme, invertInDark, brightness);
+    const filterCss = buildPageFilter(theme, invertInDark);
 
     useEffect(() => {
-      if (!highlightMode) {
+      if (!highlightBrushActive) {
+        activePointersRef.current.clear();
         dragOriginRef.current = null;
         setDraftRect(null);
       }
-    }, [highlightMode]);
+    }, [highlightBrushActive]);
 
     useEffect(() => {
+      let effectActive = true;
       const canvas = canvasRef.current;
 
-      // Release GPU backing buffer when scrolled outside the active render window
       if (!shouldRender) {
         if (canvas && (canvas.width !== 0 || canvas.height !== 0)) {
           canvas.width = 0;
@@ -119,9 +119,11 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
 
       if (!canvas) return;
 
-      // Skip redundant rasterization if this exact width & rotation are already painted
+      const isManualRetry = retryToken !== lastRetryTokenRef.current;
+      lastRetryTokenRef.current = retryToken;
+
       const targetKey = `${safeRenderW}:${rotation}`;
-      if (hasPaintedRef.current && retryToken === 0) {
+      if (hasPaintedRef.current && !isManualRetry) {
         const [prevWStr, prevRotStr] = paintedKeyRef.current.split(':');
         const prevW = Number(prevWStr);
         const prevRot = Number(prevRotStr);
@@ -138,12 +140,12 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         rotation,
         priority,
         onComplete: (result) => {
+          if (!effectActive) return;
           const targetCanvas = canvasRef.current;
           if (!targetCanvas) return;
           const ctx = targetCanvas.getContext('2d', { alpha: false });
           if (!ctx) return;
 
-          // Atomic 1-frame buffer swap onto the live visible canvas
           targetCanvas.width = result.pixelWidth;
           targetCanvas.height = result.pixelHeight;
           ctx.imageSmoothingEnabled = true;
@@ -157,19 +159,20 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
           onMeasureAspect(pageNum, result.aspectRatio);
         },
         onError: () => {
+          if (!effectActive) return;
           if (!hasPaintedRef.current) {
             setHasError(true);
           }
         },
       });
 
-      return cancel;
-      // Intentionally omit `priority` from deps so scrolling past doesn't cancel in-flight renders
-      // (ReaderViewport calls queue.reprioritize(currentPage) instead).
+      return () => {
+        effectActive = false;
+        cancel();
+      };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [queue, pageNum, shouldRender, safeRenderW, rotation, retryToken, onMeasureAspect]);
 
-    // Release GPU canvas memory cleanly on unmount (virtual window exit)
     useEffect(() => {
       return () => {
         const canvas = canvasRef.current;
@@ -189,14 +192,28 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       return { x, y };
     };
 
+    const cancelActiveStroke = () => {
+      const cur = dragOriginRef.current;
+      dragOriginRef.current = null;
+      setDraftRect(null);
+      if (cur && slotRef.current) {
+        try {
+          slotRef.current.releasePointerCapture(cur.pointerId);
+        } catch {}
+      }
+    };
+
     const handleHighlightPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!highlightMode || !onCreateHighlight) return;
+      if (!highlightBrushActive || !onCreateHighlight) return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (!e.isPrimary) {
-        dragOriginRef.current = null;
-        setDraftRect(null);
+
+      activePointersRef.current.add(e.pointerId);
+      // Multi-finger gesture -> yield immediately to viewport pinch-zoom
+      if (!e.isPrimary || activePointersRef.current.size > 1) {
+        cancelActiveStroke();
         return;
       }
+
       e.stopPropagation();
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -207,18 +224,24 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     };
 
     const handleHighlightPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (activePointersRef.current.size > 1) {
+        cancelActiveStroke();
+        return;
+      }
       const origin = dragOriginRef.current;
-      if (!highlightMode || !origin || origin.pointerId !== e.pointerId) return;
+      if (!highlightBrushActive || !origin || origin.pointerId !== e.pointerId) return;
       e.stopPropagation();
       const pt = computeNormalizedPoint(e.clientX, e.clientY);
-      const x = Math.min(origin.x, pt.x);
-      const y = Math.min(origin.y, pt.y);
-      const w = Math.abs(pt.x - origin.x);
-      const h = Math.abs(pt.y - origin.y);
-      setDraftRect({ x, y, w, h });
+      setDraftRect({
+        x: Math.min(origin.x, pt.x),
+        y: Math.min(origin.y, pt.y),
+        w: Math.abs(pt.x - origin.x),
+        h: Math.abs(pt.y - origin.y),
+      });
     };
 
     const finishHighlightDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+      activePointersRef.current.delete(e.pointerId);
       const origin = dragOriginRef.current;
       if (!origin || origin.pointerId !== e.pointerId) return;
       e.stopPropagation();
@@ -227,7 +250,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       } catch {}
       dragOriginRef.current = null;
 
-      if (!cancelled && highlightMode && onCreateHighlight) {
+      if (!cancelled && highlightBrushActive && onCreateHighlight) {
         const pt = computeNormalizedPoint(e.clientX, e.clientY);
         const viewRect: NormalizedRect = {
           x: Math.min(origin.x, pt.x),
@@ -251,8 +274,8 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         data-page-number={pageNum}
         className={`absolute overflow-hidden rounded-[3px] border select-none ${palette.pageBg} ${
           palette.isDark
-            ? 'shadow-[0_12px_32px_-12px_rgba(0,0,0,0.8)]'
-            : 'shadow-[0_8px_24px_-10px_rgba(24,24,27,0.18),0_1px_3px_rgba(24,24,27,0.06)]'
+            ? 'shadow-[0_10px_24px_-12px_rgba(0,0,0,0.75)]'
+            : 'shadow-[0_6px_18px_-8px_rgba(24,24,27,0.16),0_1px_2px_rgba(24,24,27,0.06)]'
         }`}
         style={{
           left: `${left}px`,
@@ -271,9 +294,40 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
           style={filterCss ? { filter: filterCss } : undefined}
         />
 
-        {/* Persisted Area Highlights Layer */}
+        {/* Highlight Draw Capture Surface (sits BELOW saved mark buttons so existing highlights remain clickable) */}
+        {highlightBrushActive && (
+          <div
+            onPointerDown={handleHighlightPointerDown}
+            onPointerMove={handleHighlightPointerMove}
+            onPointerUp={(e) => finishHighlightDrag(e, false)}
+            onPointerCancel={(e) => finishHighlightDrag(e, true)}
+            onTouchStart={(e) => {
+              if (e.touches.length >= 2) {
+                cancelActiveStroke();
+              }
+            }}
+            className="reader-mark-overlay absolute inset-0 z-15 cursor-crosshair"
+            style={{ touchAction: 'pinch-zoom' }}
+            aria-label={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Drag to highlight'}
+          >
+            {draftRect && draftRect.w > 0 && draftRect.h > 0 && (
+              <div
+                className={`absolute rounded-[2px] border border-dashed ${activeToken.ringClass}`}
+                style={{
+                  left: `${draftRect.x * 100}%`,
+                  top: `${draftRect.y * 100}%`,
+                  width: `${draftRect.w * 100}%`,
+                  height: `${draftRect.h * 100}%`,
+                  backgroundColor: palette.isDark ? activeToken.fillDark : activeToken.fillLight,
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Saved Area Highlights Layer (z-25 so existing highlights stay clickable in all modes) */}
         {pageHighlights.length > 0 && (
-          <div className="absolute inset-0 pointer-events-none z-10">
+          <div className="absolute inset-0 pointer-events-none z-25">
             {pageHighlights.map((mark) => {
               if (!mark.rect) return null;
               const viewRect = fromBaseRect(mark.rect, rotation);
@@ -291,8 +345,8 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
                     mark.note
                       ? `${lang === 'bn' ? 'হাইলাইট নোট' : 'Highlight note'}: ${mark.note}`
                       : lang === 'bn'
-                      ? 'হাইলাইট'
-                      : 'Highlight'
+                        ? 'হাইলাইট'
+                        : 'Highlight'
                   }
                   title={mark.note || undefined}
                   className={`reader-mark-overlay pointer-events-auto absolute rounded-[2px] cursor-pointer transition-shadow ${
@@ -329,43 +383,16 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
               onBookmarkRibbonClick?.(pageNum);
             }}
             aria-label={
-              lang === 'bn'
-                ? `পৃষ্ঠা ${pageNum} দাগানো আছে`
-                : `Page ${pageNum} marked`
+              lang === 'bn' ? `পৃষ্ঠা ${pageNum} দাগানো` : `Page ${pageNum} marked`
             }
             title={pageBookmark.note || (lang === 'bn' ? 'দাগানো পৃষ্ঠা' : 'Marked page')}
-            className={`reader-mark-overlay absolute top-0 right-3 z-15 px-1.5 pt-1.5 pb-2 rounded-b-md border-x border-b shadow-sm flex flex-col items-center gap-0.5 cursor-pointer transition-transform hover:translate-y-0.5 ${bookmarkToken.ribbonClass}`}
+            className={`reader-mark-overlay absolute top-0 right-3 z-25 px-1.5 pt-1.5 pb-2 rounded-b-md border-x border-b shadow-sm flex flex-col items-center gap-0.5 cursor-pointer transition-transform hover:translate-y-0.5 ${bookmarkToken.ribbonClass}`}
           >
             <Bookmark className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
             {pageBookmark.note && (
               <StickyNote className="w-2.5 h-2.5 opacity-90" aria-hidden="true" />
             )}
           </button>
-        )}
-
-        {/* Interactive Drag-to-Highlight Capture Surface (Strictly mounted in Highlight Mode) */}
-        {highlightMode && (
-          <div
-            onPointerDown={handleHighlightPointerDown}
-            onPointerMove={handleHighlightPointerMove}
-            onPointerUp={(e) => finishHighlightDrag(e, false)}
-            onPointerCancel={(e) => finishHighlightDrag(e, true)}
-            className="reader-mark-overlay absolute inset-0 z-20 touch-none cursor-crosshair"
-            aria-label={lang === 'bn' ? 'হাইলাইট আঁকুন' : 'Drag to highlight'}
-          >
-            {draftRect && draftRect.w > 0 && draftRect.h > 0 && (
-              <div
-                className={`absolute rounded-[2px] border border-dashed ${activeToken.ringClass}`}
-                style={{
-                  left: `${draftRect.x * 100}%`,
-                  top: `${draftRect.y * 100}%`,
-                  width: `${draftRect.w * 100}%`,
-                  height: `${draftRect.h * 100}%`,
-                  backgroundColor: palette.isDark ? activeToken.fillDark : activeToken.fillLight,
-                }}
-              />
-            )}
-          </div>
         )}
 
         {!hasPainted && (
@@ -381,7 +408,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>
-                  {lang === 'bn' ? `পৃষ্ঠা ${pageNum} আবার চেষ্টা` : `Retry page ${pageNum}`}
+                  {lang === 'bn' ? `পৃষ্ঠা ${pageNum}` : `Retry ${pageNum}`}
                 </span>
               </button>
             ) : shouldRender ? (

@@ -1469,7 +1469,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     loadingStage === 'ready' && editEngineOpen && !isSettingsOpen && !colorPickerOpen && !signatureModalOpen
       ? editingTool
       : 'select';
-  const popoverTopCls = showEditToolbar ? 'top-[6.25rem]' : 'top-14';
+  const popoverTopCls = showEditToolbar ? 'top-[6.35rem] sm:top-[6.75rem]' : 'top-14';
   const hasAnyRotation = rotation !== 0 || Object.keys(pageRotations).length > 0;
   const currentPageEffectiveRot = (((rotation + (pageRotations[currentPage] || 0)) % 360) as PageRotation);
 
@@ -1509,12 +1509,12 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       {/* Coordinated Top Stack: Edge-to-edge Header + Docked Edit Strip + Notification */}
       <div
         className={`fixed top-0 inset-x-0 z-30 pointer-events-none flex flex-col items-center transition-transform duration-200 ${
-          chromeVisible || loadingStage !== 'ready' ? 'translate-y-0' : '-translate-y-full'
+          chromeVisible || loadingStage !== 'ready' ? '' : '-translate-y-full'
         }`}
       >
         <header
           style={{ touchAction: 'manipulation' }}
-          className={`pointer-events-auto w-full h-12 sm:h-13 px-2 sm:px-4 border-b flex items-center justify-between gap-2 ${palette.barBg} ${palette.border}`}
+          className={`pointer-events-auto w-full h-12 sm:h-[52px] px-2 sm:px-4 border-b flex items-center justify-between gap-2 ${palette.barBg} ${palette.border}`}
         >
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             <button
@@ -2678,7 +2678,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           <footer
             style={{ touchAction: 'manipulation' }}
             className={`fixed bottom-0 inset-x-0 z-30 border-t transition-transform duration-200 ${palette.barBg} ${palette.border} ${
-              chromeVisible ? 'translate-y-0 pointer-events-auto' : 'translate-y-full pointer-events-none'
+              chromeVisible ? 'pointer-events-auto' : 'translate-y-full pointer-events-none'
             }`}
           >
             {playlist && playlist.items.length > 1 && onSwitchPlaylistBook && (

@@ -5,6 +5,7 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PenTool, RotateCcw, Trash2, X } from 'lucide-react';
 import type { NormalizedPoint } from '../../types';
 import { pointsToSmoothSvgPath, simplifyPoints, type ThemePalette } from './types';
@@ -57,7 +58,7 @@ export const PdfSignatureModal: React.FC<PdfSignatureModalProps> = ({
   const [activePath, setActivePath] = useState<NormalizedPoint[] | null>(null);
   const activePointerRef = useRef<number | null>(null);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const getPt = (clientX: number, clientY: number): NormalizedPoint => {
     const el = padRef.current;
@@ -92,14 +93,14 @@ export const PdfSignatureModal: React.FC<PdfSignatureModalProps> = ({
     persistSavedSignatures(next);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+  return createPortal(
+    <div className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center">
       <div className="fixed inset-0 bg-black/45" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
         style={{ touchAction: 'manipulation' }}
         aria-label={lang === 'bn' ? 'স্বাক্ষর তৈরি করুন' : 'Signature'}
-        className={`relative z-10 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border-t sm:border shadow-2xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 flex flex-col gap-3.5 ${palette.panelBg} ${palette.border}`}
+        className={`relative z-10 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border-t sm:border shadow-2xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 flex flex-col gap-3.5 ${palette.panelBg} ${palette.ink} ${palette.border}`}
       >
         <div
           className={`sm:hidden w-9 h-1 rounded-full mx-auto ${
@@ -254,6 +255,7 @@ export const PdfSignatureModal: React.FC<PdfSignatureModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -5,6 +5,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pipette, Plus, X } from 'lucide-react';
 import { APPLE_GRID_COLORS, type ThemePalette } from './types';
 
@@ -79,7 +80,6 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
   const [tab, setTab] = useState<PickerTab>('grid');
   const [hexDraft, setHexDraft] = useState(hex);
   const [hue, setHue] = useState(45);
-  const [sat, setSat] = useState(100);
   const [light, setLight] = useState(50);
   const spectrumRef = useRef<HTMLDivElement | null>(null);
   const draggingSpectrumRef = useRef(false);
@@ -88,7 +88,7 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
     setHexDraft(hex);
   }, [hex]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const [r, g, b] = hexToRgb(hex);
   const railBg = palette.isDark ? 'bg-white/[0.08]' : 'bg-black/[0.05]';
@@ -110,16 +110,15 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
     const nextLight = Math.round(92 - ry * 74);
     const nextSat = 92;
     setHue(nextHue);
-    setSat(nextSat);
     setLight(nextLight);
     const [nr, ng, nb] = hslToRgb(nextHue, nextSat, nextLight);
     onChangeHex(rgbToHex(nr, ng, nb));
   };
 
-  return (
+  return createPortal(
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/30 sm:bg-transparent"
+        className="fixed inset-0 z-[60] bg-black/30 sm:bg-transparent"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -127,7 +126,7 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
         role="dialog"
         style={{ touchAction: 'manipulation' }}
         aria-label={lang === 'bn' ? 'রঙ ও কলম সেটিংস' : 'Colors & Stroke'}
-        className={`fixed inset-x-0 bottom-0 sm:inset-x-auto sm:bottom-auto sm:top-[6.25rem] sm:left-1/2 sm:-translate-x-1/2 z-45 w-full sm:w-[348px] max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl border-t sm:border shadow-2xl px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-4 flex flex-col gap-3.5 ${palette.panelBg} ${palette.border}`}
+        className={`fixed inset-x-0 bottom-0 sm:inset-x-auto sm:bottom-auto sm:top-[6.6rem] sm:left-1/2 sm:-translate-x-1/2 z-[65] w-full sm:w-[348px] max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl border-t sm:border shadow-2xl px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-4 flex flex-col gap-3.5 ${palette.panelBg} ${palette.ink} ${palette.border}`}
       >
         <div
           className={`sm:hidden w-9 h-1 rounded-full mx-auto ${
@@ -380,6 +379,7 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
           </div>
         )}
       </div>
-    </>
+    </>,
+    document.body
   );
 };

@@ -89,7 +89,7 @@ export function getCleanReadRequest(
  * Retrieve the freshest possible Supabase access token.
  * Crucial because read tickets last 2 hours while a cached React prop JWT expires in 1 hour.
  */
-export async function getFreshAccessToken(fallbackToken?: string | null): Promise<string | null> {
+async function getFreshAccessToken(fallbackToken?: string | null): Promise<string | null> {
   try {
     const { data } = await supabase.auth.getSession();
     const session = data?.session;

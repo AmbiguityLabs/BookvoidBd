@@ -307,7 +307,7 @@ export function prefetch<T>(
 /**
  * Remove stale L2 localStorage entries older than maxAgeMs so browser storage stays lean
  */
-export function pruneExpiredL2(maxAgeMs = 45 * 60_000): void {
+function pruneExpiredL2(maxAgeMs = 45 * 60_000): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     const cutoff = Date.now() - maxAgeMs;
@@ -358,7 +358,7 @@ export const invalidate = (prefix = '', broadcast = true) => {
   }
 };
 
-export const invalidateMatching = (predicate: (key: string) => boolean) => {
+const invalidateMatching = (predicate: (key: string) => boolean) => {
   for (const k of [...store.keys()]) {
     if (predicate(k)) store.delete(k);
   }

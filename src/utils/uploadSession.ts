@@ -60,7 +60,7 @@ function writeAllRaw(map: Record<string, SavedUploadSession>): void {
   }
 }
 
-export function isSessionValid(session: SavedUploadSession): boolean {
+function isSessionValid(session: SavedUploadSession): boolean {
   const nowSec = Math.floor(Date.now() / 1000);
   if (session.session_exp && session.session_exp <= nowSec + SAFETY_BUFFER_SEC) {
     return false;

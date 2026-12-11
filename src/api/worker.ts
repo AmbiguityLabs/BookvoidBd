@@ -20,7 +20,6 @@ import type {
   UploadCompleteResponse,
   UploadPlanSingle,
   UploadPlanMulti,
-  HfAccount,
 } from '../types';
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
@@ -202,19 +201,6 @@ export async function getMyQuota(token: string): Promise<UserQuota> {
   return cached(`quota:${scope}`, 30_000, () =>
     request<UserQuota>('/me/quota', { method: 'GET' }, token)
   );
-}
-
-/**
- * Check Worker health
- */
-export async function checkWorkerHealth(healthKey?: string): Promise<boolean> {
-  try {
-    const query = healthKey ? `?k=${encodeURIComponent(healthKey)}` : '';
-    const data = await request<{ ok: boolean }>(`/health${query}`, { method: 'GET' });
-    return Boolean(data.ok);
-  } catch {
-    return false;
-  }
 }
 
 export interface UploadInitPayload {
@@ -846,36 +832,6 @@ export async function adminDeleteBook(
   invalidate('libcounts', false);
   invalidate('quota:', false);
   return res;
-}
-
-/**
- * Admin only: Fetch configured multi-HF storage accounts
- */
-export async function adminGetHfAccounts(token: string): Promise<HfAccount[]> {
-  const res = await request<{ ok?: boolean; accounts?: HfAccount[] } | HfAccount[]>(
-    '/admin/hf-accounts',
-    { method: 'GET' },
-    token
-  );
-  if (Array.isArray(res)) return res;
-  return res.accounts || [];
-}
-
-/**
- * Admin only: Create or update an HF storage account
- */
-export async function adminSaveHfAccount(
-  payload: Record<string, unknown>,
-  token: string
-): Promise<{ ok: boolean }> {
-  return request<{ ok: boolean }>(
-    '/admin/hf-account',
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    },
-    token
-  );
 }
 
 /**

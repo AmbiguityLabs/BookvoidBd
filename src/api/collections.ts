@@ -240,7 +240,7 @@ export async function getPublicCollections(
   const cacheKey = `collections:pub:${getAuthCacheScope()}:${kind}:${q.trim()}:${featuredOnly ? 1 : 0}:${sort}:${limit}:${offset}`;
 
   return cached(cacheKey, 30_000, async () => {
-    // 1. Try optimized RPC from collections_schema.sql
+    // 1. Try optimized collections directory RPC
     if (getPublicCollectionsRpcAvailable !== false) {
       const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_collections', {
         p_kind: kind === 'all' ? null : kind,
@@ -261,7 +261,7 @@ export async function getPublicCollections(
       }
     }
 
-    // 2. Fallback to direct table select (compatible with base e-bookBd-MASTER schema)
+    // 2. Fallback to direct table select
     let query = supabase
       .from('collections')
       .select(

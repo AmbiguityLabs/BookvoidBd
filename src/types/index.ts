@@ -1,6 +1,5 @@
 /**
  * e-bookBd Type Definitions
- * Source of truth: e-bookBd-AI-docs.md & schema_fixed.sql
  */
 
 export type UserRole = 'user' | 'moderator' | 'admin';
@@ -368,16 +367,6 @@ export interface PdfTicketResponse {
   exp?: number;
   token?: string;
   url: string;
-}
-
-export interface HfAccount {
-  id?: string;
-  label?: string;
-  repo?: string;
-  active?: boolean;
-  used_bytes?: number;
-  limit_bytes?: number;
-  [key: string]: unknown;
 }
 
 export interface UploadCompleteResponse {

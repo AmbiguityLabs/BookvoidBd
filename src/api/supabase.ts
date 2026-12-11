@@ -11,7 +11,6 @@ import { makePortraitCover } from '../utils/image';
 import {
   cached,
   cachedSWR,
-  emitBooksChanged,
   emitRequestsChanged,
   getAuthCacheScope,
   invalidate,
@@ -143,7 +142,7 @@ function writeLocalAuthorMeta(next: LocalAuthorMetaMap): void {
   } catch {}
 }
 
-export function stripBookArchiveMetaTag(description: string | null | undefined): {
+function stripBookArchiveMetaTag(description: string | null | undefined): {
   cleanDescription: string | null;
   embeddedMeta: BookArchiveMetaUpdate | null;
 } {
@@ -195,7 +194,7 @@ function encodeBookArchiveDescription(
   return body ? `${body}\n${tag}` : tag;
 }
 
-export function hydrateBookRecord(raw: Book): Book {
+function hydrateBookRecord(raw: Book): Book {
   if (!raw || !raw.id) return raw;
   const { cleanDescription, embeddedMeta } = stripBookArchiveMetaTag(raw.description);
   const localMeta = readLocalBookMeta()[raw.id];
@@ -297,8 +296,6 @@ export interface NotificationItem {
   created_at: string;
 }
 
-let searchBooksV2Available: boolean | null = null;
-let trendingRpcAvailable: boolean | null = null;
 let categoryTreeAvailable: boolean | null = null;
 let relatedRpcAvailable: boolean | null = null;
 let continueViewAvailable: boolean | null = null;
@@ -316,7 +313,6 @@ let fulfillRequestRpcAvailable: boolean | null = null;
 let rejectRequestRpcAvailable: boolean | null = null;
 let banUserRpcAvailable: boolean | null = null;
 let unbanUserRpcAvailable: boolean | null = null;
-let setUserRoleRpcAvailable: boolean | null = null;
 
 function isMissingCapabilityError(err: any): boolean {
   if (!err) return false;
@@ -338,7 +334,7 @@ function isMissingCapabilityError(err: any): boolean {
 }
 
 /**
- * RPC: search_books_v2 / search_books(p_q, p_category, p_language, p_tag, p_sort, p_limit, p_offset, p_category_id)
+ * RPC: search_books(p_q, p_category, p_language, p_tag, p_sort, p_limit, p_offset, p_category_id)
  */
 async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]> {
   const {
@@ -368,19 +364,6 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
       rpcParams.p_category_id = categoryId;
     }
 
-    if (!isPubYearSort && searchBooksV2Available !== false) {
-      const { data: v2Data, error: v2Err } = await supabase.rpc('search_books_v2', rpcParams);
-      if (!v2Err && v2Data) {
-        searchBooksV2Available = true;
-        return hydrateBookList((v2Data as Book[]).filter((b) => !b.is_private));
-      }
-      if (isMissingCapabilityError(v2Err)) {
-        searchBooksV2Available = false;
-      }
-    }
-
-    // If a parent category with children was selected and v2 RPC isn't available,
-    // use the direct query with .in('category_id', categoryIds) so child categories are included.
     const hasSubtreeIds = Boolean(categoryIds && categoryIds.length > 1);
     if (!isPubYearSort && !hasSubtreeIds) {
       const { data, error } = await supabase.rpc('search_books', rpcParams);
@@ -521,90 +504,6 @@ export async function getTopDownloadedBooks(limit = 6): Promise<Book[]> {
     );
   } catch (err) {
     console.warn('getTopDownloadedBooks error:', err);
-    return [];
-  }
-}
-
-/**
- * RPC: trending_books(p_days, p_limit)
- */
-export async function getTrendingBooks(days = 7, limit = 8): Promise<Book[]> {
-  try {
-    return await cachedSWR(
-      `trending:${days}:${limit}`,
-      120_000,
-      300_000,
-      async () => {
-        if (trendingRpcAvailable !== false) {
-          const { data, error } = await supabase.rpc('trending_books', {
-            p_days: days,
-            p_limit: limit,
-          });
-          if (!error && data && data.length > 0) {
-            trendingRpcAvailable = true;
-            return hydrateBookList((data as Book[]).filter((b) => !b.is_private));
-          }
-          if (isMissingCapabilityError(error)) {
-            trendingRpcAvailable = false;
-          }
-        }
-
-        const { data: books, error: bErr } = await supabase
-          .from('books')
-          .select(BOOK_LIST_COLUMNS)
-          .eq('status', 'approved')
-          .eq('is_private', false)
-          .order('download_count', { ascending: false })
-          .limit(limit);
-
-        if (bErr) throw bErr;
-        return hydrateBookList((books || []) as unknown as Book[]);
-      },
-      { persistL2: true }
-    );
-  } catch (err) {
-    console.warn('getTrendingBooks error:', err);
-    return [];
-  }
-}
-
-/**
- * Get featured books for home highlights
- */
-export async function getFeaturedBooks(): Promise<Book[]> {
-  try {
-    return await cachedSWR(
-      'featured',
-      120_000,
-      300_000,
-      async () => {
-        const { data, error } = await supabase
-          .from('books')
-          .select(BOOK_LIST_COLUMNS)
-          .eq('status', 'approved')
-          .eq('is_private', false)
-          .eq('is_featured', true)
-          .order('featured_order', { ascending: true })
-          .limit(6);
-
-        if (error) throw error;
-        if (data && data.length > 0) return hydrateBookList(data as unknown as Book[]);
-
-        const { data: newest, error: newestErr } = await supabase
-          .from('books')
-          .select(BOOK_LIST_COLUMNS)
-          .eq('status', 'approved')
-          .eq('is_private', false)
-          .order('created_at', { ascending: false })
-          .limit(4);
-
-        if (newestErr) throw newestErr;
-        return hydrateBookList((newest || []) as unknown as Book[]);
-      },
-      { persistL2: true }
-    );
-  } catch (err) {
-    console.warn('getFeaturedBooks error:', err);
     return [];
   }
 }
@@ -947,27 +846,6 @@ export async function getContinueReading(
 }
 
 /**
- * Save Reading Progress to Supabase
- */
-export async function saveReadingProgress(userId: string, bookId: string, lastPage: number): Promise<void> {
-  try {
-    await supabase.from('reading_progress').upsert(
-      {
-        user_id: userId,
-        book_id: bookId,
-        last_page: lastPage,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,book_id' }
-    );
-    invalidate(userCacheKey(userId, 'continue:'), false);
-    invalidate(userCacheKey(userId, 'stats'), false);
-  } catch (err) {
-    console.warn('saveReadingProgress error:', err);
-  }
-}
-
-/**
  * Bookmarks: paginated list & toggle
  */
 const BOOK_NESTED_COLUMNS = BOOK_LIST_COLUMNS;
@@ -1003,44 +881,6 @@ export async function getBookmarks(
   } catch (err) {
     console.warn('getBookmarks error:', err);
     return [];
-  }
-}
-
-export async function toggleBookmark(userId: string, bookId: string, note?: string): Promise<boolean> {
-  try {
-    const { data: existing } = await supabase
-      .from('bookmarks')
-      .select('book_id')
-      .eq('user_id', userId)
-      .eq('book_id', bookId)
-      .maybeSingle();
-
-    if (existing) {
-      await supabase
-        .from('bookmarks')
-        .delete()
-        .eq('user_id', userId)
-        .eq('book_id', bookId);
-      primeCache(userCacheKey(userId, `bm:${bookId}`), false);
-      invalidate(userCacheKey(userId, 'bookmarks:'), false);
-      invalidate(userCacheKey(userId, 'libcounts'), false);
-      invalidate(userCacheKey(userId, 'stats'), false);
-      return false;
-    } else {
-      await supabase.from('bookmarks').insert({
-        user_id: userId,
-        book_id: bookId,
-        note: note || null,
-      });
-      primeCache(userCacheKey(userId, `bm:${bookId}`), true);
-      invalidate(userCacheKey(userId, 'bookmarks:'), false);
-      invalidate(userCacheKey(userId, 'libcounts'), false);
-      invalidate(userCacheKey(userId, 'stats'), false);
-      return true;
-    }
-  } catch (err) {
-    console.warn('toggleBookmark error:', err);
-    return false;
   }
 }
 
@@ -1215,50 +1055,6 @@ export async function isBookmarked(userId: string, bookId: string): Promise<bool
 /**
  * Likes: toggle & status
  */
-export async function toggleLike(userId: string, bookId: string): Promise<{ liked: boolean; count: number }> {
-  try {
-    const { data: existing } = await supabase
-      .from('book_likes')
-      .select('book_id')
-      .eq('user_id', userId)
-      .eq('book_id', bookId)
-      .maybeSingle();
-
-    let isLikedNow = false;
-    if (existing) {
-      await supabase
-        .from('book_likes')
-        .delete()
-        .eq('user_id', userId)
-        .eq('book_id', bookId);
-      isLikedNow = false;
-    } else {
-      await supabase.from('book_likes').insert({
-        user_id: userId,
-        book_id: bookId,
-      });
-      isLikedNow = true;
-    }
-
-    const { data: updatedBook } = await supabase
-      .from('books')
-      .select('like_count')
-      .eq('id', bookId)
-      .single();
-
-    primeCache(userCacheKey(userId, `lk:${bookId}`), isLikedNow);
-    invalidate(`book:${bookId}`);
-
-    return {
-      liked: isLikedNow,
-      count: updatedBook?.like_count ?? (isLikedNow ? 1 : 0),
-    };
-  } catch (err) {
-    console.warn('toggleLike error:', err);
-    return { liked: false, count: 0 };
-  }
-}
-
 export async function setLike(userId: string, bookId: string, on: boolean): Promise<void> {
   if (on) {
     const { error } = await supabase.from('book_likes').insert({ user_id: userId, book_id: bookId });
@@ -2276,35 +2072,6 @@ export async function adminUnbanUser(targetUserId: string): Promise<void> {
   invalidate('profile:');
 }
 
-export async function adminSetUserRole(targetUserId: string, newRole: string): Promise<void> {
-  if (setUserRoleRpcAvailable !== false) {
-    try {
-      const { error: rpcErr } = await supabase.rpc('set_user_role', {
-        target: targetUserId,
-        new_role: newRole,
-      });
-      if (!rpcErr) {
-        setUserRoleRpcAvailable = true;
-        invalidate('admin:users:');
-        invalidate('profile:');
-        return;
-      }
-      if (isMissingCapabilityError(rpcErr)) {
-        setUserRoleRpcAvailable = false;
-      }
-    } catch {}
-  }
-
-  const { error } = await supabase
-    .from('profiles')
-    .update({ role: newRole })
-    .eq('id', targetUserId);
-
-  if (error) throw error;
-  invalidate('admin:users:');
-  invalidate('profile:');
-}
-
 export async function adminUpdateSiteSetting(key: string, value: any): Promise<void> {
   const { error } = await supabase
     .from('site_settings')
@@ -2763,13 +2530,6 @@ export function prefetchBookDetail(
 }
 
 /**
- * Notify all caches after book mutations
- */
-export function notifyBooksChanged(): void {
-  emitBooksChanged();
-}
-
-/**
  * Helper to paginate all rows without silent truncation
  */
 async function fetchAllRows<T>(table: string, cols: string, page = 1000): Promise<T[]> {
@@ -2828,8 +2588,7 @@ export async function adminExportCatalogBackup(): Promise<{
 
 /**
  * Persist publication chronology, author portrait, cover reuse, and edition linkage.
- * Writes native DB columns first, automatically falling back to invisible description metadata + localStorage
- * if the live Supabase instance hasn't applied sql/authors_editions_upgrade.sql yet.
+ * Writes native DB columns first, falling back to embedded description metadata + localStorage if needed.
  */
 export async function saveBookArchiveMeta(
   bookId: string,

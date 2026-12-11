@@ -42,33 +42,6 @@ export const BookListSkeleton: React.FC<BookListSkeletonProps> = ({
   );
 };
 
-export interface SkeletonWithLoaderProps {
-  label?: string;
-  sublabel?: string;
-  spinnerSize?: 'xs' | 'sm' | 'md' | 'lg';
-  position?: 'top' | 'inline' | 'center';
-  className?: string;
-  children: React.ReactNode;
-}
-
-export const SkeletonWithLoader: React.FC<SkeletonWithLoaderProps> = ({
-  label,
-  spinnerSize = 'md',
-  className = '',
-  children,
-}) => {
-  const { t } = useI18n();
-  const resolvedLabel = label || t.states.loading;
-  return (
-    <div className={`relative w-full ${className}`} aria-label={resolvedLabel}>
-      <div className="opacity-50 pointer-events-none">{children}</div>
-      <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-        <BookOpeningLoader size={spinnerSize} />
-      </div>
-    </div>
-  );
-};
-
 interface EmptyStateProps {
   title?: string;
   description?: string;

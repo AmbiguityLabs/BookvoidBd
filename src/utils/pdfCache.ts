@@ -182,82 +182,6 @@ export async function putCachedChunk(
   });
 }
 
-export async function getBookCacheMeta(cacheKey: string): Promise<CachedBookMeta | null> {
-  const db = await openDb();
-  if (!db) return null;
-
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_META, 'readonly');
-      const req = tx.objectStore(STORE_META).get(cacheKey);
-      req.onsuccess = () => {
-        const meta = req.result as CachedBookMeta | undefined;
-        if (!meta || (meta.expiresAt && meta.expiresAt < Date.now())) {
-          resolve(null);
-          return;
-        }
-        resolve(meta);
-      };
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-export async function getPdfCacheSummary(): Promise<{
-  books: CachedBookMeta[];
-  totalBytes: number;
-}> {
-  const db = await openDb();
-  if (!db) return { books: [], totalBytes: 0 };
-
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_META, 'readonly');
-      const req = tx.objectStore(STORE_META).getAll();
-      req.onsuccess = () => {
-        const now = Date.now();
-        const rows = ((req.result as CachedBookMeta[]) || [])
-          .filter((m) => !m.expiresAt || m.expiresAt > now)
-          .sort((a, b) => b.updatedAt - a.updatedAt);
-        const totalBytes = rows.reduce((sum, r) => sum + (r.cachedBytes || 0), 0);
-        resolve({ books: rows, totalBytes });
-      };
-      req.onerror = () => resolve({ books: [], totalBytes: 0 });
-    } catch {
-      resolve({ books: [], totalBytes: 0 });
-    }
-  });
-}
-
-export async function clearBookPdfCache(cacheKey: string): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction([STORE_CHUNKS, STORE_META], 'readwrite');
-      const chunkStore = tx.objectStore(STORE_CHUNKS);
-      const idx = chunkStore.index('cacheKey');
-      const range = IDBKeyRange.only(cacheKey);
-      const cursorReq = idx.openKeyCursor(range);
-      cursorReq.onsuccess = () => {
-        const cursor = cursorReq.result;
-        if (cursor) {
-          chunkStore.delete(cursor.primaryKey);
-          cursor.continue();
-        }
-      };
-      tx.objectStore(STORE_META).delete(cacheKey);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
 /**
  * Remove all locally cached PDF chunks/metadata matching either bookId or sha256
  * (used on 403/404 revocation and permanent book deletion).
@@ -323,19 +247,3 @@ export async function clearPdfCacheForBook(
   });
 }
 
-export async function clearAllPdfCache(): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction([STORE_CHUNKS, STORE_META], 'readwrite');
-      tx.objectStore(STORE_CHUNKS).clear();
-      tx.objectStore(STORE_META).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}

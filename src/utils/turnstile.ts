@@ -38,7 +38,7 @@ let scriptLoadingPromise: Promise<void> | null = null;
 /**
  * Ensures the Cloudflare Turnstile script is loaded in the DOM
  */
-export function ensureTurnstileLoaded(): Promise<void> {
+function ensureTurnstileLoaded(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
 
   if (window.turnstile) {

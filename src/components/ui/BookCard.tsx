@@ -1,9 +1,8 @@
 import React from 'react';
-import { BookOpen, Clock, Download, Lock, Star } from 'lucide-react';
+import { BookOpen, Lock, Star } from 'lucide-react';
 import type { Book } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 import { prefetchBookDetail } from '../../api/supabase';
-import { AnimatedIcon } from './AnimatedIcon';
 
 const BOOK_EDITIONS = [
   { bg: 'bg-[#1B332F]', border: 'border-[#335A53]', text: 'text-[#ECF4F2]', muted: 'text-[#A8CBC4]', rule: 'bg-[#4E8077]' },
@@ -157,9 +156,8 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
         {book.status === 'pending' && (
           <div
             title={t.book.pendingWarning}
-            className="absolute top-1.5 left-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+            className="absolute top-1.5 left-2.5 z-20 inline-flex items-center text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
           >
-            <AnimatedIcon icon={Clock} motion="sway" hoverOnly className="w-3 h-3 shrink-0" />
             <span>{t.book.pendingWarning}</span>
           </div>
         )}
@@ -177,7 +175,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
             aria-label={`${t.book.readOnline}: ${book.title}`}
             className="touch-press absolute bottom-2 right-2 z-20 w-8 h-8 vector-dock-control flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
           >
-            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -191,34 +189,25 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           {book.author || t.book.unknownAuthor}
         </p>
 
-        {(book.rating_avg > 0 || book.download_count > 0 || book.published_year || book.edition_label || book.category) && (
+        {(book.rating_avg > 0 || book.published_year || book.edition_label || book.category) && (
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5 truncate whitespace-nowrap min-w-0 leading-4 tabular-nums">
             {book.rating_avg > 0 && (
               <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium shrink-0">
-                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
+                <Star fill="currentColor" className="w-3 h-3 text-amber-500" aria-hidden="true" />
                 <span>{book.rating_avg.toFixed(1)}</span>
               </span>
             )}
-            {book.rating_avg > 0 && (book.download_count > 0 || book.published_year) && <span aria-hidden="true">·</span>}
-            {book.download_count > 0 && (
-              <span className="inline-flex items-center gap-0.5 shrink-0">
-                <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3 h-3" />
-                <span>{formatNumber(book.download_count)}</span>
-              </span>
-            )}
+            {book.rating_avg > 0 && (book.published_year || book.edition_label) && <span aria-hidden="true">·</span>}
             {book.published_year && (
-              <>
-                {book.download_count > 0 && <span aria-hidden="true">·</span>}
-                <span className="shrink-0">{formatNumber(book.published_year)}</span>
-              </>
+              <span className="shrink-0">{formatNumber(book.published_year)}</span>
             )}
             {book.edition_label && (
               <>
-                {(book.download_count > 0 || book.published_year) && <span aria-hidden="true">·</span>}
+                {book.published_year && <span aria-hidden="true">·</span>}
                 <span className="truncate text-[var(--brand)] font-medium">{book.edition_label}</span>
               </>
             )}
-            {!book.rating_avg && !book.download_count && !book.published_year && !book.edition_label && book.category && (
+            {!book.rating_avg && !book.published_year && !book.edition_label && book.category && (
               <span className="truncate">{book.category}</span>
             )}
           </div>

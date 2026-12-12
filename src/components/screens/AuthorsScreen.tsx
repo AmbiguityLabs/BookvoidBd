@@ -1,18 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
   Bell,
   BookOpen,
-  Calendar,
   Camera,
   Check,
-  Download,
-  Eye,
-  FileText,
-  Home,
-  Info,
-  Layers,
   PenLine,
   Rss,
   Search,
@@ -43,7 +35,6 @@ import { Modal } from '../ui/Modal';
 import { Textarea } from '../ui/Textarea';
 import { Button } from '../ui/Button';
 import { EmptyState, ErrorState } from '../ui/States';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import {
   CreatorHeroCard,
   HexBadgeMedallion,
@@ -241,15 +232,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
     window.addEventListener('ebookbd:books_changed', onChanged);
     return () => window.removeEventListener('ebookbd:books_changed', onChanged);
   }, [authorName]);
-
-  const rankedAuthorsByDownloads = useMemo(() => {
-    const list = [...authors].sort(
-      (a, b) => b.total_downloads - a.total_downloads || b.book_count - a.book_count
-    );
-    const map = new Map<string, number>();
-    list.forEach((a, idx) => map.set(a.name.trim().toLowerCase(), idx + 1));
-    return map;
-  }, [authors]);
 
   const filteredAuthors = useMemo(() => {
     const q = dirQuery.trim().toLowerCase();
@@ -504,9 +486,8 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
 
           <div className="flex flex-col min-w-0 gap-1">
             <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--muted)] truncate">
-              <span className="inline-flex items-center gap-1 font-semibold text-[var(--brand)] shrink-0">
-                <Calendar className="w-3 h-3 shrink-0" />
-                <span>{pubLabel || formatDate(book.created_at)}</span>
+              <span className="font-semibold text-[var(--brand)] shrink-0">
+                {pubLabel || formatDate(book.created_at)}
               </span>
               {book.category && (
                 <>
@@ -521,24 +502,17 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
             </h3>
 
             {book.edition_label && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-[var(--brand)] font-semibold truncate">
-                <Layers className="w-2.5 h-2.5 shrink-0" />
-                <span className="truncate">{book.edition_label}</span>
+              <span className="text-[10px] text-[var(--brand)] font-semibold truncate">
+                {book.edition_label}
               </span>
             )}
 
             <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums truncate pt-0.5">
-              <span className="inline-flex items-center gap-0.5 shrink-0">
-                <Download className="w-3 h-3" />
-                <span>{formatNumber(book.download_count)}</span>
-              </span>
+              <span>{formatNumber(book.download_count)}</span>
               {book.pages ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-0.5 shrink-0">
-                    <FileText className="w-3 h-3" />
-                    <span>{formatNumber(book.pages)}</span>
-                  </span>
+                  <span>{formatNumber(book.pages)} {t.browse.pagesShort}</span>
                 </>
               ) : null}
               {book.rating_avg > 0 && (
@@ -562,15 +536,13 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
                 e.stopPropagation();
                 onQuickRead(book);
               }}
-              className="w-full min-h-[32px] px-2.5 rounded-lg bg-[var(--surface-subtle)]/75 hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] hover:border-[var(--brand)] border border-[var(--line)] text-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full min-h-[32px] px-2.5 rounded-lg bg-[var(--surface-subtle)]/75 hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] hover:border-[var(--brand)] border border-[var(--line)] text-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.home.readNow}</span>
+              {t.home.readNow}
             </button>
           ) : (
-            <span className="w-full min-h-[32px] px-2.5 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] group-hover:border-[var(--brand)]/50 group-hover:text-[var(--brand)] text-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap">
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.home.readNow}</span>
+            <span className="w-full min-h-[32px] px-2.5 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] group-hover:border-[var(--brand)]/50 group-hover:text-[var(--brand)] text-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap">
+              {t.home.readNow}
             </span>
           )}
         </div>
@@ -596,7 +568,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
     const earliest = availableYears.years[availableYears.years.length - 1];
     const latest = availableYears.years[0];
     const categories = Array.from(new Set(authorBooks.map((b) => b.category).filter(Boolean)));
-    const authorRank = rankedAuthorsByDownloads.get(authorKey);
 
     const subtitleParts: string[] = [];
     if (earliest && latest) {
@@ -679,15 +650,14 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
         <CreatorHeroCard
           compact={detailTab !== 'overview'}
           tabs={[
-            { id: 'overview', label: t.profile.overview, icon: Home },
+            { id: 'overview', label: t.profile.overview },
             {
               id: 'works',
               label: t.authors.tabWorks,
-              icon: BookOpen,
               count: authorBooks.length,
             },
-            { id: 'timeline', label: t.authors.tabTimeline, icon: Calendar },
-            { id: 'about', label: t.authors.tabAbout, icon: Info },
+            { id: 'timeline', label: t.authors.tabTimeline },
+            { id: 'about', label: t.authors.tabAbout },
           ]}
           activeTabId={detailTab}
           onSelectTab={(id) => {
@@ -704,12 +674,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
           onShare={handleShareAuthor}
           shareLabel={t.authors.shareAuthor}
           menuOptions={menuOptions}
-          rankBadgeText={
-            authorRank
-              ? t.authors.authorRank(formatNumber(authorRank))
-              : t.authors.title
-          }
-          rankBadgeIcon={Award}
           displayName={authorName}
           subtitle={subtitleParts.length > 0 ? subtitleParts.join(' · ') : t.authors.booksCount(formatNumber(authorBooks.length))}
           bio={authorBio || undefined}
@@ -747,7 +711,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
             {
               label: t.profile.statBooks,
               value: formatNumber(authorBooks.length),
-              icon: BookOpen,
               onClick: () => {
                 setDetailTab('works');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -756,17 +719,14 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
             {
               label: t.profile.statDownloads,
               value: formatNumber(totalDownloads),
-              icon: Download,
             },
             {
               label: t.profile.statViews,
               value: formatNumber(totalViews),
-              icon: Eye,
             },
             {
               label: t.profile.statRating,
               value: avgRating > 0 ? avgRating.toFixed(1) : '—',
-              icon: Star,
             },
           ]}
           badges={badges}
@@ -1040,18 +1000,13 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
             {t.authors.title}
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--muted)] max-w-2xl">
-            {t.authors.subtitle}
-          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
           <div className="group relative w-full sm:w-[260px]">
-            <AnimatedIcon
-              icon={Search}
-              motion="pop"
-              hoverOnly
+            <Search
               className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
             />
             <input
               type="search"
@@ -1106,7 +1061,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredAuthors.map((author) => {
-            const rank = rankedAuthorsByDownloads.get(author.name.trim().toLowerCase());
             const unlockedBadges = buildCreatorBadges({
               booksCount: author.book_count,
               downloadsCount: author.total_downloads,
@@ -1145,11 +1099,6 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
                     aria-hidden="true"
                     className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--surface)] via-[var(--surface)]/55 to-transparent"
                   />
-                  {rank && (
-                    <span className="absolute top-2.5 left-3 text-[11px] font-bold tracking-wide text-white/95 bg-black/45 backdrop-blur-xs px-2 py-0.5 rounded-md tabular-nums">
-                      #{formatNumber(rank)}
-                    </span>
-                  )}
                 </div>
 
                 {/* Centered Portrait overlapping banner */}

@@ -4,7 +4,6 @@ import {
   ChevronDown,
   LayoutGrid,
   List,
-  SlidersHorizontal,
   BookOpen,
   Star,
   X,
@@ -18,7 +17,6 @@ import { BookCardSkeleton, EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { useI18n } from '../../context/I18nContext';
 import { toUserFriendlyError } from '../../utils/errorMessage';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 interface BrowseScreenProps {
   initialCategory?: string;
@@ -536,9 +534,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 className="group p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
               >
                 {isExpanded ? (
-                  <AnimatedIcon icon={ChevronDown} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
+                  <ChevronDown className="w-3.5 h-3.5" />
                 ) : (
-                  <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                 )}
               </button>
             ) : (
@@ -752,11 +750,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
         </div>
 
         <div className="group relative w-full md:w-[340px] shrink-0">
-          <AnimatedIcon
-            icon={Search}
-            motion="pop"
-            hoverOnly
+          <Search
             className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
           />
           <input
             type="search"
@@ -791,7 +787,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                 : 'bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--line)]/45'
             }`}
           >
-            <AnimatedIcon icon={SlidersHorizontal} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
             <span>{t.browse.filters}</span>
             {activeFilterCount > 0 && (
               <span className="text-[11px] tabular-nums">
@@ -919,7 +914,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                       : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <AnimatedIcon icon={LayoutGrid} motion="pop" hoverOnly={viewMode !== 'grid'} className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'grid' ? 'text-[var(--brand)]' : ''}`} />
+                  <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'grid' ? 'text-[var(--brand)]' : ''}`} />
                   {viewMode === 'grid' && (
                     <span className="ml-1.5 whitespace-nowrap animate-fade-in">{t.browse.viewGrid}</span>
                   )}
@@ -936,7 +931,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                       : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <AnimatedIcon icon={List} motion="bounce" hoverOnly={viewMode !== 'list'} className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'list' ? 'text-[var(--brand)]' : ''}`} />
+                  <List className={`w-3.5 h-3.5 shrink-0 ${viewMode === 'list' ? 'text-[var(--brand)]' : ''}`} />
                   {viewMode === 'list' && (
                     <span className="ml-1.5 whitespace-nowrap animate-fade-in">{t.browse.viewList}</span>
                   )}
@@ -1080,7 +1075,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                             <>
                               {(book.pages || book.size_bytes > 0) && <span aria-hidden="true">·</span>}
                               <span className="inline-flex items-center gap-0.5 text-[var(--ink)] font-medium">
-                                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
+                                <Star fill="currentColor" className="w-3 h-3 text-amber-500" />
                                 <span>{book.rating_avg.toFixed(1)}</span>
                               </span>
                             </>
@@ -1107,7 +1102,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
                           aria-label={`${t.book.readOnline}: ${book.title}`}
                           className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                         >
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
+                          <BookOpen className="w-4 h-4" />
                         </button>
                       )}
                     </div>

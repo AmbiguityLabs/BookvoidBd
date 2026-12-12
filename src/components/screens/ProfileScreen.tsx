@@ -8,48 +8,28 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   ArrowDown,
   ArrowUp,
-  Award,
   Bell,
-  Bookmark,
   BookOpen,
-  Calendar,
   Camera,
   Check,
-  CheckCircle2,
   ChevronRight,
-  Clock,
-  Download,
   Edit3,
   ExternalLink,
   Globe,
-  HelpCircle,
-  Home,
   Image as ImageIcon,
-  Info,
-  Layers,
-  ListVideo,
   Lock,
   LogOut,
-  Monitor,
-  Moon,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Search,
-  Settings,
-  Share2,
   ShieldCheck,
   SlidersHorizontal,
-  Sun,
   Trash2,
-  TrendingUp,
   Upload,
   User as UserIcon,
-  XCircle,
-  type LucideIcon,
 } from 'lucide-react';
-import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import {
   CreatorHeroCard,
   buildCreatorBadges,
@@ -86,7 +66,6 @@ import { ImageEditorModal } from '../ui/ImageEditorModal';
 import { BookCoverVisual } from '../ui/BookCard';
 import { CollectionCard } from '../ui/CollectionCard';
 import { CollectionFormModal } from '../ui/CollectionFormModal';
-import { BooklistGuideModal } from '../ui/BooklistGuideModal';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import type { ImageEditorResult } from '../../utils/image';
@@ -147,7 +126,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
   // Channel Tab
   const [channelTab, setChannelTab] = useState<ChannelTab>('home');
-  const [guestIntroOpen, setGuestIntroOpen] = useState(false);
 
   // Statistics State
   const [statsLoading, setStatsLoading] = useState(true);
@@ -167,7 +145,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const [editingCollection, setEditingCollection] = useState<BookCollection | null>(null);
   const [deletingCollection, setDeletingCollection] = useState<BookCollection | null>(null);
   const [deleteCollectionInProgress, setDeleteCollectionInProgress] = useState(false);
-  const [isBooklistGuideOpen, setIsBooklistGuideOpen] = useState(false);
   const [collectionBusyId, setCollectionBusyId] = useState<string | null>(null);
 
   // Uploaded Books (Books Tab + Home Shelves)
@@ -1063,38 +1040,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             <button
               type="button"
               onClick={() => setThemeMode('system')}
-              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'system'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <AnimatedIcon icon={Monitor} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-              <span>{t.profile.systemTheme}</span>
+              {t.profile.systemTheme}
             </button>
             <button
               type="button"
               onClick={() => setThemeMode('light')}
-              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'light'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <AnimatedIcon icon={Sun} motion="pulse" hoverOnly className="w-3.5 h-3.5" />
-              <span>{t.profile.lightTheme}</span>
+              {t.profile.lightTheme}
             </button>
             <button
               type="button"
               onClick={() => setThemeMode('dark')}
-              className={`group inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 themeMode === 'dark'
                   ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <AnimatedIcon icon={Moon} motion="sway" hoverOnly className="w-3.5 h-3.5" />
-              <span>{t.profile.darkTheme}</span>
+              {t.profile.darkTheme}
             </button>
           </div>
         </div>
@@ -1128,7 +1102,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     />
                     <span className="truncate">{p.label}</span>
                   </span>
-                  {active && <AnimatedIcon icon={Check} motion="pop" className="w-3.5 h-3.5 shrink-0" />}
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
                 </button>
               );
             })}
@@ -1156,21 +1130,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
   const channelTabs: Array<{
     id: ChannelTab;
     label: string;
-    icon: LucideIcon;
-    motion: IconMotion;
     count?: number;
   }> = [
-    { id: 'home', label: t.profile.tabHome, icon: Home, motion: 'pop' },
-    { id: 'books', label: t.profile.tabBooks, icon: BookOpen, motion: 'flutter', count: uploadCount ?? undefined },
+    { id: 'home', label: t.profile.tabHome },
+    { id: 'books', label: t.profile.tabBooks, count: uploadCount ?? undefined },
     {
       id: 'playlists',
       label: t.profile.tabPlaylists,
-      icon: ListVideo,
-      motion: 'float',
       count: ownedCollections.length + savedCollections.length || undefined,
     },
-    { id: 'about', label: t.profile.tabAbout, icon: Info, motion: 'pulse' },
-    { id: 'settings', label: t.profile.tabSettings, icon: Settings, motion: 'wiggle' },
+    { id: 'about', label: t.profile.tabAbout },
+    { id: 'settings', label: t.profile.tabSettings },
   ];
 
   const totalPlaylistCount = ownedCollections.length + savedCollections.length;
@@ -1279,35 +1249,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       ) : !user ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start max-w-4xl mx-auto w-full my-2 min-w-0">
           <section className="lg:col-span-7 min-w-0 py-4 sm:py-6 flex flex-col items-start text-left gap-5">
-            <AnimatedIcon icon={UserIcon} motion="pop" className="w-8 h-8 text-[var(--brand)]" />
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
-                  {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
-                </h1>
-                <button
-                  type="button"
-                  onClick={() => setGuestIntroOpen((prev) => !prev)}
-                  aria-expanded={guestIntroOpen}
-                  aria-label={lang === 'bn' ? 'বিস্তারিত' : 'Details'}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
-                    guestIntroOpen
-                      ? 'text-[var(--brand)] bg-[var(--brand)]/10'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  <Info className="w-4 h-4" />
-                </button>
-              </div>
-              {guestIntroOpen && (
-                <p className="text-sm text-[var(--muted)] leading-relaxed animate-fade-in">
-                  {lang === 'bn'
-                    ? 'আপনার আপলোড করা বই, পঠন অগ্রগতি, সংরক্ষিত বুকলিস্ট এবং চ্যানেল প্রোফাইল এক জায়গায় সাজান।'
-                    : 'Curate your uploaded books, booklist playlists, reading history, and public reader channel in one place.'}
-                </p>
-              )}
-            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
+              {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
+            </h1>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
@@ -1339,7 +1283,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             tabs={channelTabs.map((tab) => ({
               id: tab.id,
               label: tab.id === 'home' ? t.profile.overview : tab.label,
-              icon: tab.icon,
               count: tab.count,
             }))}
             activeTabId={channelTab}
@@ -1358,8 +1301,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             onShare={handleShareProfile}
             shareLabel={t.profile.shareProfile}
             menuOptions={profileMenuOptions}
-            rankBadgeText={roleLabel}
-            rankBadgeIcon={isAdminOrMod ? ShieldCheck : Award}
             displayName={user.display_name || user.username}
             verified={isAdminOrMod}
             verifiedTitle={roleLabel}
@@ -1399,7 +1340,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {
                 label: t.profile.statBooks,
                 value: statsLoading ? '—' : formatNumber(uploadCount ?? 0),
-                icon: BookOpen,
                 onClick: () => {
                   setChannelTab('books');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1408,7 +1348,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {
                 label: t.profile.statDownloads,
                 value: statsLoading ? '—' : formatNumber(totalChannelDownloads),
-                icon: Download,
                 onClick: () => {
                   setChannelTab('about');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1417,12 +1356,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               {
                 label: t.profile.statBookmarks,
                 value: statsLoading ? '—' : formatNumber(bookmarkCount ?? 0),
-                icon: Bookmark,
               },
               {
                 label: t.profile.statReading,
                 value: statsLoading ? '—' : formatNumber(readingCount),
-                icon: TrendingUp,
               },
             ]}
             badges={profileBadges}
@@ -1485,12 +1422,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             {spotlightBook.category && <span aria-hidden="true">·</span>}
                             <span>{formatDate(spotlightBook.created_at)}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="group inline-flex items-center gap-1 font-semibold text-[var(--ink)]">
-                              <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
-                              <span>
-                                {formatNumber(spotlightBook.download_count || 0)}{' '}
-                                {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
-                              </span>
+                            <span className="font-semibold text-[var(--ink)] tabular-nums">
+                              {formatNumber(spotlightBook.download_count || 0)}{' '}
+                              {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}
                             </span>
                           </div>
 
@@ -1536,17 +1470,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       <h2 className="text-lg font-display font-bold text-[var(--ink)]">
                         {lang === 'bn' ? 'আপনার প্রথম বই শেয়ার করুন' : 'Start your channel library'}
                       </h2>
-                      <p className="text-xs sm:text-sm text-[var(--muted)]">
-                        {lang === 'bn'
-                          ? 'উন্মুক্ত পিডিএফ আপলোড করলে তা এখানে আপনার চ্যানেলে সাজানো থাকবে।'
-                          : 'Share open-access PDFs and curate franchises or reading playlists right from your channel.'}
-                      </p>
                     </div>
                     <a
                       href="#/upload"
-                      className="group min-h-[40px] px-4 py-2 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-xs sm:text-sm font-semibold inline-flex items-center whitespace-nowrap shrink-0 self-start sm:self-center"
                     >
-                      <AnimatedIcon icon={Upload} motion="float" hoverOnly className="w-4 h-4" />
                       <span>{t.profile.manageBooks}</span>
                     </a>
                   </section>
@@ -1636,10 +1564,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               href={`#/upload?editionOf=${encodeURIComponent(b.id)}`}
                               onClick={(e) => e.stopPropagation()}
                               title={t.profile.uploadNewEdition}
-                              className="px-2 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-[10px] font-semibold text-[var(--muted)] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1"
+                              className="px-2 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-[10px] font-semibold text-[var(--muted)] transition-colors whitespace-nowrap shrink-0"
                             >
-                              <Plus className="w-2.5 h-2.5 shrink-0" />
-                              <span>{lang === 'bn' ? 'সংস্করণ' : 'Edition'}</span>
+                              {lang === 'bn' ? '+ সংস্করণ' : '+ Edition'}
                             </a>
                           </div>
                         </article>
@@ -1664,22 +1591,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     <div className="flex items-center gap-3 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => setIsBooklistGuideOpen(true)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--brand)] cursor-pointer"
-                      >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        <span>{t.collections.howToCreateBtn}</span>
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => {
                           setEditingCollection(null);
                           setIsCollectionFormOpen(true);
                         }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t.collections.newCollection}</span>
+                        {t.collections.newCollection}
                       </button>
                       {(ownedCollections.length > 0 || savedCollections.length > 0) && (
                         <button
@@ -1695,19 +1613,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   {ownedCollections.length === 0 && savedCollections.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface-subtle)]/35 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex flex-col gap-1">
-                        <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                          {t.collections.emptyPersonal}
-                        </p>
-                        <p className="text-xs text-[var(--muted)]">
-                          {t.collections.profileBooklistsHint}
-                        </p>
-                      </div>
+                      <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                        {t.collections.emptyPersonal}
+                      </p>
                       <Button
                         type="button"
                         variant="primary"
                         size="sm"
-                        icon={<Plus className="w-3.5 h-3.5" />}
                         onClick={() => {
                           setEditingCollection(null);
                           setIsCollectionFormOpen(true);
@@ -1755,11 +1667,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 min-w-0">
                   <a
                     href="#/library"
-                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
+                    className="rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
-                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
-                      <span>{lang === 'bn' ? 'পড়া চলমান' : 'Reading'}</span>
-                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    <span className="text-xs text-[var(--muted)]">
+                      {lang === 'bn' ? 'পড়া চলমান' : 'Reading'}
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(readingCount)}
@@ -1768,11 +1679,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   <a
                     href="#/library"
-                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
+                    className="rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
-                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
-                      <span>{lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}</span>
-                      <AnimatedIcon icon={Bookmark} motion="wiggle" hoverOnly className="w-3.5 h-3.5 text-amber-500" />
+                    <span className="text-xs text-[var(--muted)]">
+                      {lang === 'bn' ? 'সংরক্ষিত বই' : 'Bookmarks'}
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(bookmarkCount ?? 0)}
@@ -1781,11 +1691,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
 
                   <a
                     href="#/demand"
-                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
+                    className="rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 transition-colors"
                   >
-                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
-                      <span>{lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}</span>
-                      <AnimatedIcon icon={Layers} motion="float" hoverOnly className="w-3.5 h-3.5 text-[var(--vote)]" />
+                    <span className="text-xs text-[var(--muted)]">
+                      {lang === 'bn' ? 'বইয়ের চাহিদা' : 'Requests'}
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(requestCount ?? 0)}
@@ -1795,11 +1704,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   <button
                     type="button"
                     onClick={() => setChannelTab('about')}
-                    className="group rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 text-left transition-colors cursor-pointer"
+                    className="rounded-xl bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] p-4 flex flex-col gap-1 text-left transition-colors cursor-pointer"
                   >
-                    <span className="text-xs text-[var(--muted)] flex items-center justify-between">
-                      <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total Downloads'}</span>
-                      <AnimatedIcon icon={TrendingUp} motion="bounce" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    <span className="text-xs text-[var(--muted)]">
+                      {lang === 'bn' ? 'মোট ডাউনলোড' : 'Total Downloads'}
                     </span>
                     <span className="text-xl font-display font-bold text-[var(--ink)] tabular-nums">
                       {statsLoading ? '—' : formatNumber(totalChannelDownloads)}
@@ -1820,7 +1728,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               >
                 {/* Controls Row */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
-                  {/* Icon-First Status Filter Chips */}
                   <div
                     role="tablist"
                     aria-label={lang === 'bn' ? 'আপলোড ফিল্টার' : 'Filter uploads'}
@@ -1828,15 +1735,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   >
                     {(
                       [
-                        { id: 'all', label: lang === 'bn' ? 'সব' : 'All', icon: Layers, motion: 'float' },
-                        { id: 'approved', label: lang === 'bn' ? 'অনুমোদিত' : 'Approved', icon: CheckCircle2, motion: 'pop' },
-                        { id: 'pending', label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending', icon: Clock, motion: 'pulse' },
-                        { id: 'rejected', label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected', icon: XCircle, motion: 'wiggle' },
+                        { id: 'all', label: lang === 'bn' ? 'সব' : 'All' },
+                        { id: 'approved', label: lang === 'bn' ? 'অনুমোদিত' : 'Approved' },
+                        { id: 'pending', label: lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending' },
+                        { id: 'rejected', label: lang === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected' },
                       ] as Array<{
                         id: UploadFilter;
                         label: string;
-                        icon: LucideIcon;
-                        motion: IconMotion;
                       }>
                     ).map((f) => {
                       const active = activeUploadFilter === f.id;
@@ -1846,35 +1751,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           type="button"
                           role="tab"
                           aria-selected={active}
-                          aria-label={f.label}
-                          title={f.label}
                           onClick={() => handleFilterChange(f.id)}
-                          className={`group min-h-[36px] py-1 rounded-lg text-xs transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                          className={`min-h-[34px] px-3 py-1 rounded-lg text-xs transition-colors duration-150 whitespace-nowrap shrink-0 inline-flex items-center justify-center cursor-pointer ${
                             active
-                              ? 'px-3 bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--line)] shadow-2xs'
-                              : 'px-2.5 bg-[var(--surface-subtle)]/75 border border-transparent text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
+                              ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--line)] shadow-2xs'
+                              : 'bg-[var(--surface-subtle)]/75 border border-transparent text-[var(--muted)] font-medium hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                           }`}
                         >
-                          <AnimatedIcon icon={f.icon} motion={f.motion} hoverOnly={!active} className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`} />
-                          {active && (
-                            <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                              {f.label}
-                            </span>
-                          )}
+                          {f.label}
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Search + Icon-First Sort (Latest / Most Downloaded) */}
+                  {/* Search + Sort (Latest / Most Downloaded) */}
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <div className="group relative flex-1 sm:w-52 min-w-[160px]">
-                      <AnimatedIcon
-                        icon={Search}
-                        motion="pulse"
-                        hoverOnly
-                        className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      />
+                      <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         value={bookSearch}
@@ -1889,36 +1782,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       <button
                         type="button"
                         onClick={() => setUploadSort('newest')}
-                        aria-label={t.browse.sortNewest}
-                        title={t.browse.sortNewest}
                         aria-pressed={uploadSort === 'newest'}
-                        className={`group min-h-[28px] px-2.5 py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                        className={`min-h-[28px] px-2.5 py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           uploadSort === 'newest'
                             ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <AnimatedIcon icon={Clock} motion="pulse" hoverOnly className="w-3.5 h-3.5 shrink-0" />
-                        <span className="ml-1.5 whitespace-nowrap">
-                          {t.browse.sortNewest}
-                        </span>
+                        {t.browse.sortNewest}
                       </button>
                       <button
                         type="button"
                         onClick={() => setUploadSort('downloads')}
-                        aria-label={t.browse.sortDownloads}
-                        title={t.browse.sortDownloads}
                         aria-pressed={uploadSort === 'downloads'}
-                        className={`group min-h-[28px] px-2.5 py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                        className={`min-h-[28px] px-2.5 py-1 rounded-md font-medium whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           uploadSort === 'downloads'
                             ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5 shrink-0" />
-                        <span className="ml-1.5 whitespace-nowrap">
-                          {t.browse.sortDownloads}
-                        </span>
+                        {t.browse.sortDownloads}
                       </button>
                     </div>
                   </div>
@@ -1930,7 +1813,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                   </div>
                 ) : displayedUploads.length === 0 ? (
                   <div className="py-12 text-center flex flex-col items-center gap-3">
-                    <AnimatedIcon icon={BookOpen} motion="flutter" className="w-8 h-8 text-[var(--muted)]" />
                     <p className="text-sm text-[var(--muted)] max-w-sm">
                       {bookSearch.trim()
                         ? lang === 'bn'
@@ -1947,10 +1829,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                     {activeUploadFilter === 'all' && !bookSearch.trim() && (
                       <a
                         href="#/upload"
-                        className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline"
                       >
                         <span>{lang === 'bn' ? 'প্রথম বই আপলোড করুন' : 'Upload your first book'}</span>
-                        <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </a>
                     )}
                   </div>
@@ -2190,7 +2072,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
               <div className="flex flex-col gap-8 min-w-0 animate-fade-in">
                 <section className="flex flex-col gap-4 min-w-0">
                   <div className="flex items-center justify-between border-b border-[var(--line)] pb-2.5 gap-3 flex-wrap">
-                    <div className="flex flex-col gap-0.5">
                       <div className="flex items-baseline gap-2">
                         <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)]">
                           {t.collections.myCollectionsTab}
@@ -2199,38 +2080,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           ({formatNumber(ownedCollections.length)})
                         </span>
                       </div>
-                      <p className="text-xs text-[var(--muted)]">
-                        {t.collections.profileBooklistsHint}
-                      </p>
-                    </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => setIsBooklistGuideOpen(true)}
-                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--ink)] whitespace-nowrap cursor-pointer transition-colors"
-                      >
-                        <HelpCircle className="w-3.5 h-3.5 text-[var(--brand)]" />
-                        <span>{t.collections.howToCreateBtn}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCollection(null);
-                          setIsCollectionFormOpen(true);
-                        }}
-                        className="group inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                        <span>{t.collections.newCollection}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCollection(null);
+                        setIsCollectionFormOpen(true);
+                      }}
+                      className="inline-flex items-center min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[var(--brand)] text-[var(--brand-ink)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {t.collections.newCollection}
+                    </button>
                   </div>
 
                   {ownedCollections.length === 0 ? (
                     <div className="py-10 text-center flex flex-col items-center gap-3">
-                      <AnimatedIcon icon={ListVideo} motion="float" className="w-8 h-8 text-[var(--muted)]" />
                       <p className="text-sm text-[var(--muted)] max-w-md">
                         {t.collections.emptyPersonalDesc}
                       </p>
@@ -2519,18 +2383,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       </div>
                       {user.created_at && (
                         <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
-                          <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                            <AnimatedIcon icon={Calendar} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                            <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
-                          </dt>
+                          <dt className="text-[var(--muted)]">{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</dt>
                           <dd className="font-medium text-[var(--ink)]">{formatDate(user.created_at)}</dd>
                         </div>
                       )}
                       <div className="py-2.5 flex items-center justify-between gap-3 tabular-nums">
-                        <dt className="text-[var(--muted)] inline-flex items-center gap-1.5">
-                          <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5" />
-                          <span>{lang === 'bn' ? 'চ্যানেলে মোট ডাউনলোড' : 'Total channel downloads'}</span>
-                        </dt>
+                        <dt className="text-[var(--muted)]">{lang === 'bn' ? 'চ্যানেলে মোট ডাউনলোড' : 'Total channel downloads'}</dt>
                         <dd className="font-semibold text-[var(--ink)]">
                           {statsLoading ? '—' : formatNumber(totalChannelDownloads)}
                         </dd>
@@ -2663,7 +2521,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                       className="group px-5 py-4 rounded-xl bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:opacity-95 transition-opacity"
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <AnimatedIcon icon={ShieldCheck} motion="pulse" hoverOnly className="w-6 h-6 text-amber-400 shrink-0" />
+                        <ShieldCheck className="w-6 h-6 text-amber-400 shrink-0" />
                         <div className="flex flex-col min-w-0">
                           <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
                             {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Console'}
@@ -2673,7 +2531,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                           </span>
                         </div>
                       </div>
-                      <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" />
                     </a>
                   )}
 
@@ -2699,7 +2557,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <AnimatedIcon icon={Bell} motion="wiggle" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+                          <Bell className="w-4 h-4 text-[var(--muted)]" />
                           <span>{lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}</span>
                         </span>
                         <span className="flex items-center gap-2 tabular-nums">
@@ -2708,7 +2566,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                               {formatNumber(unreadCount)} {lang === 'bn' ? 'নতুন' : 'unread'}
                             </span>
                           )}
-                          <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+                          <ChevronRight className="w-4 h-4 text-[var(--muted)]" />
                         </span>
                       </button>
 
@@ -2718,10 +2576,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                         className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <AnimatedIcon icon={SlidersHorizontal} motion="pop" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+                          <SlidersHorizontal className="w-4 h-4 text-[var(--muted)]" />
                           <span>{t.profile.customizeChannel}</span>
                         </span>
-                        <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+                        <ChevronRight className="w-4 h-4 text-[var(--muted)]" />
                       </button>
 
                       {(() => {
@@ -2743,7 +2601,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
                             }`}
                           >
                             <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
-                              <AnimatedIcon icon={LogOut} motion="bounce" hoverOnly={!signOutArmed} className="w-4 h-4" />
+                              <LogOut className="w-4 h-4" />
                               <span>
                                 {signOutArmed
                                   ? lang === 'bn'
@@ -3170,15 +3028,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         }}
         initialCollection={editingCollection}
         onSubmit={handleSaveCollectionForm}
-      />
-
-      <BooklistGuideModal
-        isOpen={isBooklistGuideOpen}
-        onClose={() => setIsBooklistGuideOpen(false)}
-        onCreateClick={() => {
-          setEditingCollection(null);
-          setIsCollectionFormOpen(true);
-        }}
       />
 
       <ConfirmWarningModal

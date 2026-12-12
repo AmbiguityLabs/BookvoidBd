@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { BookOpen, AlertTriangle, RefreshCw, WifiOff, Info } from 'lucide-react';
+import { RefreshCw, Info } from 'lucide-react';
 import { Button } from './Button';
 import { useI18n } from '../../context/I18nContext';
 import { CircularLoader, Spinner, type CircularLoaderProps } from './CircularLoader';
 import { BookOpeningLoader } from './BookOpeningLoader';
-import { AnimatedIcon } from './AnimatedIcon';
 
 export { CircularLoader, Spinner, type CircularLoaderProps, BookOpeningLoader };
 
@@ -64,13 +63,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   const btnLabel = actionLabel || actionText;
   return (
     <div className="vector-panel flex flex-col items-center justify-center text-center py-10 px-5 my-2">
-      {icon ? (
-        <div className="text-[var(--muted)] mb-2.5">{icon}</div>
-      ) : (
-        <div className="text-[var(--muted)] mb-3">
-          <AnimatedIcon icon={BookOpen} motion="flutter" className="w-7 h-7" strokeWidth={1.6} />
-        </div>
-      )}
+      {icon && <div className="text-[var(--muted)] mb-2.5">{icon}</div>}
       <div className="inline-flex items-center gap-1.5">
         <h3 className="text-base font-display font-bold text-[var(--ink)]">
           {title || t.states.emptyTitle}
@@ -118,9 +111,6 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
       role="alert"
       className="flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-[var(--danger-bg)]/65 border border-[var(--danger)]/20 my-2"
     >
-      <div className="text-[var(--danger)] mb-2.5">
-        <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
-      </div>
       <h3 className="text-base font-display font-bold text-[var(--danger)]">
         {t.states.errorTitle}
       </h3>
@@ -133,8 +123,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
             variant="danger"
             size="sm"
             onClick={onRetry}
-            className="group"
-            icon={<AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
           >
             {t.states.retry}
           </Button>
@@ -147,8 +136,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 export const OfflineBanner: React.FC = () => {
   const { t } = useI18n();
   return (
-    <div className="w-full bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 text-center text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center gap-1.5">
-      <AnimatedIcon icon={WifiOff} motion="pulse" className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+    <div className="w-full bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 text-center text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center">
       <span>{t.states.offlineNotice}</span>
     </div>
   );

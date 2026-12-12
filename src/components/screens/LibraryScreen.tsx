@@ -1,15 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Bookmark as BookmarkIcon,
   BookOpen,
   Globe,
-  History,
-  ListVideo,
   Lock,
   Trash2,
-  Upload,
-  Plus,
-  type LucideIcon,
 } from 'lucide-react';
 import type {
   Bookmark,
@@ -40,7 +34,6 @@ import { EmptyState, BookListSkeleton } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
 import { Button } from '../ui/Button';
 import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
-import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 import { clearPdfCacheForBook } from '../../utils/pdfCache';
@@ -324,9 +317,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         <BookListSkeleton count={4} />
       ) : !user ? (
         <div className="py-12 px-4 text-center flex flex-col items-center justify-center gap-4 max-w-lg mx-auto my-4">
-          <div className="text-[var(--brand)]">
-            <AnimatedIcon icon={BookmarkIcon} motion="pop" className="w-8 h-8" />
-          </div>
           <h3 className="text-lg font-display font-bold text-[var(--ink)]">
             {lang === 'bn' ? 'লাইব্রেরি দেখতে লগইন করুন' : 'Sign in to access your library'}
           </h3>
@@ -336,11 +326,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-6">
-          {/* YouTube-Style Underline Tabs with Living Animated Icons */}
+          {/* Clean Underline Tabs */}
           <div
             role="tablist"
             aria-label={t.library.title}
-            className="flex items-center gap-2 sm:gap-4 border-b border-[var(--line-subtle)] w-full max-w-full overflow-x-auto no-scrollbar"
+            className="flex items-center gap-4 sm:gap-6 border-b border-[var(--line-subtle)] w-full max-w-full overflow-x-auto no-scrollbar"
           >
             {(
               [
@@ -348,41 +338,29 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   id: 'bookmarks',
                   label: t.library.bookmarks,
                   count: counts.bookmarks,
-                  icon: BookmarkIcon,
-                  motion: 'pop' as IconMotion,
                 },
                 {
                   id: 'reading',
                   label: t.library.continueReading,
-                  icon: BookOpen,
-                  motion: 'flutter' as IconMotion,
                 },
                 {
                   id: 'collections',
                   label: t.library.collections,
-                  icon: ListVideo,
-                  motion: 'float' as IconMotion,
                 },
                 {
                   id: 'uploads',
                   label: lang === 'bn' ? 'আমার অবদান' : 'My Contributions',
                   count: counts.uploads,
-                  icon: Upload,
-                  motion: 'float' as IconMotion,
                 },
                 {
                   id: 'history',
                   label: t.library.history,
                   count: counts.history,
-                  icon: History,
-                  motion: 'sway' as IconMotion,
                 },
               ] as Array<{
                 id: LibraryTab;
                 label: string;
                 count?: number;
-                icon: LucideIcon;
-                motion: IconMotion;
               }>
             ).map((tab) => {
               const active = activeTab === tab.id;
@@ -392,29 +370,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  aria-label={tab.label}
-                  title={tab.label}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`group relative min-h-[42px] py-2.5 text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
+                  className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
                     active
-                      ? 'px-3 text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
-                      : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <AnimatedIcon
-                    icon={tab.icon}
-                    motion={tab.motion}
-                    hoverOnly={!active}
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[var(--brand)]' : ''
-                    }`}
-                  />
-                  {active && (
-                    <span className="ml-1.5 whitespace-nowrap animate-fade-in">
-                      {tab.label}
-                      {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
-                    </span>
-                  )}
+                  <span>
+                    {tab.label}
+                    {tab.count !== undefined ? ` (${formatNumber(tab.count)})` : ''}
+                  </span>
                 </button>
               );
             })}
@@ -503,9 +469,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           onClick={() => (onQuickRead ? onQuickRead(bookProxy) : onSelectBook(bookProxy))}
                           title={t.home.readNow}
                           aria-label={`${t.home.readNow}: ${item.title}`}
-                          className="group w-9 h-9 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                          className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                         >
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
+                          <BookOpen className="w-4 h-4" />
                         </button>
                       </div>
                     );
@@ -528,9 +494,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Button
                   size="sm"
                   variant="primary"
-                  className="group"
                   onClick={() => setIsCollectionFormOpen(true)}
-                  icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />}
                 >
                   {t.library.createCollection}
                 </Button>
@@ -742,9 +706,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Button
                   size="sm"
                   variant="primary"
-                  className="group"
                   onClick={() => { window.location.hash = '#/upload'; }}
-                  icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />}
                 >
                   {t.upload.title}
                 </Button>

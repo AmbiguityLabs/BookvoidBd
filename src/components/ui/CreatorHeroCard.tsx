@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
+  Camera,
   Check,
   ChevronDown,
   ChevronUp,
@@ -18,7 +19,7 @@ import {
 export interface CreatorStatItem {
   label: string;
   value: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
   onClick?: () => void;
 }
 
@@ -34,7 +35,7 @@ export interface CreatorBadgeItem {
 export interface CreatorTopTabItem {
   id: string;
   label: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
   count?: number;
 }
 
@@ -64,10 +65,6 @@ export interface CreatorHeroCardProps {
   shareLabel?: string;
   menuOptions?: CreatorMenuOption[];
   menuLabel?: string;
-
-  /** Rank / Role Crest overlapping bottom of hero */
-  rankBadgeText?: string;
-  rankBadgeIcon?: LucideIcon;
 
   /** Identity */
   displayName: string;
@@ -254,8 +251,6 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
   shareLabel = 'Share',
   menuOptions,
   menuLabel = 'Options',
-  rankBadgeText,
-  rankBadgeIcon: RankIcon = Award,
   displayName,
   subtitle,
   handleText,
@@ -316,7 +311,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                   active ? 'vector-dock-item-active' : 'vector-dock-item font-medium'
                 }`}
               >
-                <TabIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`} />
+                {TabIcon && <TabIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`} />}
                 <span>{tab.label}</span>
                 {tab.count !== undefined && tab.count > 0 && (
                   <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -360,11 +355,9 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                   </span>
                 )}
               </div>
-              {(handleText || rankBadgeText) && (
+              {handleText && (
                 <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] truncate">
-                  {handleText && <span className="font-mono truncate">{handleText}</span>}
-                  {handleText && rankBadgeText && <span aria-hidden="true">·</span>}
-                  {rankBadgeText && <span className="truncate">{rankBadgeText}</span>}
+                  <span className="font-mono truncate">{handleText}</span>
                 </div>
               )}
             </div>
@@ -535,7 +528,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                   aria-label={editAvatarTitle}
                   className="absolute -bottom-0.5 -right-0.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] hover:text-[var(--brand)] shadow-md flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Camera className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -549,12 +542,6 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                 {verified && (
                   <span title={verifiedTitle} className="text-[var(--brand)] shrink-0">
                     <ShieldCheck className="w-4 h-4" />
-                  </span>
-                )}
-                {rankBadgeText && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--brand)]/10 border border-[var(--brand)]/25 text-[10px] font-bold tracking-wider uppercase text-[var(--brand)] shrink-0">
-                    <RankIcon className="w-2.5 h-2.5 shrink-0" />
-                    <span>{rankBadgeText}</span>
                   </span>
                 )}
               </div>
@@ -673,12 +660,10 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
           {stats.length > 0 && (
             <div className="w-full mt-1 py-3 border-y border-[var(--line-subtle)] grid grid-cols-4 gap-1 sm:gap-4 tabular-nums">
               {stats.map((st, i) => {
-                const StatIcon = st.icon;
                 const inner = (
                   <>
-                    <span className="inline-flex items-center justify-center gap-1 text-xs sm:text-base font-bold text-[var(--ink)]">
-                      <StatIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[var(--muted)] shrink-0" />
-                      <span>{st.value}</span>
+                    <span className="text-xs sm:text-base font-bold text-[var(--ink)]">
+                      {st.value}
                     </span>
                     <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate max-w-full">
                       {st.label}

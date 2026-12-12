@@ -52,7 +52,6 @@ import { BookUploadManuscript } from '../ui/BookUploadManuscript';
 import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
 import { quickCrop, type ImageEditorResult } from '../../utils/image';
 import {
-  Image as ImageIcon,
   Crop,
   Trash2,
   Edit3,
@@ -62,13 +61,8 @@ import {
   Copy,
   Check,
   Upload,
-  Plus,
-  FileText,
   ChevronDown,
   ChevronUp,
-  Lock,
-  Layers,
-  Calendar,
   User as UserIcon,
   Camera,
   Search,
@@ -1510,20 +1504,15 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center font-bold">
-                  <ImageIcon className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
-                    {lang === 'bn' ? 'বইয়ের কভার ছবি *' : 'Book Cover Image *'}
-                  </h3>
-                  <p className="text-[11px] text-[var(--muted)]">
-                    {lang === 'bn'
-                      ? 'ছবি কপি করে সরাসরি পেস্ট (Ctrl+V) করুন অথবা ডিভাইস থেকে নিন'
-                      : 'Copy & paste (Ctrl+V) directly here or upload from device'}
-                  </p>
-                </div>
+              <div>
+                <h3 className="text-sm font-bold text-[var(--ink)] leading-tight">
+                  {lang === 'bn' ? 'বইয়ের কভার ছবি *' : 'Book Cover Image *'}
+                </h3>
+                <p className="text-[11px] text-[var(--muted)]">
+                  {lang === 'bn'
+                    ? 'ছবি কপি করে সরাসরি পেস্ট (Ctrl+V) করুন অথবা ডিভাইস থেকে নিন'
+                    : 'Copy & paste (Ctrl+V) directly here or upload from device'}
+                </p>
               </div>
 
               {coverResult && (
@@ -1814,30 +1803,24 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       required
                     />
                     {cleanCustomOther && !isOtherCategoryPlaceholder(cleanCustomOther) && (
-                      <p className="text-xs text-[var(--brand)] font-medium inline-flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {t.upload?.customCategoryNotice
-                            ? t.upload.customCategoryNotice(cleanCustomOther)
-                            : lang === 'bn'
-                            ? `"${cleanCustomOther}" স্বয়ংক্রিয়ভাবে নতুন ক্যাটাগরি হিসেবে ডাটাবেজে যুক্ত হবে।`
-                            : `"${cleanCustomOther}" will be saved automatically to the category catalog.`}
-                        </span>
+                      <p className="text-xs text-[var(--brand)] font-medium">
+                        {t.upload?.customCategoryNotice
+                          ? t.upload.customCategoryNotice(cleanCustomOther)
+                          : lang === 'bn'
+                          ? `"${cleanCustomOther}" স্বয়ংক্রিয়ভাবে নতুন ক্যাটাগরি হিসেবে ডাটাবেজে যুক্ত হবে।`
+                          : `"${cleanCustomOther}" will be saved automatically to the category catalog.`}
                       </p>
                     )}
                   </div>
                 )}
 
                 {cleanCat && !isOtherSelected && !exactExisting && (
-                  <p className="text-xs text-[var(--brand)] font-medium inline-flex items-center gap-1.5">
-                    <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {t.upload?.customCategoryNotice
-                        ? t.upload.customCategoryNotice(cleanCat)
-                        : lang === 'bn'
-                        ? `"${cleanCat}" নতুন কাস্টম ক্যাটাগরি হিসেবে যুক্ত হবে।`
-                        : `"${cleanCat}" will be added as a custom category.`}
-                    </span>
+                  <p className="text-xs text-[var(--brand)] font-medium">
+                    {t.upload?.customCategoryNotice
+                      ? t.upload.customCategoryNotice(cleanCat)
+                      : lang === 'bn'
+                      ? `"${cleanCat}" নতুন কাস্টম ক্যাটাগরি হিসেবে যুক্ত হবে।`
+                      : `"${cleanCat}" will be added as a custom category.`}
                   </p>
                 )}
 
@@ -1924,9 +1907,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
           {/* Publication Year, Publish Date & Optional Author Photo */}
           <div className="p-4 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/40 flex flex-col gap-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
-              <Calendar className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
-              <span>{lang === 'bn' ? 'প্রকাশনা ও লেখকের তথ্য' : 'Publication & Author Details'}</span>
+            <div className="text-xs font-semibold text-[var(--ink)]">
+              {lang === 'bn' ? 'প্রকাশনা ও লেখকের তথ্য' : 'Publication & Author Details'}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
@@ -2038,9 +2020,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <div className="flex items-center justify-between gap-3">
               <Checkbox
                 label={
-                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[var(--ink)] font-semibold">
-                    <Layers className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                    <span>{t.upload.editionSectionTitle}</span>
+                  <span className="text-xs sm:text-sm text-[var(--ink)] font-semibold">
+                    {t.upload.editionSectionTitle}
                   </span>
                 }
                 checked={isEditionMode}
@@ -2163,7 +2144,6 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               aria-expanded={showDescInput}
               className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
               <span>{t.upload?.description || 'Overview & Notes (Optional)'}</span>
               {showDescInput ? (
                 <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -2189,9 +2169,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <div className="pt-1">
               <Checkbox
                 label={
-                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[var(--ink)] font-medium">
-                    <Lock className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
-                    <span>{lang === 'bn' ? 'ব্যক্তিগত রাখুন (শুধু আমি দেখতে পাব)' : 'Make Private (Only Me)'}</span>
+                  <span className="text-xs sm:text-sm text-[var(--ink)] font-medium">
+                    {lang === 'bn' ? 'ব্যক্তিগত রাখুন (শুধু আমি দেখতে পাব)' : 'Make Private (Only Me)'}
                   </span>
                 }
                 checked={isPrivate}

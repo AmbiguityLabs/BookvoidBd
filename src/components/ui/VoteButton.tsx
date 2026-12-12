@@ -2,7 +2,6 @@ import React from 'react';
 import { ChevronUp } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
-import { AnimatedIcon } from './AnimatedIcon';
 
 interface VoteButtonProps {
   count: number;
@@ -35,10 +34,7 @@ export const VoteButton: React.FC<VoteButtonProps> = ({
           : 'bg-[var(--surface-subtle)]/75 text-[var(--muted)] hover:bg-[var(--vote-bg)] hover:text-[var(--vote)]'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      <AnimatedIcon
-        icon={ChevronUp}
-        motion={iVoted ? 'bounce' : 'float'}
-        hoverOnly={!iVoted}
+      <ChevronUp
         strokeWidth={iVoted ? 2.5 : 2}
         className="w-4 h-4"
       />

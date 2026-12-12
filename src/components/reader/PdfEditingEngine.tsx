@@ -36,7 +36,6 @@ import {
   RectangleHorizontal,
   Ruler,
   Shapes,
-  Sparkles,
   Square,
   Star,
   StickyNote,
@@ -320,9 +319,8 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
                 onClick={onToggleSmartShape}
                 className="flex items-center justify-between py-1 text-xs cursor-pointer"
               >
-                <span className="inline-flex items-center gap-2 font-medium">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--brand)]" />
-                  <span>{lang === 'bn' ? 'অটো-শেপ স্ন্যাপ (ধরে রাখুন)' : 'Hold to Snap Shapes'}</span>
+                <span className="font-medium">
+                  {lang === 'bn' ? 'অটো-শেপ স্ন্যাপ (ধরে রাখুন)' : 'Hold to Snap Shapes'}
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${

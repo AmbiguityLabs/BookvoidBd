@@ -79,7 +79,6 @@ import {
 } from '../../utils/pdfCache';
 import { Button } from '../ui/Button';
 import { BookReadOpeningStage } from '../ui/BookReadOpeningStage';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { PdfRenderQueue } from '../reader/PdfRenderQueue';
 import { ReaderViewport, type ReaderViewportHandle } from '../reader/ReaderViewport';
 import {
@@ -2475,7 +2474,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                     >
                       <span className="w-5 text-[11px] font-mono tabular-nums pt-0.5 shrink-0 font-semibold">
                         {isCur ? (
-                          <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5 inline" />
+                          <BookOpen className="w-3.5 h-3.5 inline" />
                         ) : (
                           String(idx + 1).padStart(2, '0')
                         )}
@@ -2782,7 +2781,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               {loadingStage === 'auth' && (
                 <div className="flex flex-col items-center text-center gap-3.5 max-w-sm">
                   <div className="w-12 h-12 rounded-full bg-[var(--brand)]/12 text-[var(--brand)] flex items-center justify-center">
-                    <AnimatedIcon icon={Lock} motion="wiggle" className="w-6 h-6" />
+                    <Lock className="w-6 h-6" />
                   </div>
                   <h2 className="text-lg sm:text-xl font-display font-bold">{t.book.loginToRead}</h2>
                   <div className="flex items-center gap-2.5 pt-1">
@@ -2803,7 +2802,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               {loadingStage === 'error' && fatalError && (
                 <div className="flex flex-col items-center text-center gap-3.5 max-w-md">
                   <div className="w-12 h-12 rounded-full bg-[var(--danger-bg)] text-[var(--danger)] flex items-center justify-center">
-                    <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />
+                    <AlertTriangle className="w-6 h-6" />
                   </div>
                   <h2 className="text-base sm:text-lg font-display font-bold">{t.states.errorTitle}</h2>
                   <p className={`text-xs sm:text-sm leading-relaxed ${palette.muted}`}>

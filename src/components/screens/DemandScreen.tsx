@@ -1,14 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Plus,
-  Flame,
-  CheckCircle2,
   Search,
   X,
   ImagePlus,
   Crop,
   Trash2,
-  BookOpen,
   ArrowRight,
   Upload,
   ChevronUp,
@@ -40,7 +36,6 @@ import { Textarea } from '../ui/Textarea';
 import { ImageEditorModal, type ImageEditorResult } from '../ui/ImageEditorModal';
 import { EmptyState, ErrorState } from '../ui/States';
 import { Pagination } from '../ui/Pagination';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { useToast } from '../../utils/useToast';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 import { quickCrop } from '../../utils/image';
@@ -97,13 +92,8 @@ const RequestCoverVisual: React.FC<{
         />
       ) : (
         <div className="w-full h-full flex flex-col justify-between p-2.5 pl-3.5 bg-gradient-to-br from-[var(--surface)] via-[var(--surface-subtle)] to-[var(--line)]/45 text-[var(--ink)]">
-          <div className="flex items-center justify-between gap-1">
-            <BookOpen
-              className={`${
-                size === 'drawer' ? 'w-4 h-4' : 'w-3 h-3'
-              } text-[var(--brand)] opacity-80 shrink-0`}
-            />
-            <span className="h-[1px] flex-1 bg-[var(--line)]" aria-hidden="true" />
+          <div className="pt-1">
+            <span className="h-[1px] w-full block bg-[var(--line)]" aria-hidden="true" />
           </div>
 
           <div className="my-auto py-1">
@@ -724,22 +714,18 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       )}
 
       {/* Editorial Screen Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--line-subtle)] pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line-subtle)] pb-5">
         <div className="flex flex-col gap-1 min-w-0">
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
             {t.demand.title}
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--muted)] max-w-2xl">
-            {t.demand.subtitle}
-          </p>
         </div>
 
         <Button
           variant="primary"
           size="md"
-          className="group shrink-0 whitespace-nowrap self-start sm:self-auto"
+          className="shrink-0 whitespace-nowrap self-start sm:self-auto"
           onClick={openComposerDrawer}
-          icon={<AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4" />}
         >
           {t.demand.newRequestBtn}
         </Button>
@@ -754,18 +740,12 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
               setStatusFilter('open');
               setCurrentPage(1);
             }}
-            className={`group relative pb-3 -mb-[13px] min-h-[40px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`relative pb-3 -mb-[13px] min-h-[40px] text-xs sm:text-sm font-semibold inline-flex items-center transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               statusFilter === 'open'
                 ? 'text-[var(--ink)] border-b-2 border-[var(--brand)]'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon
-              icon={Flame}
-              motion="pulse"
-              hoverOnly={statusFilter !== 'open'}
-              className={`w-3.5 h-3.5 ${statusFilter === 'open' ? 'text-[var(--brand)]' : ''}`}
-            />
             <span>{t.demand.activeDemands}</span>
           </button>
 
@@ -775,18 +755,12 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
               setStatusFilter('fulfilled');
               setCurrentPage(1);
             }}
-            className={`group relative pb-3 -mb-[13px] min-h-[40px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`relative pb-3 -mb-[13px] min-h-[40px] text-xs sm:text-sm font-semibold inline-flex items-center transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               statusFilter === 'fulfilled'
                 ? 'text-[var(--ink)] border-b-2 border-[var(--brand)]'
                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon
-              icon={CheckCircle2}
-              motion="pop"
-              hoverOnly={statusFilter !== 'fulfilled'}
-              className={`w-3.5 h-3.5 ${statusFilter === 'fulfilled' ? 'text-[var(--brand)]' : ''}`}
-            />
             <span>{t.demand.fulfilledDemands}</span>
           </button>
         </div>
@@ -901,21 +875,8 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       ) : (
         <div className="flex flex-col gap-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredRequests.map((req, idx) => {
-              const isTop =
-                !searchQuery.trim() &&
-                idx === 0 &&
-                currentPage === 1 &&
-                statusFilter === 'open' &&
-                req.vote_count > 0;
-
+            {filteredRequests.map((req) => {
               const metaParts: Array<{ label: string; toneClass: string }> = [];
-              if (isTop) {
-                metaParts.push({
-                  label: t.demand.topBadge,
-                  toneClass: 'font-semibold text-[var(--vote)]',
-                });
-              }
               if (req.status === 'fulfilled') {
                 metaParts.push({
                   label: t.demand.fulfilledBadge,
@@ -1071,9 +1032,6 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
                 >
                   {t.demand.newRequestBtn}
                 </h2>
-                <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">
-                  {t.demand.drawerSubtitle}
-                </p>
               </div>
               <IconButton
                 icon={<X className="w-5 h-5" />}

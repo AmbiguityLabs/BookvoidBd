@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
-import { AnimatedIcon, type IconMotion } from '../ui/AnimatedIcon';
 
 interface BottomNavProps {
   currentTab: string;
@@ -23,15 +22,15 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
   const { user, isAdminOrMod } = useAuth();
   const { t } = useI18n();
 
-  const navItems: Array<{ id: string; label: string; icon: LucideIcon; motion: IconMotion }> = [
-    { id: 'home', label: t.nav.home, icon: Home, motion: 'bounce' },
-    { id: 'browse', label: t.nav.browse, icon: Compass, motion: 'sway' },
-    { id: 'collections', label: t.nav.collections, icon: Layers, motion: 'float' },
-    { id: 'upload', label: t.nav.upload, icon: Upload, motion: 'float' },
-    { id: 'demand', label: t.nav.demand, icon: Flame, motion: 'pulse' },
-    { id: 'library', label: t.nav.library, icon: Library, motion: 'flutter' },
+  const navItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
+    { id: 'home', label: t.nav.home, icon: Home },
+    { id: 'browse', label: t.nav.browse, icon: Compass },
+    { id: 'collections', label: t.nav.collections, icon: Layers },
+    { id: 'upload', label: t.nav.upload, icon: Upload },
+    { id: 'demand', label: t.nav.demand, icon: Flame },
+    { id: 'library', label: t.nav.library, icon: Library },
     ...(isAdminOrMod
-      ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck, motion: 'pop' as IconMotion }]
+      ? [{ id: 'admin', label: t.nav.admin, icon: ShieldCheck }]
       : []),
   ];
 
@@ -86,10 +85,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
                 isActive ? 'vector-dock-item-active' : 'vector-dock-item'
               }`}
             >
-              <AnimatedIcon
-                icon={Icon}
-                motion={isActive ? 'pop' : item.motion}
-                hoverOnly={!isActive}
+              <Icon
                 strokeWidth={isActive ? 2.25 : 1.75}
                 className={`w-[19px] h-[19px] shrink-0 ${isActive ? 'text-[var(--ink)]' : ''}`}
               />

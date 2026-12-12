@@ -7,7 +7,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
-import { AnimatedIcon } from './AnimatedIcon';
 
 interface PaginationProps {
   currentPage: number;
@@ -101,7 +100,7 @@ export const Pagination: React.FC<PaginationProps> = ({
               : 'bg-[var(--surface-subtle)]/60 text-[var(--text-muted)] cursor-not-allowed opacity-50'
           }`}
         >
-          <AnimatedIcon icon={ChevronLeft} motion="bounce" hoverOnly className="w-4 h-4" />
+          <ChevronLeft className="w-4 h-4" />
           <span>{lang === 'bn' ? 'আগের পাতা' : 'Previous'}</span>
         </button>
 
@@ -155,7 +154,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           }`}
         >
           <span>{lang === 'bn' ? 'পরের পাতা' : 'Next'}</span>
-          <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-4 h-4" />
+          <ChevronRight className="w-4 h-4" />
         </button>
       </div>
     </nav>

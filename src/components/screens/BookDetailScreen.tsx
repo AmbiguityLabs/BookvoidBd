@@ -34,31 +34,19 @@ import {
   Camera,
   Upload,
   Flag,
-  Tag,
-  PenLine,
-  FileText,
-  HardDrive,
   Download,
   Star,
-  User,
-  BookOpen,
   Loader2,
   Bookmark,
   Heart,
   Share2,
   FolderPlus,
   ArrowLeft,
-  ListVideo,
   ChevronDown,
   Lock,
-  MessageSquare,
-  Calendar,
-  Layers,
-  Plus,
   Trash2,
 } from 'lucide-react';
 import { BookDownloadSignature } from '../ui/BookDownloadSignature';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { AddToCollectionModal } from '../ui/AddToCollectionModal';
 import { getCollectionKindLabel } from '../ui/CollectionCard';
 import { ConfirmWarningModal, useDoubleClickConfirm } from '../ui/ConfirmWarningModal';
@@ -622,7 +610,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           onClick={onBack}
           className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors py-1 focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-full touch-press cursor-pointer"
         >
-          <AnimatedIcon icon={ArrowLeft} motion="bounce" hoverOnly className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4" />
           <span>{t.book.back}</span>
         </button>
 
@@ -636,7 +624,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           aria-label={t.book.report}
           className="group inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] transition-colors cursor-pointer py-1 px-2 rounded-full"
         >
-          <AnimatedIcon icon={Flag} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
+          <Flag className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">{t.book.report}</span>
         </button>
       </div>
@@ -727,7 +715,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   title={lang === 'bn' ? 'কভার বদলান' : 'Change Cover'}
                   className="group flex-1 min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <AnimatedIcon icon={Camera} motion="pop" hoverOnly className="w-3 h-3 text-[var(--brand)]" />
+                  <Camera className="w-3 h-3 text-[var(--brand)]" />
                   <span className="hidden md:inline">
                     {lang === 'bn' ? 'কভার' : 'Cover'}
                   </span>
@@ -744,7 +732,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                       className="group min-h-[30px] py-1 px-2 bg-[var(--surface-subtle)]/90 hover:bg-[var(--surface-subtle)] text-[var(--ink)] text-[11px] font-semibold rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                       title={lang === 'bn' ? 'ক্রপ' : 'Crop'}
                     >
-                      <AnimatedIcon icon={Crop} motion="pop" hoverOnly className="w-3 h-3" />
+                      <Crop className="w-3 h-3" />
                     </button>
                     <button
                       type="button"
@@ -779,9 +767,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             {(book.category || book.is_private) && (
               <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
                 {book.category && (
-                  <span className="inline-flex items-center gap-1 text-[var(--brand)] truncate">
-                    <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{book.category}</span>
+                  <span className="text-[var(--brand)] truncate">
+                    {book.category}
                   </span>
                 )}
                 {book.category && book.is_private && (
@@ -798,50 +785,55 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <h1 className="text-lg sm:text-xl font-display font-bold text-[var(--ink)] tracking-tight leading-snug line-clamp-3">
               {book.title}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[var(--muted)]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--muted)]">
               <button
                 type="button"
                 onClick={() => book.author && onSelectAuthor?.(book.author)}
                 disabled={!book.author || !onSelectAuthor}
-                className="inline-flex items-center gap-1 truncate hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
+                className="truncate hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
               >
-                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3 h-3 shrink-0" />
                 <span className="font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
                   {book.author || t.book.unknownAuthor}
                 </span>
               </button>
               {book.published_year && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand)] tabular-nums">
-                  <Calendar className="w-3 h-3 shrink-0" />
-                  <span>{formatNumber(book.published_year)}</span>
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[11px] font-medium text-[var(--brand)] tabular-nums">
+                    {formatNumber(book.published_year)}
+                  </span>
+                </>
               )}
               {book.edition_label && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink)]">
-                  <Layers className="w-3 h-3 shrink-0 text-[var(--brand)]" />
-                  <span>{book.edition_label}</span>
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[11px] font-medium text-[var(--ink)]">
+                    {book.edition_label}
+                  </span>
+                </>
               )}
             </div>
 
-            {/* Compact Icon Stats directly under Author on mobile */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[var(--muted)] tabular-nums">
+            {/* Compact Typographic Stats directly under Author on mobile */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[11px] text-[var(--muted)] tabular-nums">
               {book.pages ? (
-                <span className="inline-flex items-center gap-1" title={t.book.pages}>
-                  <AnimatedIcon icon={FileText} motion="flutter" hoverOnly className="w-3 h-3" />
-                  <strong className="text-[var(--ink)]">{formatNumber(book.pages)}</strong>
-                </span>
+                <>
+                  <span>
+                    <strong className="text-[var(--ink)]">{formatNumber(book.pages)}</strong> {t.book.pages}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
               ) : null}
-              <span className="inline-flex items-center gap-1" title={t.book.size}>
-                <AnimatedIcon icon={HardDrive} motion="pulse" hoverOnly className="w-3 h-3" />
+              <span>
                 <strong className="text-[var(--ink)]">{formatFileSize(book.size_bytes)}</strong>
               </span>
-              <span className="inline-flex items-center gap-1" title={t.book.downloads}>
-                <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3 h-3" />
-                <strong className="text-[var(--ink)]">{formatNumber(book.download_count)}</strong>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong className="text-[var(--ink)]">{formatNumber(book.download_count)}</strong> {t.book.downloads}
               </span>
-              <span className="group inline-flex items-center gap-1" title={t.book.rating}>
-                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-3 h-3 text-amber-500" />
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1" title={t.book.rating}>
+                <Star fill="currentColor" className="w-3 h-3 text-amber-500" />
                 <strong className="text-[var(--ink)]">{book.rating_avg.toFixed(1)}</strong>
                 <span className="text-[var(--text-muted)]">({formatNumber(book.rating_count)})</span>
               </span>
@@ -851,16 +843,14 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setIsUploaderModalOpen(true)}
-                className="group inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brand)] hover:underline pt-0.5 w-fit cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brand)] hover:underline pt-0.5 w-fit cursor-pointer"
               >
-                {uploaderProfile?.avatar_url ? (
+                {uploaderProfile?.avatar_url && (
                   <img
                     src={uploaderProfile.avatar_url}
                     alt={uploaderProfile.display_name || ''}
                     className="w-4 h-4 rounded-full object-cover"
                   />
-                ) : (
-                  <AnimatedIcon icon={User} motion="pop" hoverOnly className="w-3 h-3 shrink-0" />
                 )}
                 <span className="truncate max-w-[160px]">{uploaderProfile?.display_name || t.book.contributor}</span>
               </button>
@@ -875,9 +865,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             {(book.category || book.is_private) && (
               <div className="flex items-center gap-2 flex-wrap text-xs font-semibold">
                 {book.category && (
-                  <span className="inline-flex items-center gap-1 text-[var(--brand)]">
-                    <AnimatedIcon icon={Tag} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                    <span>{book.category}</span>
+                  <span className="text-[var(--brand)]">
+                    {book.category}
                   </span>
                 )}
                 {book.category && book.is_private && (
@@ -894,14 +883,13 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <h1 className="text-2xl lg:text-3xl font-display font-bold text-[var(--ink)] tracking-tight leading-[1.2]">
               {book.title}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--muted)]">
               <button
                 type="button"
                 onClick={() => book.author && onSelectAuthor?.(book.author)}
                 disabled={!book.author || !onSelectAuthor}
-                className="group inline-flex items-center gap-1.5 hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
+                className="group inline-flex items-center gap-1 hover:text-[var(--brand)] cursor-pointer disabled:cursor-default"
               >
-                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-3.5 h-3.5" />
                 <span className="font-semibold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">
                   {book.author || t.book.unknownAuthor}
                 </span>
@@ -912,66 +900,67 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 )}
               </button>
               {(book.published_year || book.published_date) && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink)] tabular-nums">
-                  <Calendar className="w-3.5 h-3.5 text-[var(--brand)]" />
-                  <span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-xs font-medium text-[var(--ink)] tabular-nums">
                     {book.published_date
                       ? formatDate(book.published_date)
                       : t.authors.publishedIn(formatNumber(book.published_year!))}
                   </span>
-                </span>
+                </>
               )}
               {book.edition_label && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
-                  <Layers className="w-3.5 h-3.5 text-[var(--brand)]" />
-                  <span>{book.edition_label}</span>
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-xs font-semibold text-[var(--ink)]">
+                    {book.edition_label}
+                  </span>
+                </>
               )}
               {book.uploader_id && (
-                <button
-                  type="button"
-                  onClick={() => setIsUploaderModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline group cursor-pointer"
-                >
-                  {uploaderProfile?.avatar_url ? (
-                    <img
-                      src={uploaderProfile.avatar_url}
-                      alt={uploaderProfile.display_name || ''}
-                      className="w-4 h-4 rounded-full object-cover"
-                    />
-                  ) : (
-                    <AnimatedIcon icon={User} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                  )}
-                  <span>{uploaderProfile?.display_name || t.book.contributor}</span>
-                  <span className="text-[10px] text-[var(--muted)] group-hover:translate-x-0.5 transition-transform" aria-hidden="true">↗</span>
-                </button>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsUploaderModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline group cursor-pointer"
+                  >
+                    {uploaderProfile?.avatar_url && (
+                      <img
+                        src={uploaderProfile.avatar_url}
+                        alt={uploaderProfile.display_name || ''}
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
+                    )}
+                    <span>{uploaderProfile?.display_name || t.book.contributor}</span>
+                    <span className="text-[10px] text-[var(--muted)] group-hover:translate-x-0.5 transition-transform" aria-hidden="true">↗</span>
+                  </button>
+                </>
               )}
             </div>
 
-            {/* Desktop Inline Icon Stat Strip */}
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2.5 mt-1 border-t border-[var(--line-subtle)] text-xs sm:text-sm tabular-nums">
-              <div className="group inline-flex items-center gap-1.5">
-                <AnimatedIcon icon={FileText} motion="flutter" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+            {/* Desktop Clean Typographic Stat Strip */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2.5 mt-1 border-t border-[var(--line-subtle)] text-xs sm:text-sm tabular-nums">
+              <div className="inline-flex items-baseline gap-1.5">
                 <span className="font-semibold text-[var(--ink)]">
                   {book.pages ? formatNumber(book.pages) : '—'}
                 </span>
                 <span className="text-[var(--text-muted)] text-xs">{t.book.pages}</span>
               </div>
-              <div className="group inline-flex items-center gap-1.5">
-                <AnimatedIcon icon={HardDrive} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
-                <span className="font-semibold text-[var(--ink)]">
-                  {formatFileSize(book.size_bytes)}
-                </span>
-              </div>
-              <div className="group inline-flex items-center gap-1.5">
-                <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-4 h-4 text-[var(--muted)]" />
+              <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+              <span className="font-semibold text-[var(--ink)]">
+                {formatFileSize(book.size_bytes)}
+              </span>
+              <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+              <div className="inline-flex items-baseline gap-1.5">
                 <span className="font-semibold text-[var(--ink)]">
                   {formatNumber(book.download_count)}
                 </span>
                 <span className="text-[var(--text-muted)] text-xs">{t.book.downloads}</span>
               </div>
-              <div className="group inline-flex items-center gap-1.5">
-                <AnimatedIcon icon={Star} motion="pulse" hoverOnly fill="currentColor" className="w-4 h-4 text-amber-500" />
+              <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+              <div className="inline-flex items-center gap-1.5">
+                <Star fill="currentColor" className="w-3.5 h-3.5 text-amber-500" />
                 <span className="font-semibold text-[var(--ink)]">
                   {book.rating_avg.toFixed(1)}
                 </span>
@@ -998,7 +987,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     onReadBook(book);
                   }}
                   className="w-full sm:w-auto sm:min-w-[160px] !min-h-[46px] !text-sm sm:!text-base font-bold shadow-sm"
-                  icon={<AnimatedIcon icon={BookOpen} motion="flutter" className="w-4.5 h-4.5" />}
                 >
                   {t.book.readOnline}
                 </Button>
@@ -1015,7 +1003,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   isDownloading ? (
                     <Loader2 className="w-4.5 h-4.5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <AnimatedIcon icon={Download} motion="drop" className="w-4.5 h-4.5" />
+                    <Download className="w-4.5 h-4.5" />
                   )
                 }
               >
@@ -1037,11 +1025,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
-                <AnimatedIcon
-                  key={bookmarked ? 'bm-on' : 'bm-off'}
-                  icon={Bookmark}
-                  motion={bookmarked ? 'pop' : 'wiggle'}
-                  hoverOnly={!bookmarked}
+                <Bookmark
                   fill={bookmarked ? 'currentColor' : 'none'}
                   className={`w-4 h-4 shrink-0 ${bookmarked ? 'text-amber-500' : 'text-[var(--muted)] group-hover:text-[var(--brand)]'}`}
                 />
@@ -1064,7 +1048,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
-                <AnimatedIcon icon={FolderPlus} motion="pop" hoverOnly className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
+                <FolderPlus className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
                 {isAddToCollectionOpen && (
                   <span className="ml-1.5 whitespace-nowrap animate-fade-in">
                     {t.collections.addToCollection}
@@ -1084,11 +1068,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
-                <AnimatedIcon
-                  key={liked ? 'lk-on' : 'lk-off'}
-                  icon={Heart}
-                  motion={liked ? 'pulse' : 'bounce'}
-                  hoverOnly={!liked}
+                <Heart
                   fill={liked ? 'currentColor' : 'none'}
                   className={`w-4 h-4 shrink-0 ${liked ? 'text-rose-500' : 'text-[var(--muted)] group-hover:text-rose-500'}`}
                 />
@@ -1111,7 +1091,7 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                     : 'px-3 bg-[var(--surface-subtle)]/85 hover:bg-[var(--surface-subtle)] text-[var(--ink)]'
                 }`}
               >
-                <AnimatedIcon icon={Share2} motion="bounce" hoverOnly className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
+                <Share2 className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--brand)]" />
                 {isShareOpen && (
                   <span className="ml-1.5 whitespace-nowrap animate-fade-in">
                     {t.book.share}
@@ -1141,9 +1121,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                 type="button"
                 onClick={() => setIsDescriptionExpanded((prev) => !prev)}
                 aria-expanded={isDescriptionExpanded}
-                className="group inline-flex items-center gap-2 self-start py-1 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                className="group inline-flex items-center gap-1.5 self-start py-1 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
               >
-                <AnimatedIcon icon={FileText} motion="pop" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
                 <span>{t.book.description}</span>
                 <ChevronDown
                   className={`w-4 h-4 shrink-0 transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -1164,7 +1143,6 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
             <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line-subtle)]">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-                  <Layers className="w-4 h-4 text-[var(--brand)]" />
                   <span>{t.editions.sectionTitle}</span>
                   {editions.length > 1 && (
                     <span className="text-xs text-[var(--muted)] font-normal tabular-nums">
@@ -1177,10 +1155,9 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => onUploadNewEdition(book)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--brand-50)] hover:bg-[var(--brand)] text-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center px-3 py-1.5 rounded-full bg-[var(--brand-50)] hover:bg-[var(--brand)] text-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{t.editions.uploadNewEdition}</span>
+                    {t.editions.uploadNewEdition}
                   </button>
                 )}
               </div>
@@ -1224,9 +1201,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           {/* Included in Booklists & Franchises */}
           {bookCollections.length > 0 && (
             <div className="flex flex-col gap-3 pt-4 mt-1 border-t border-[var(--line-subtle)]">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-                <AnimatedIcon icon={ListVideo} motion="float" className="w-4 h-4 text-[var(--brand)]" />
-                <span>{t.collections.includedInBooklists}</span>
+              <div className="text-sm font-semibold text-[var(--ink)]">
+                {t.collections.includedInBooklists}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {bookCollections.map((coll) => (
@@ -1250,13 +1226,11 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
                         type="button"
                         disabled={openingPlaylistId === coll.id}
                         onClick={() => handleOpenBookInPlaylist(coll)}
-                        className="group min-h-[34px] px-3 rounded-full bg-[var(--surface)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
+                        className="min-h-[34px] px-3 rounded-full bg-[var(--surface)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-xs font-semibold text-[var(--ink)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                         title={t.collections.startPlaylist}
                       >
-                        {openingPlaylistId === coll.id ? (
+                        {openingPlaylistId === coll.id && (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
                         )}
                         <span>{t.collections.startPlaylist}</span>
                       </button>
@@ -1275,9 +1249,8 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
           <h2 className="text-xl sm:text-2xl font-display font-bold text-[var(--ink)] tracking-tight">
             {t.book.reviews}
           </h2>
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--muted)] tabular-nums">
-            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{formatNumber(Math.max(book.rating_count || 0, reviews.length))}</span>
+          <span className="text-xs text-[var(--muted)] tabular-nums">
+            {formatNumber(Math.max(book.rating_count || 0, reviews.length))}
           </span>
         </div>
 

@@ -1,5 +1,4 @@
 import React from 'react';
-import { BookOpen, Bookmark, ListVideo } from 'lucide-react';
 import type {
   BookCollection,
   CollectionAccentTone,
@@ -7,7 +6,6 @@ import type {
 } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 import type { TranslationDict } from '../../i18n/en';
-import { AnimatedIcon } from './AnimatedIcon';
 
 const TONE_SURFACES: Record<
   CollectionAccentTone,
@@ -144,8 +142,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
   const hoverPlayPill = (
     <div className="hidden sm:flex absolute inset-0 z-30 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-      <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 vector-dock-control-dark text-xs font-semibold">
-        <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5" />
+      <span className="inline-flex items-center px-3.5 py-1.5 vector-dock-control-dark text-xs font-semibold">
         <span>{t.collections.startPlaylist}</span>
       </span>
     </div>
@@ -157,8 +154,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/40 via-black/10 to-transparent pointer-events-none z-20"
         aria-hidden="true"
       />
-      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 vector-dock-control-dark text-[11px] font-semibold tabular-nums">
-        <AnimatedIcon icon={ListVideo} motion="float" hoverOnly className="w-3.5 h-3.5 shrink-0" />
+      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center px-2.5 py-1 vector-dock-control-dark text-[11px] font-semibold tabular-nums">
         <span>{t.collections.booksCount(formatNumber(collection.book_count || allVolumes.length))}</span>
       </div>
     </>
@@ -427,12 +423,9 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
       ) : (
         /* Typographic Archival Linen Volume Fallback */
         <div
-          className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] bg-gradient-to-br ${tone.bg} ${tone.text} shadow-md p-3 flex flex-col justify-between overflow-hidden`}
+          className={`relative z-10 ${cardW} aspect-[2/3] rounded-r-md rounded-l-[2px] bg-gradient-to-br ${tone.bg} ${tone.text} shadow-md p-3 flex flex-col justify-end overflow-hidden`}
         >
           <div className={`absolute inset-y-0 left-0 w-2 ${tone.spine}`} aria-hidden="true" />
-          <div className="pl-2 flex items-center justify-between opacity-75">
-            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
-          </div>
           <div className="pl-2 flex flex-col gap-1">
             <span className="text-xs font-display font-bold leading-snug line-clamp-3">
               {collection.name}
@@ -508,16 +501,10 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
           </h3>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] tabular-nums">
-          <span className="truncate">
-            {collection.isSamplePreview
-              ? t.collections.samplePreviewBadge
-              : collection.owner_name || t.book.contributor}
-          </span>
-          <span className="inline-flex items-center gap-1 shrink-0">
-            <AnimatedIcon icon={Bookmark} motion="pop" hoverOnly className="w-3 h-3" />
-            <span>{formatNumber(collection.save_count)}</span>
-          </span>
+        <div className="text-xs text-[var(--text-muted)] truncate">
+          {collection.isSamplePreview
+            ? t.collections.samplePreviewBadge
+            : collection.owner_name || t.book.contributor}
         </div>
       </div>
     </button>

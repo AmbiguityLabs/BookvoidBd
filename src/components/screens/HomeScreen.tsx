@@ -1,26 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  RefreshCw,
-  Download,
-  Star,
   ArrowUp,
   ArrowRight,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
-  Clock,
   BookOpen,
-  Info,
-  Flame,
-  Sparkles,
-  Compass,
-  ListVideo,
-  Upload,
-  Plus,
-  PenLine,
-  Crown,
-  Medal,
-  Award,
 } from 'lucide-react';
 import type { AuthorSummary, Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
@@ -43,7 +28,6 @@ import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { CollectionCard } from '../ui/CollectionCard';
 import { BookCardSkeleton } from '../ui/States';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 
 interface HomeScreenProps {
   onSelectBook: (book: Book) => void;
@@ -393,7 +377,7 @@ const TrendingShowcase: React.FC<{
   onSelectBook,
   onQuickRead,
 }) => {
-  const { t, formatNumber } = useI18n();
+  const { t } = useI18n();
   const [heroIndex, setHeroIndex] = useState<number>(0);
 
   const heroPosters = useMemo(() => {
@@ -414,13 +398,9 @@ const TrendingShowcase: React.FC<{
   const topTen = useMemo(() => trendingBooks.slice(0, 10), [trendingBooks]);
   const podiumBooks = useMemo(() => topTen.slice(0, 3), [topTen]);
   const shelfBooks = useMemo(() => topTen.slice(3, 10), [topTen]);
-  const maxDownloads = useMemo(
-    () => Math.max(1, ...topTen.map((b) => b.download_count || 0)),
-    [topTen]
-  );
 
   return (
-    <section aria-label={t.home.trendingHeroTitle} className="min-w-0 flex flex-col gap-5">
+    <section aria-label={t.nav.browse} className="min-w-0 flex flex-col gap-5">
       {trendingLoading ? (
         <div className="flex flex-col gap-5">
           <div className="w-full h-[300px] sm:h-[380px] md:h-[440px] flex items-center justify-center gap-4 overflow-hidden">
@@ -447,9 +427,8 @@ const TrendingShowcase: React.FC<{
           <button
             type="button"
             onClick={onRetry}
-            className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+            className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
           >
-            <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
             {t.states.retry}
           </button>
         </div>
@@ -464,71 +443,14 @@ const TrendingShowcase: React.FC<{
             activeIndex={activeHeroIndex}
             onChangeIndex={setHeroIndex}
             onSelectBook={onSelectBook}
-            ariaLabel={t.home.trendingHeroTitle}
+            ariaLabel={t.nav.browse}
           />
 
           <div className="vector-panel overflow-hidden min-w-0">
-            <div className="px-4 sm:px-5 py-3 border-b border-[var(--line-subtle)] bg-[var(--surface-subtle)]/35 flex items-center justify-between gap-3 min-w-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[var(--vote-bg)] border border-[var(--vote)]/20 text-[var(--vote)] flex items-center justify-center shrink-0">
-                  <AnimatedIcon icon={Flame} motion="pulse" hoverOnly className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex flex-col">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h2 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] tracking-tight truncate">
-                      {t.home.trendingHeroTitle}
-                    </h2>
-                    <span className="text-xs font-bold text-[var(--vote)] tabular-nums shrink-0">
-                      #1–{formatNumber(topTen.length)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--muted)] truncate">
-                    {t.home.trendingHeroSubtitle}
-                  </p>
-                </div>
-              </div>
-
-              <a
-                href="#/browse?sort=downloads"
-                aria-label={t.home.viewAll}
-                title={t.home.viewAll}
-                className="group inline-flex items-center gap-1 px-3 py-1.5 rounded-full vector-dock-item text-xs font-semibold text-[var(--brand)] whitespace-nowrap shrink-0"
-              >
-                <span className="hidden sm:inline">{t.home.viewAll}</span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
-              </a>
-            </div>
-
             <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 min-w-0">
               {podiumBooks.map((book, idx) => {
                 const isFirst = idx === 0;
                 const isActive = book.id === activeTrendingHighlightId;
-                const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
-                const ratio = Math.max(0.14, (book.download_count || 0) / maxDownloads);
-
-                const medalConfig =
-                  idx === 0
-                    ? {
-                        Icon: Crown,
-                        ring: 'border-amber-500/45 bg-gradient-to-br from-amber-500/[0.08] via-[var(--surface)] to-[var(--surface)]',
-                        crest: 'text-amber-600 dark:text-amber-400',
-                        bar: 'bg-amber-500',
-                      }
-                    : idx === 1
-                      ? {
-                          Icon: Medal,
-                          ring: 'border-slate-400/45 dark:border-slate-500/45 bg-[var(--surface)]',
-                          crest: 'text-slate-600 dark:text-slate-300',
-                          bar: 'bg-[var(--brand)]',
-                        }
-                      : {
-                          Icon: Award,
-                          ring: 'border-orange-500/35 bg-[var(--surface)]',
-                          crest: 'text-orange-700 dark:text-orange-400',
-                          bar: 'bg-[var(--brand)]/85',
-                        };
-
-                const CrestIcon = medalConfig.Icon;
 
                 return (
                   <div
@@ -543,9 +465,9 @@ const TrendingShowcase: React.FC<{
                         onSelectBook(book);
                       }
                     }}
-                    className={`group relative rounded-xl border p-3 sm:p-3.5 flex items-end gap-3 transition-colors cursor-pointer min-w-0 shadow-[var(--shadow-card)] hover:border-[var(--brand)]/60 ${
+                    className={`group relative rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 sm:p-3.5 flex items-end gap-3 transition-colors cursor-pointer min-w-0 shadow-[var(--shadow-card)] hover:border-[var(--brand)]/60 ${
                       isFirst ? 'col-span-2 sm:col-span-1' : ''
-                    } ${medalConfig.ring} ${
+                    } ${
                       isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
                     }`}
                   >
@@ -564,20 +486,7 @@ const TrendingShowcase: React.FC<{
                     </div>
 
                     <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 self-stretch">
-                      <div className="flex items-start justify-between gap-1.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
-                          }}
-                          title={t.home.heroTrendingRank(idx + 1)}
-                          className={`inline-flex items-center gap-1 text-xs font-display font-bold tabular-nums cursor-pointer hover:opacity-80 ${medalConfig.crest}`}
-                        >
-                          <CrestIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>#{formatNumber(idx + 1)}</span>
-                        </button>
-
+                      <div className="flex items-start justify-end min-h-[24px]">
                         {onQuickRead && (
                           <button
                             type="button"
@@ -589,33 +498,18 @@ const TrendingShowcase: React.FC<{
                             aria-label={`${t.home.readNow}: ${book.title}`}
                             className="touch-press w-7 h-7 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
                           >
-                            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
+                            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         )}
                       </div>
 
-                      <div className="min-w-0 flex flex-col gap-0.5">
+                      <div className="min-w-0 flex flex-col gap-0.5 mt-auto">
                         <h3 className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug transition-colors">
                           {book.title}
                         </h3>
                         <p className="text-[11px] text-[var(--muted)] truncate">
                           {book.author || t.book.unknownAuthor}
                         </p>
-                      </div>
-
-                      <div className="flex flex-col gap-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <Download className="w-3 h-3 text-[var(--brand)] shrink-0" aria-hidden="true" />
-                            <span>{t.home.downloadsCountLabel(formatNumber(book.download_count || 0))}</span>
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                          <div
-                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${medalConfig.bar}`}
-                            style={{ transform: `scaleX(${ratio})` }}
-                          />
-                        </div>
                       </div>
                     </div>
                   </div>
@@ -626,11 +520,8 @@ const TrendingShowcase: React.FC<{
             {shelfBooks.length > 0 && (
               <div className="border-t border-[var(--line-subtle)] px-3 sm:px-4 pt-3.5 pb-3.5 bg-[var(--surface-subtle)]/20">
                 <div className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory -mx-3 px-3 sm:mx-0 sm:px-0 pb-1 lg:grid lg:grid-cols-7 lg:gap-2.5 lg:overflow-visible no-scrollbar min-w-0">
-                  {shelfBooks.map((book, offsetIdx) => {
-                    const rank = offsetIdx + 4;
+                  {shelfBooks.map((book) => {
                     const isActive = book.id === activeTrendingHighlightId;
-                    const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
-                    const ratio = Math.max(0.1, (book.download_count || 0) / maxDownloads);
 
                     return (
                       <div
@@ -645,42 +536,26 @@ const TrendingShowcase: React.FC<{
                             onSelectBook(book);
                           }
                         }}
-                        className={`group w-[134px] sm:w-[146px] lg:w-auto shrink-0 snap-start vector-card p-2.5 flex flex-col justify-between gap-2 cursor-pointer min-w-0 ${
+                        className={`group relative w-[134px] sm:w-[146px] lg:w-auto shrink-0 snap-start vector-card p-2.5 flex flex-col justify-between gap-2 cursor-pointer min-w-0 ${
                           isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
+                        {onQuickRead && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
+                              onQuickRead(book);
                             }}
-                            title={t.home.heroTrendingRank(rank)}
-                            className={`text-xs font-display font-bold tabular-nums cursor-pointer ${
-                              isActive ? 'text-[var(--brand)]' : 'text-[var(--text-muted)] hover:text-[var(--brand)]'
-                            }`}
+                            title={t.home.readNow}
+                            aria-label={`${t.home.readNow}: ${book.title}`}
+                            className="touch-press absolute top-2 right-2 z-10 w-6 h-6 vector-dock-control inline-flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
                           >
-                            #{formatNumber(rank).padStart(2, '0')}
+                            <BookOpen className="w-3 h-3" aria-hidden="true" />
                           </button>
+                        )}
 
-                          {onQuickRead && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onQuickRead(book);
-                              }}
-                              title={t.home.readNow}
-                              aria-label={`${t.home.readNow}: ${book.title}`}
-                              className="touch-press w-6 h-6 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
-                            >
-                              <BookOpen className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex flex-col items-center my-0.5">
+                        <div className="flex flex-col items-center my-1">
                           <div className="w-14 sm:w-16 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
                             <BookCoverVisual book={book} size="sm" />
                           </div>
@@ -690,7 +565,7 @@ const TrendingShowcase: React.FC<{
                           />
                         </div>
 
-                        <div className="flex flex-col gap-1 min-w-0">
+                        <div className="flex flex-col gap-0.5 min-w-0">
                           <h3
                             className={`text-xs font-semibold line-clamp-1 leading-snug transition-colors ${
                               isActive
@@ -700,19 +575,9 @@ const TrendingShowcase: React.FC<{
                           >
                             {book.title}
                           </h3>
-                          <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)] tabular-nums min-w-0">
-                            <span className="truncate">{book.author || t.book.unknownAuthor}</span>
-                            <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--ink)] shrink-0">
-                              <Download className="w-2.5 h-2.5 text-[var(--brand)]" aria-hidden="true" />
-                              <span>{formatNumber(book.download_count || 0)}</span>
-                            </span>
-                          </div>
-                          <div className="w-full h-1 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                            <div
-                              className="h-full w-full origin-left rounded-full bg-[var(--brand)]/75"
-                              style={{ transform: `scaleX(${ratio})` }}
-                            />
-                          </div>
+                          <p className="text-[10px] text-[var(--text-muted)] truncate">
+                            {book.author || t.book.unknownAuthor}
+                          </p>
                         </div>
                       </div>
                     );
@@ -776,8 +641,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [allCategories, setAllCategories] = useState<Category[]>(initialCategories);
   const [catsLoading, setCatsLoading] = useState<boolean>(initialCategories.length === 0);
   const [catsError, setCatsError] = useState<boolean>(false);
-  const [dirSubtitleOpen, setDirSubtitleOpen] = useState<boolean>(false);
-  const [openCatDescKeys, setOpenCatDescKeys] = useState<Record<string, boolean>>({});
 
   // 5. Featured Booklists & Franchises + Authors Showcase
   const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>(initialCollections);
@@ -802,10 +665,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       } catch {}
       return next;
     });
-  }, []);
-
-  const toggleCatDesc = useCallback((key: string) => {
-    setOpenCatDescKeys((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
   const mountedRef = useRef(true);
@@ -1101,7 +960,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <div className="flex items-center justify-between gap-2.5 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <AnimatedIcon icon={Clock} motion="sway" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-finish-reading"
                   className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] tracking-tight whitespace-nowrap shrink-0"
@@ -1141,7 +999,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         {firstContinueItem.pages ? `/${formatNumber(firstContinueItem.pages)}` : ''}
                         {firstContinuePct !== null ? ` (${formatNumber(firstContinuePct)}%)` : ''}
                       </span>
-                      <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
                     </button>
                   </>
                 )}
@@ -1155,7 +1012,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0"
                 >
                   <span>{t.nav.library}</span>
-                  <ArrowRight className="w-3 h-3" />
                 </a>
 
                 <button
@@ -1184,9 +1040,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <span className="text-xs font-medium text-[var(--ink)] truncate">
                   {firstContinueItem.title}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--brand)] tabular-nums whitespace-nowrap shrink-0">
-                  <span>{formatNumber(firstContinueItem.last_page)}</span>
-                  <BookOpen className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-semibold text-[var(--brand)] tabular-nums whitespace-nowrap shrink-0">
+                  {formatNumber(firstContinueItem.last_page)}
                 </span>
               </button>
             )}
@@ -1232,12 +1087,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             />
                           </div>
                         )}
-                        <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
-                          <span className="text-[var(--text-muted)]">
-                            {formatNumber(item.last_page)}
-                            {item.pages ? `/${formatNumber(item.pages)}` : ''}
-                          </span>
-                          <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                        <div className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                          {formatNumber(item.last_page)}
+                          {item.pages ? `/${formatNumber(item.pages)}` : ''}
                         </div>
                       </div>
                     </button>
@@ -1249,28 +1101,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
 
         {/* ═════════════════════════════════════════════════════════════
-            3. NEWLY ADDED BOOKS & ICON-LED COMMUNITY SIDE RAIL
+            3. NEWLY ADDED BOOKS & COMMUNITY SIDE RAIL
            ═════════════════════════════════════════════════════════════ */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start min-w-0">
           <div aria-labelledby="section-newest" className="lg:col-span-8 min-w-0 w-full flex flex-col gap-3.5">
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={Sparkles} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                <h2
-                  id="section-newest"
-                  className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
-                >
-                  {t.home.newlyAddedTitle}
-                </h2>
-              </div>
+              <h2
+                id="section-newest"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+              >
+                {t.home.newlyAddedTitle}
+              </h2>
               <a
                 href="#/browse?sort=newest"
                 aria-label={t.home.viewAll}
                 title={t.home.viewAll}
-                className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
               >
                 <span className="hidden sm:inline">{t.home.viewAll}</span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </a>
             </div>
 
@@ -1286,9 +1135,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <button
                   type="button"
                   onClick={loadLatestBooks}
-                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
                 >
-                  <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
                   {t.states.retry}
                 </button>
               </div>
@@ -1315,19 +1163,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <aside className="lg:col-span-4 min-w-0 w-full flex flex-col gap-4">
             <div className="vector-panel p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AnimatedIcon icon={Flame} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--vote)] shrink-0" />
-                  <h3 className="text-base font-display font-bold text-[var(--ink)] truncate">
-                    {t.demand.title}
-                  </h3>
-                </div>
+                <h3 className="text-base font-display font-bold text-[var(--ink)] truncate">
+                  {t.demand.title}
+                </h3>
                 <a
                   href="#/demand"
                   aria-label={t.home.viewAll}
                   title={t.home.viewAll}
-                  className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
                 >
-                  <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </a>
               </div>
 
@@ -1343,14 +1188,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <p className="text-xs text-[var(--muted)] py-1">{t.demand.emptyTitle}</p>
               ) : (
                 <div className="flex flex-col gap-2">
-                  {requests.map((req, idx) => (
+                  {requests.map((req) => (
                     <a
                       key={req.id}
                       href="#/demand"
                       className="vector-subcard p-2.5 hover:border-[var(--brand)]/50 hover:bg-[var(--surface)] transition-colors flex items-center justify-between gap-3 group"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        {req.cover_url ? (
+                        {req.cover_url && (
                           <div className="w-7 aspect-[2/3] rounded-[3px] overflow-hidden bg-[var(--surface-subtle)] border border-[var(--line)]/70 shrink-0">
                             <img
                               src={req.cover_url}
@@ -1360,10 +1205,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                               className="w-full h-full object-cover"
                             />
                           </div>
-                        ) : (
-                          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums shrink-0 w-7 text-center">
-                            {formatNumber(idx + 1).padStart(2, '0')}
-                          </span>
                         )}
                         <div className="flex flex-col min-w-0">
                           <h4 className="text-sm font-medium text-[var(--ink)] line-clamp-1 group-hover:text-[var(--brand)] transition-colors">
@@ -1377,9 +1218,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         </div>
                       </div>
 
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--vote)] tabular-nums shrink-0">
-                        <AnimatedIcon icon={ArrowUp} motion="bounce" hoverOnly className="w-3.5 h-3.5" />
-                        <span>{formatNumber(req.vote_count)}</span>
+                      <span className="text-xs font-semibold text-[var(--vote)] tabular-nums shrink-0">
+                        {formatNumber(req.vote_count)}
                       </span>
                     </a>
                   ))}
@@ -1388,74 +1228,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               <a
                 href="#/demand?new=1"
-                className="group w-full min-h-[42px] px-3 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/55 hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-semibold text-[var(--ink)] transition-colors flex items-center justify-center gap-1.5"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)]/55 hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-semibold text-[var(--ink)] transition-colors flex items-center justify-center"
               >
-                <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                <span>{t.demand.newRequestBtn}</span>
+                {t.demand.newRequestBtn}
               </a>
 
               <a
                 href="#/upload"
                 className="pt-2.5 border-t border-[var(--line-subtle)] flex items-center justify-between gap-3 transition-colors group"
               >
-                <span className="inline-flex items-center gap-2 text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors min-w-0 truncate">
-                  <AnimatedIcon icon={Upload} motion="float" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                  <span className="truncate">{t.home.contributeCta}</span>
+                <span className="text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors min-w-0 truncate">
+                  {t.home.contributeCta}
                 </span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <ArrowRight className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
               </a>
             </div>
           </aside>
         </section>
 
         {/* ═════════════════════════════════════════════════════════════
-            4. FRAMELESS CATEGORIES DIRECTORY (All descriptions folded by default)
+            4. FRAMELESS CATEGORIES DIRECTORY
            ═════════════════════════════════════════════════════════════ */}
         <RevealSection
           ariaLabelledBy="section-categories-directory"
           className="flex flex-col gap-4 min-w-0"
         >
-          <div className="flex flex-col gap-1.5 border-b border-[var(--line-subtle)] pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={Compass} motion="sway" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                <h2
-                  id="section-categories-directory"
-                  className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
-                >
-                  {t.home.categoriesDirectoryTitle}
-                </h2>
-                {t.home.categoriesDirectorySubtitle && (
-                  <button
-                    type="button"
-                    onClick={() => setDirSubtitleOpen((v) => !v)}
-                    aria-expanded={dirSubtitleOpen}
-                    aria-label={lang === 'bn' ? 'পরিচিতি' : 'Info'}
-                    title={lang === 'bn' ? 'পরিচিতি' : 'Info'}
-                    className="group p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer shrink-0"
-                  >
-                    <AnimatedIcon icon={Info} motion="pulse" hoverOnly className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line-subtle)] pb-2">
+            <h2
+              id="section-categories-directory"
+              className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+            >
+              {t.home.categoriesDirectoryTitle}
+            </h2>
 
-              <button
-                type="button"
-                onClick={onNavigateToBrowse}
-                aria-label={t.browse.allCategories}
-                title={t.browse.allCategories}
-                className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span className="hidden sm:inline">{t.browse.allCategories}</span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
-              </button>
-            </div>
-
-            {dirSubtitleOpen && t.home.categoriesDirectorySubtitle && (
-              <p className="text-xs text-[var(--muted)] animate-fade-in">
-                {t.home.categoriesDirectorySubtitle}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={onNavigateToBrowse}
+              aria-label={t.browse.allCategories}
+              title={t.browse.allCategories}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="hidden sm:inline">{t.browse.allCategories}</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
 
           {catsLoading ? (
@@ -1473,9 +1288,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <button
                 type="button"
                 onClick={loadCategories}
-                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
+                className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
               >
-                <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
                 {t.states.retry}
               </button>
             </div>
@@ -1485,7 +1299,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-5 min-w-0">
                   {categoryDirectory.groups.map(({ root, children, totalCount }) => {
                     const catKey = String(root.id ?? root.slug ?? root.name);
-                    const isDescOpen = !!openCatDescKeys[catKey];
                     return (
                       <div key={catKey} className="flex flex-col gap-1.5 min-w-0">
                         <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--line-subtle)] min-w-0">
@@ -1499,28 +1312,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             </span>
                             <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                               {totalCount > 0 && <span>{formatNumber(totalCount)}</span>}
-                              <AnimatedIcon icon={ChevronRight} motion="bounce" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)]" />
+                              <ChevronRight className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
                             </span>
                           </button>
-
-                          {root.description && (
-                            <button
-                              type="button"
-                              onClick={() => toggleCatDesc(catKey)}
-                              aria-expanded={isDescOpen}
-                              aria-label={root.name}
-                              className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--brand)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer shrink-0"
-                            >
-                              <Info className="w-3 h-3" />
-                            </button>
-                          )}
                         </div>
-
-                        {root.description && isDescOpen && (
-                          <p className="text-xs text-[var(--muted)] leading-relaxed animate-fade-in">
-                            {root.description}
-                          </p>
-                        )}
 
                         {children.length > 0 && (
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
@@ -1589,23 +1384,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             className="flex flex-col gap-4 min-w-0"
           >
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={ListVideo} motion="float" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                <h2
-                  id="section-somogro"
-                  className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
-                >
-                  {t.collections.homeSectionTitle}
-                </h2>
-              </div>
+              <h2
+                id="section-somogro"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+              >
+                {t.collections.homeSectionTitle}
+              </h2>
               <a
                 href="#/collections"
                 aria-label={t.home.viewAll}
                 title={t.home.viewAll}
-                className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
               >
                 <span className="hidden sm:inline">{t.home.viewAll}</span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </a>
             </div>
 
@@ -1632,15 +1424,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             className="flex flex-col gap-4 min-w-0"
           >
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                <h2
-                  id="section-authors"
-                  className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
-                >
-                  {t.authors.homeSectionTitle}
-                </h2>
-              </div>
+              <h2
+                id="section-authors"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+              >
+                {t.authors.homeSectionTitle}
+              </h2>
               <a
                 href="#/authors"
                 onClick={(e) => {
@@ -1651,10 +1440,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }}
                 aria-label={t.home.viewAll}
                 title={t.home.viewAll}
-                className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
               >
                 <span className="hidden sm:inline">{t.home.viewAll}</span>
-                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </a>
             </div>
 
@@ -1704,9 +1493,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label={t.home.backToTop}
           title={t.home.backToTop}
-          className="group fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 vector-dock-control flex items-center justify-center animate-scale-in cursor-pointer"
+          className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 vector-dock-control flex items-center justify-center animate-scale-in cursor-pointer"
         >
-          <AnimatedIcon icon={ArrowUp} motion="float" hoverOnly className="w-4 h-4" />
+          <ArrowUp className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
     </div>

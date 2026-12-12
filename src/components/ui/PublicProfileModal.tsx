@@ -1,24 +1,13 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   ArrowLeft,
-  Award,
-  BookOpen,
-  Calendar,
   Check,
-  Download,
   ExternalLink,
-  HelpCircle,
-  Home,
-  Info,
-  Layers,
-  ListVideo,
   Pin,
-  Plus,
   Rss,
   Search,
   Share2,
   ShieldCheck,
-  Users,
   X,
 } from 'lucide-react';
 import {
@@ -36,8 +25,6 @@ import { BookCoverVisual } from './BookCard';
 import { CollectionCard } from './CollectionCard';
 import { CircularLoader } from './CircularLoader';
 import { Pagination } from './Pagination';
-import { AnimatedIcon } from './AnimatedIcon';
-import { BooklistGuideModal } from './BooklistGuideModal';
 import { HexBadgeMedallion, buildCreatorBadges } from './CreatorHeroCard';
 import type { Book, BookCollection } from '../../types';
 
@@ -90,7 +77,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
   const [followerCount, setFollowerCount] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
-  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const headerSeqRef = useRef(0);
@@ -309,11 +295,11 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
     lang,
   }).filter((b) => b.unlocked);
 
-  const tabsList: Array<{ id: PublicChannelTab; label: string; icon: any; count?: number }> = [
-    { id: 'overview', label: t.profile.tabHome, icon: Home },
-    { id: 'uploads', label: t.profile.tabBooks, icon: BookOpen, count: displayBookCount },
-    { id: 'booklists', label: t.profile.tabPlaylists, icon: ListVideo, count: collections.length },
-    { id: 'about', label: t.profile.tabAbout, icon: Info },
+  const tabsList: Array<{ id: PublicChannelTab; label: string; count?: number }> = [
+    { id: 'overview', label: t.profile.tabHome },
+    { id: 'uploads', label: t.profile.tabBooks, count: displayBookCount },
+    { id: 'booklists', label: t.profile.tabPlaylists, count: collections.length },
+    { id: 'about', label: t.profile.tabAbout },
   ];
 
   const renderBookGrid = (itemsToRender: Book[]) => (
@@ -366,18 +352,16 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                 )}
               </div>
               {book.edition_label && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--brand)] truncate mt-0.5">
-                  <Layers className="w-2.5 h-2.5 shrink-0" />
-                  <span className="truncate">{book.edition_label}</span>
+                <span className="text-[10px] font-semibold text-[var(--brand)] truncate mt-0.5">
+                  {book.edition_label}
                 </span>
               )}
             </div>
           </div>
 
           <div className="pt-2 border-t border-[var(--line-subtle)] flex items-center gap-1.5 min-w-0">
-            <span className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)]/50 group-hover:text-[var(--brand)] text-[11px] font-semibold text-[var(--ink)] inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap">
-              <BookOpen className="w-3 h-3 shrink-0" />
-              <span>{lang === 'bn' ? 'পড়ুন' : 'Open'}</span>
+            <span className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[var(--surface)] border border-[var(--line)] group-hover:border-[var(--brand)]/50 group-hover:text-[var(--brand)] text-[11px] font-semibold text-[var(--ink)] inline-flex items-center justify-center transition-colors whitespace-nowrap">
+              {lang === 'bn' ? 'পড়ুন' : 'Open'}
             </span>
             <a
               href={`#/upload?editionOf=${encodeURIComponent(book.id)}`}
@@ -387,10 +371,9 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
               }}
               title={t.profile.uploadNewEdition}
               aria-label={t.profile.uploadNewEdition}
-              className="min-h-[32px] px-2 rounded-lg bg-[var(--surface)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] hover:border-[var(--brand)] border border-[var(--line)] text-[11px] font-semibold text-[var(--muted)] transition-colors inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
+              className="min-h-[32px] px-2 rounded-lg bg-[var(--surface)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] hover:border-[var(--brand)] border border-[var(--line)] text-[11px] font-semibold text-[var(--muted)] transition-colors inline-flex items-center justify-center shrink-0 whitespace-nowrap"
             >
-              <Plus className="w-3 h-3 shrink-0" />
-              <span className="hidden sm:inline">{lang === 'bn' ? 'সংস্করণ' : 'Edition'}</span>
+              <span>{lang === 'bn' ? '+ সংস্করণ' : '+ Edition'}</span>
             </a>
           </div>
         </article>
@@ -420,7 +403,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
           <div role="tablist" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
             {tabsList.map((tab) => {
               const isActive = activeTab === tab.id;
-              const TabIcon = tab.icon;
               return (
                 <button
                   key={tab.id}
@@ -437,7 +419,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                       : 'text-[var(--muted)] font-medium hover:text-[var(--ink)] border border-transparent'
                   }`}
                 >
-                  <TabIcon className={`w-3.5 h-3.5 ${isActive ? 'text-[var(--brand)]' : ''}`} />
                   <span>{tab.label}</span>
                   {tab.count !== undefined && tab.count > 0 && (
                     <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -611,10 +592,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                       {displayName}
                     </h3>
                     <ShieldCheck className="w-4 h-4 text-[var(--brand)] shrink-0" />
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wider uppercase text-[var(--brand)] shrink-0">
-                      <Award className="w-3 h-3 shrink-0" />
-                      <span>{lang === 'bn' ? 'অবদানকারী' : 'Contributor'}</span>
-                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tabular-nums">
                     <span className="font-mono font-medium">@{profile?.username || 'contributor'}</span>
@@ -661,9 +638,8 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                       setActiveTab('booklists');
                       scrollToTop();
                     }}
-                    className="min-h-[38px] px-3 rounded-xl bg-amber-500/12 hover:bg-amber-500/18 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl bg-amber-500/12 hover:bg-amber-500/18 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center cursor-pointer"
                   >
-                    <ListVideo className="w-3.5 h-3.5" />
                     <span>{t.profile.tabPlaylists}</span>
                   </button>
                   <button
@@ -672,9 +648,8 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                       setActiveTab('uploads');
                       scrollToTop();
                     }}
-                    className="min-h-[38px] px-3 rounded-xl bg-[var(--brand)]/12 hover:bg-[var(--brand)]/18 border border-[var(--brand)]/25 text-[var(--brand)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl bg-[var(--brand)]/12 hover:bg-[var(--brand)]/18 border border-[var(--brand)]/25 text-[var(--brand)] text-xs font-semibold inline-flex items-center justify-center cursor-pointer"
                   >
-                    <BookOpen className="w-3.5 h-3.5" />
                     <span>{t.profile.tabBooks}</span>
                   </button>
                 </div>
@@ -768,28 +743,18 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                       ({formatNumber(collections.length)})
                     </span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  {collections.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setIsGuideOpen(true)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--brand)] cursor-pointer"
+                      onClick={() => {
+                        setActiveTab('booklists');
+                        scrollToTop();
+                      }}
+                      className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap cursor-pointer"
                     >
-                      <HelpCircle className="w-3.5 h-3.5" />
-                      <span>{t.collections.howToCreateBtn}</span>
+                      {t.home.viewAll} →
                     </button>
-                    {collections.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('booklists');
-                          scrollToTop();
-                        }}
-                        className="text-xs font-semibold text-[var(--brand)] hover:underline whitespace-nowrap cursor-pointer"
-                      >
-                        {t.home.viewAll} →
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 {collectionsLoading ? (
@@ -862,12 +827,7 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
               {(stats.totalBooks > 4 || searchQuery || displayBookCount > 0) && (
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="group relative w-full sm:w-64">
-                    <AnimatedIcon
-                      icon={Search}
-                      motion="pulse"
-                      hoverOnly
-                      className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                    />
+                    <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="search"
                       placeholder={lang === 'bn' ? 'চ্যানেলের বই খুঁজুন...' : 'Search channel books...'}
@@ -921,14 +881,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                 <span className="text-xs text-[var(--muted)] tabular-nums">
                   {formatNumber(collections.length)} {t.profile.tabPlaylists}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setIsGuideOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                >
-                  <HelpCircle className="w-3.5 h-3.5" />
-                  <span>{t.collections.howToCreateBtn}</span>
-                </button>
               </div>
 
               {collectionsLoading ? (
@@ -936,8 +888,7 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                   <CircularLoader size="md" />
                 </div>
               ) : collections.length === 0 ? (
-                <div className="py-10 text-center text-xs sm:text-sm text-[var(--muted)] flex flex-col items-center gap-2">
-                  <AnimatedIcon icon={ListVideo} motion="float" className="w-7 h-7 text-[var(--muted)] opacity-65" />
+                <div className="py-10 text-center text-xs sm:text-sm text-[var(--muted)]">
                   <p>
                     {lang === 'bn'
                       ? 'এই চ্যানেলে এখনো কোনো পাবলিক বুকলিস্ট নেই।'
@@ -991,25 +942,16 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
                   <dd className="font-semibold text-[var(--ink)]">{formatNumber(collections.length)}</dd>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
-                  <dt className="group text-[var(--muted)] inline-flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5" />
-                    <span>{t.profile.statFollowers}</span>
-                  </dt>
+                  <dt className="text-[var(--muted)]">{t.profile.statFollowers}</dt>
                   <dd className="font-semibold text-[var(--ink)]">{formatNumber(followerCount)}</dd>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
-                  <dt className="group text-[var(--muted)] inline-flex items-center gap-1.5">
-                    <AnimatedIcon icon={Download} motion="drop" hoverOnly className="w-3.5 h-3.5" />
-                    <span>{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total downloads'}</span>
-                  </dt>
+                  <dt className="text-[var(--muted)]">{lang === 'bn' ? 'মোট ডাউনলোড' : 'Total downloads'}</dt>
                   <dd className="font-semibold text-[var(--ink)]">{formatNumber(stats.totalDownloads)}</dd>
                 </div>
                 {profile?.created_at && (
                   <div className="py-3 flex items-center justify-between gap-3 tabular-nums">
-                    <dt className="group text-[var(--muted)] inline-flex items-center gap-1.5">
-                      <AnimatedIcon icon={Calendar} motion="pop" hoverOnly className="w-3.5 h-3.5" />
-                      <span>{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</span>
-                    </dt>
+                    <dt className="text-[var(--muted)]">{lang === 'bn' ? 'যুক্ত হয়েছেন' : 'Joined'}</dt>
                     <dd className="font-medium text-[var(--ink)]">{formatDate(profile.created_at)}</dd>
                   </div>
                 )}
@@ -1018,16 +960,6 @@ export const PublicCreatorChannel: React.FC<PublicCreatorChannelProps> = ({
           )}
         </div>
       </div>
-
-      <BooklistGuideModal
-        isOpen={isGuideOpen}
-        onClose={() => setIsGuideOpen(false)}
-        onCreateClick={() => {
-          onClose?.();
-          if (!user) openAuthModal('signin');
-          else window.location.hash = '#/collections';
-        }}
-      />
     </div>
   );
 };

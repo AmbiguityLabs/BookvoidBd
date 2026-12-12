@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, X, ArrowRight, BookOpen, Download } from 'lucide-react';
+import { Search, X, ArrowRight, BookOpen } from 'lucide-react';
 import type { Book } from '../../types';
 import { searchBooks, prefetchBookDetail } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BrandLogo } from '../ui/BrandLogo';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
@@ -347,7 +346,7 @@ export const Header: React.FC<HeaderProps> = ({
               title={t.home.heroSearchPlaceholder}
               className="group touch-press w-10 h-10 sm:w-11 sm:h-11 vector-dock-control flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <AnimatedIcon icon={Search} motion="pop" hoverOnly className="w-[18px] h-[18px]" />
+              <Search className="w-[18px] h-[18px]" aria-hidden="true" />
             </button>
           )}
 
@@ -436,16 +435,7 @@ export const Header: React.FC<HeaderProps> = ({
                               {book.category && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="truncate max-w-[110px]">{book.category}</span>
-                                </>
-                              )}
-                              {book.download_count > 0 && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="inline-flex items-center gap-0.5 shrink-0">
-                                    <Download className="w-2.5 h-2.5" aria-hidden="true" />
-                                    <span>{formatNumber(book.download_count)}</span>
-                                  </span>
+                                  <span className="truncate max-w-[120px]">{book.category}</span>
                                 </>
                               )}
                             </div>

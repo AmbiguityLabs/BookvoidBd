@@ -50,24 +50,18 @@ import { Textarea } from '../ui/Textarea';
 import { Pagination } from '../ui/Pagination';
 import { EmptyState, BookOpeningLoader } from '../ui/States';
 import { BookCoverVisual } from '../ui/BookCard';
-import { AnimatedIcon } from '../ui/AnimatedIcon';
 import {
-  ArrowUp,
   Ban,
   BookOpen,
   CheckCircle2,
   Download,
-  Flag,
-  Folder,
   Globe,
   Lock,
   Plus,
   Power,
   Search,
-  Settings,
   Trash2,
   Upload,
-  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -816,124 +810,87 @@ export const AdminScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('approvals')}
-            title={t.admin?.pendingQueue || 'Approvals'}
-            aria-label={t.admin?.pendingQueue || 'Approvals'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'approvals'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={CheckCircle2} motion="pop" hoverOnly={activeTab !== 'approvals'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'approvals' && (
-              <span className="ml-1.5 animate-fade-in">
-                {t.admin?.pendingQueue || 'Approvals'} {pendingBooks.length > 0 && `(${pendingBooks.length})`}
-              </span>
-            )}
+            {t.admin?.pendingQueue || 'Approvals'}{pendingBooks.length > 0 ? ` (${pendingBooks.length})` : ''}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('catalog')}
-            title={lang === 'bn' ? 'সব বই' : 'All Books'}
-            aria-label={lang === 'bn' ? 'সব বই' : 'All Books'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'catalog'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly={activeTab !== 'catalog'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'catalog' && (
-              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'সব বই' : 'All Books'}</span>
-            )}
+            {lang === 'bn' ? 'সব বই' : 'All Books'}
           </button>
           <a
             href="#/upload"
             title={lang === 'bn' ? 'আপলোড' : 'Upload'}
             aria-label={lang === 'bn' ? 'আপলোড' : 'Upload'}
-            className="group min-h-[38px] px-2.5 py-1.5 text-xs sm:text-sm font-medium rounded-full text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap flex items-center justify-center shrink-0"
+            className="min-h-[36px] px-2.5 py-1.5 text-xs sm:text-sm font-medium rounded-full text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap inline-flex items-center justify-center shrink-0"
           >
-            <AnimatedIcon icon={Plus} motion="pop" hoverOnly className="w-4 h-4 shrink-0" />
+            <Plus className="w-4 h-4 shrink-0" />
           </a>
           <button
             type="button"
             onClick={() => setActiveTab('requests')}
-            title={lang === 'bn' ? 'চাহিদা' : 'Requests'}
-            aria-label={lang === 'bn' ? 'চাহিদা' : 'Requests'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'requests'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={ArrowUp} motion="bounce" hoverOnly={activeTab !== 'requests'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'requests' && (
-              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'চাহিদা' : 'Requests'}</span>
-            )}
+            {lang === 'bn' ? 'চাহিদা' : 'Requests'}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('categories')}
-            title={lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
-            aria-label={lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'categories'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Folder} motion="float" hoverOnly={activeTab !== 'categories'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'categories' && (
-              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}</span>
-            )}
+            {lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('users')}
-            title={lang === 'bn' ? 'পাঠক' : 'Readers'}
-            aria-label={lang === 'bn' ? 'পাঠক' : 'Readers'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'users'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Users} motion="pop" hoverOnly={activeTab !== 'users'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'users' && (
-              <span className="ml-1.5 animate-fade-in">{lang === 'bn' ? 'পাঠক' : 'Readers'}</span>
-            )}
+            {lang === 'bn' ? 'পাঠক' : 'Readers'}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
-            title={t.admin?.statistics || 'Metrics & Settings'}
-            aria-label={t.admin?.statistics || 'Metrics & Settings'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'settings'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Settings} motion="wiggle" hoverOnly={activeTab !== 'settings'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'settings' && (
-              <span className="ml-1.5 animate-fade-in">{t.admin?.statistics || 'Metrics & Settings'}</span>
-            )}
+            {t.admin?.statistics || 'Metrics & Settings'}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('reports')}
-            title={t.admin?.reportsQueue || 'Reports'}
-            aria-label={t.admin?.reportsQueue || 'Reports'}
-            className={`group min-h-[38px] py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm rounded-full transition-colors whitespace-nowrap inline-flex items-center justify-center cursor-pointer shrink-0 ${
               activeTab === 'reports'
-                ? 'px-3.5 bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
-                : 'px-2.5 text-[var(--muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--surface)] text-[var(--brand)] font-bold shadow-xs'
+                : 'text-[var(--muted)] font-medium hover:text-[var(--ink)]'
             }`}
           >
-            <AnimatedIcon icon={Flag} motion="wiggle" hoverOnly={activeTab !== 'reports'} className="w-4 h-4 shrink-0" />
-            {activeTab === 'reports' && (
-              <span className="ml-1.5 animate-fade-in">{t.admin?.reportsQueue || 'Reports'}</span>
-            )}
+            {t.admin?.reportsQueue || 'Reports'}
           </button>
         </div>
       </div>
@@ -1968,9 +1925,8 @@ export const AdminScreen: React.FC = () => {
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1 font-semibold text-red-700 dark:text-red-400">
-                            <Flag className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span>{rep.reason}</span>
+                          <span className="font-semibold text-red-700 dark:text-red-400">
+                            {rep.reason}
                           </span>
                           <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
                           <span className="text-[var(--muted)]">

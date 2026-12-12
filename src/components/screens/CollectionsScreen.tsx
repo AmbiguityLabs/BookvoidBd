@@ -61,7 +61,7 @@ interface CollectionsScreenProps {
   onOpenCollectionRoute?: (idOrSlug: string | null) => void;
 }
 
-export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
+export const CollectionsScreen: React.FC<CollectionsScreenProps> = React.memo(({
   initialCollectionIdOrSlug = null,
   onSelectBook,
   onQuickRead,
@@ -897,7 +897,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                         onChange={(e) => setPlaylistFilter(e.target.value)}
                         placeholder={t.collections.searchInPlaylist}
                         aria-label={t.collections.searchInPlaylist}
-                        className="w-full min-h-[36px] pl-8 pr-3 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-xs focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
+                        className="w-full min-h-[38px] pl-8 pr-3 rounded-full liquid-glass-bar text-[var(--ink)] placeholder:text-[var(--text-muted)] text-xs focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35"
                       />
                     </div>
                   )}
@@ -1038,10 +1038,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                     }
                                     aria-label={t.collections.editItemMeta}
                                     title={t.collections.editItemMeta}
-                                    className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                                    className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                                       isEditingThis
-                                        ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
-                                        : 'bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                        ? 'liquid-glass-pill-active'
+                                        : 'liquid-glass-orb'
                                     }`}
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
@@ -1054,7 +1054,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                         onClick={() => handleMoveBook(idx, -1)}
                                         aria-label={t.collections.moveUp}
                                         title={t.collections.moveUp}
-                                        className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink)] hover:text-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                        className="w-9 h-9 liquid-glass-orb flex items-center justify-center disabled:opacity-35 cursor-pointer"
                                       >
                                         <ArrowUp className="w-3.5 h-3.5" />
                                       </button>
@@ -1064,7 +1064,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                         onClick={() => handleMoveBook(idx, 1)}
                                         aria-label={t.collections.moveDown}
                                         title={t.collections.moveDown}
-                                        className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink)] hover:text-[var(--brand)] disabled:opacity-35 cursor-pointer"
+                                        className="w-9 h-9 liquid-glass-orb flex items-center justify-center disabled:opacity-35 cursor-pointer"
                                       >
                                         <ArrowDown className="w-3.5 h-3.5" />
                                       </button>
@@ -1083,10 +1083,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                             ? 'বইটি সরাতে ডাবল ক্লিক করুন'
                                             : 'Double-click to remove from list'
                                         }
-                                        className={`min-h-[32px] rounded-full flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                        className={`min-h-[36px] rounded-full flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                                           remArmed
                                             ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
-                                            : 'w-8 bg-[var(--surface-subtle)] text-[var(--danger)] hover:bg-[var(--danger-bg)]'
+                                            : 'w-9 h-9 liquid-glass-orb !text-[var(--danger)]'
                                         }`}
                                       >
                                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -1107,7 +1107,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                                       onClick={() => handlePlayBook(bk, idx)}
                                       title={t.home.readNow}
                                       aria-label={`${t.home.readNow}: ${bk.title}`}
-                                      className="w-9 h-9 rounded-full bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
+                                      className="w-9 h-9 liquid-glass-orb inline-flex items-center justify-center shrink-0 cursor-pointer"
                                     >
                                       <BookOpen className="w-4 h-4" />
                                     </button>
@@ -1271,8 +1271,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         </div>
       )}
 
-      {/* Editorial Playlist Directory Header (Frameless on --bg) */}
-      <section className="flex flex-col gap-5 pb-5 border-b border-[var(--line-subtle)] min-w-0">
+      {/* Editorial Playlist Directory Header with Liquid-Glass Dock Controls */}
+      <section className="flex flex-col gap-4 pb-5 border-b border-[var(--line-subtle)] min-w-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 min-w-0">
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)] [text-wrap:balance]">
             {t.collections.title}
@@ -1281,7 +1281,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto min-w-0">
             <div className="relative flex-1 min-w-[160px] md:w-[260px]">
               <Search
-                className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
                 aria-hidden="true"
               />
               <input
@@ -1290,13 +1290,12 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.collections.searchPlaceholder}
                 aria-label={t.collections.searchPlaceholder}
-                className="w-full min-h-[40px] pl-10 pr-3 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 transition-colors"
+                className="w-full min-h-[44px] pl-10 pr-3.5 rounded-full liquid-glass-bar text-[var(--ink)] placeholder:text-[var(--text-muted)] text-sm focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/40 transition-shadow"
               />
             </div>
 
-            <Button
-              variant="primary"
-              size="sm"
+            <button
+              type="button"
               onClick={() => {
                 if (!user) {
                   showToast(t.collections.loginRequired);
@@ -1306,18 +1305,18 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                 setEditingCollection(null);
                 setIsFormOpen(true);
               }}
-              className="shrink-0 whitespace-nowrap !min-h-[40px] !rounded-xl"
+              className="liquid-glass-cta min-h-[44px] px-4.5 py-2 text-xs sm:text-sm inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t.collections.newCollection}
-            </Button>
+            </button>
           </div>
         </div>
 
-        {/* Clean Borderless Text Controls */}
+        {/* Single-Row Liquid-Glass Capsule Controls */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 w-full min-w-0">
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto min-w-0">
             {/* Scope Toggle: Explore All vs My Booklists */}
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
+            <div className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full liquid-glass-bar w-fit max-w-full min-w-0">
               {(
                 [
                   { id: 'public', label: t.collections.scopePublic },
@@ -1331,10 +1330,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setDirScope(sc.id)}
-                    className={`min-h-[34px] px-3.5 py-1 text-xs font-semibold rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[36px] px-3.5 py-1 text-xs rounded-full transition-[color,background-color,box-shadow] duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'bg-[var(--brand)] text-[var(--brand-ink)] shadow-2xs'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'liquid-glass-pill-active'
+                        : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     {sc.label}
@@ -1343,7 +1342,8 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
               })}
             </div>
 
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
+            {/* Kind Filter: Single-Row Horizontally Scrollable Glass Capsule */}
+            <div className="flex flex-nowrap items-center gap-1 p-1 rounded-full liquid-glass-bar w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar min-w-0">
               {(
                 [
                   { id: 'all', label: t.collections.allKinds },
@@ -1363,10 +1363,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setKindFilter(tab.id)}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[36px] px-3.5 py-1 text-xs rounded-full transition-[color,background-color,box-shadow] duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        ? 'liquid-glass-pill-active'
+                        : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     {tab.label}
@@ -1376,7 +1376,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--surface-subtle)]/80 rounded-full w-fit max-w-full min-w-0">
+          <div className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full liquid-glass-bar w-fit max-w-full overflow-x-auto no-scrollbar min-w-0">
             {(
               [
                 { id: 'popular', label: t.collections.sortPopular },
@@ -1394,10 +1394,10 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setSortBy(s.id)}
-                  className={`min-h-[32px] px-3 py-1 text-xs font-medium rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[34px] px-3.5 py-1 text-xs rounded-full transition-[color,background-color,box-shadow] duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'liquid-glass-pill-active'
+                      : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
                   {s.label}
@@ -1438,7 +1438,7 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
         />
       ) : (
         <div className="flex flex-col gap-8">
-          {/* Featured Playlist Exhibition (Frameless YouTube-style blend) */}
+          {/* Featured Playlist Exhibition (Liquid-Glass Showcase) */}
           {featuredLead && (
             <section
               onClick={() => openCollection(featuredLead)}
@@ -1450,9 +1450,9 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
                   openCollection(featuredLead);
                 }
               }}
-              className="group grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-7 items-center cursor-pointer min-w-0"
+              className="group touch-press liquid-glass-panel p-3.5 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-7 items-center cursor-pointer min-w-0"
             >
-              <div className="md:col-span-5 min-w-0 rounded-xl overflow-hidden bg-[var(--surface-subtle)] flex items-center justify-center">
+              <div className="md:col-span-5 min-w-0 rounded-xl overflow-hidden border border-black/[0.06] dark:border-white/[0.08] bg-[var(--surface-subtle)] flex items-center justify-center">
                 <CollectionSpineStack
                   collection={featuredLead}
                   size="lg"
@@ -1554,4 +1554,4 @@ export const CollectionsScreen: React.FC<CollectionsScreenProps> = ({
       />
     </div>
   );
-};
+});

@@ -412,28 +412,42 @@ export function getReaderPerfProfile(): ReaderPerfProfile {
   const isTouch =
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 
+  const isUltraLowEnd =
+    (typeof mem === 'number' && mem <= 2) ||
+    (typeof cores === 'number' && cores <= 2);
+
   const isLowEnd =
+    isUltraLowEnd ||
     (typeof mem === 'number' && mem <= 4) ||
     (typeof cores === 'number' && cores <= 4) ||
     (isTouch && (typeof mem !== 'number' || mem <= 6));
 
-  cachedPerfProfile = isLowEnd
+  cachedPerfProfile = isUltraLowEnd
     ? {
         isLowEnd: true,
-        maxCanvasPixels: 6_400_000,
-        maxCanvasSide: 3072,
-        maxDpr: 2,
-        virtualOverscanPages: 2,
+        maxCanvasPixels: 4_200_000,
+        maxCanvasSide: 2240,
+        maxDpr: 1.5,
+        virtualOverscanPages: 1,
         renderWindowPages: 1,
       }
-    : {
-        isLowEnd: false,
-        maxCanvasPixels: 14_000_000,
-        maxCanvasSide: 4096,
-        maxDpr: 2.5,
-        virtualOverscanPages: 3,
-        renderWindowPages: 2,
-      };
+    : isLowEnd
+      ? {
+          isLowEnd: true,
+          maxCanvasPixels: 6_400_000,
+          maxCanvasSide: 3072,
+          maxDpr: 2,
+          virtualOverscanPages: 2,
+          renderWindowPages: 1,
+        }
+      : {
+          isLowEnd: false,
+          maxCanvasPixels: 14_000_000,
+          maxCanvasSide: 4096,
+          maxDpr: 2.5,
+          virtualOverscanPages: 3,
+          renderWindowPages: 2,
+        };
 
   return cachedPerfProfile;
 }

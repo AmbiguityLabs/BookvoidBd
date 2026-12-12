@@ -160,7 +160,7 @@ function buildCategoryTree(categories: Category[]): {
   return { roots, byId, findMatch };
 }
 
-export const BrowseScreen: React.FC<BrowseScreenProps> = ({
+export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
   initialCategory = '',
   onSelectBook,
   onQuickRead,
@@ -1123,4 +1123,4 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({
       </div>
     </div>
   );
-};
+});

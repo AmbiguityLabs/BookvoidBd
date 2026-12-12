@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 interface SwitchProps {
   label: string;
@@ -15,13 +15,18 @@ export const Switch: React.FC<SwitchProps> = ({
   onChange,
   disabled = false,
 }) => {
+  const switchId = useId();
+
   return (
-    <label
-      className={`flex items-center justify-between min-h-[48px] py-2 gap-4 cursor-pointer select-none ${
+    <div
+      className={`flex items-center justify-between min-h-[48px] py-2 gap-4 select-none ${
         disabled ? 'opacity-50 cursor-not-allowed' : ''
       }`}
     >
-      <div className="flex flex-col">
+      <label
+        htmlFor={switchId}
+        className={`flex flex-col flex-1 min-w-0 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+      >
         <span className="text-sm font-medium text-[var(--ink)]">
           {label}
         </span>
@@ -30,8 +35,9 @@ export const Switch: React.FC<SwitchProps> = ({
             {description}
           </span>
         )}
-      </div>
+      </label>
       <button
+        id={switchId}
         type="button"
         role="switch"
         aria-checked={checked}
@@ -48,6 +54,6 @@ export const Switch: React.FC<SwitchProps> = ({
           }`}
         />
       </button>
-    </label>
+    </div>
   );
 };

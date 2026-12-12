@@ -51,6 +51,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
   const currentUidRef = useRef<string | null>(null);
   const bootstrappedRef = useRef(false);
+  const userRef = useRef<Profile | null>(null);
+  userRef.current = user;
 
   const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
     setAuthModalMode(mode);
@@ -369,13 +371,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Update preferences
   const updatePreferences = useCallback(async (prefs: Partial<UserPreferences>) => {
-    if (!user) return;
-    const newPrefs = { ...user.preferences, ...prefs };
-    setUser(prev => prev ? { ...prev, preferences: newPrefs } : null);
-    if (user.id) {
-      await updateProfilePreferences(user.id, newPrefs);
+    const currentUser = userRef.current;
+    if (!currentUser) return;
+    const newPrefs = { ...currentUser.preferences, ...prefs };
+    const updatedUser: Profile = { ...currentUser, preferences: newPrefs };
+    userRef.current = updatedUser;
+    setUser(updatedUser);
+    if (currentUser.id) {
+      await updateProfilePreferences(currentUser.id, newPrefs);
     }
-  }, [user]);
+  }, []);
 
   // Update profile details
   const updateProfileDetails = useCallback(async (details: { display_name?: string; bio?: string }) => {

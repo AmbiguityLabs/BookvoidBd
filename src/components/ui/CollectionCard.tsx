@@ -92,7 +92,7 @@ interface CollectionSpineStackProps {
   borderless?: boolean;
 }
 
-export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
+export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = React.memo(({
   collection,
   size = 'md',
   showPlaylistOverlay = false,
@@ -103,7 +103,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
   const rawCovers = collection.preview_covers || [];
 
   // Cap preview spine density on compact cards while showing fuller shelves on detail headers
-  const spineCap = size === 'lg' ? 150 : 36;
+  const spineCap = size === 'lg' ? 42 : 18;
   const targetCount = Math.max(Math.min(rawCovers.length, spineCap), Math.min(collection.book_count || 0, spineCap));
   const allVolumes: SpineItem[] = React.useMemo(() => {
     const out: SpineItem[] = rawCovers.slice(0, spineCap).map((c) => ({
@@ -123,7 +123,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
     return out;
   }, [rawCovers, spineCap, targetCount, collection.name, collection.author_focus]);
 
-  const mosaicCount = size === 'lg' ? 18 : 9;
+  const mosaicCount = size === 'lg' ? 6 : 4;
   const mosaicTiles = React.useMemo(() => {
     const withCovers = allVolumes.filter((v) => Boolean(v.cover_url));
     if (withCovers.length === 0) return [];
@@ -142,7 +142,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
   const hoverPlayPill = (
     <div className="hidden sm:flex absolute inset-0 z-30 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-      <span className="inline-flex items-center px-3.5 py-1.5 vector-dock-control-dark text-xs font-semibold">
+      <span className="inline-flex items-center px-3.5 py-1.5 rounded-full backdrop-blur-md bg-black/55 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_20px_rgba(0,0,0,0.45)] text-white text-xs font-semibold">
         <span>{t.collections.startPlaylist}</span>
       </span>
     </div>
@@ -154,7 +154,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/40 via-black/10 to-transparent pointer-events-none z-20"
         aria-hidden="true"
       />
-      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center px-2.5 py-1 vector-dock-control-dark text-[11px] font-semibold tabular-nums">
+      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center px-2.5 py-1 rounded-full backdrop-blur-md bg-black/55 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_4px_12px_rgba(0,0,0,0.4)] text-white text-[11px] font-semibold tabular-nums">
         <span>{t.collections.booksCount(formatNumber(collection.book_count || allVolumes.length))}</span>
       </div>
     </>
@@ -168,6 +168,8 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         <img
           src={collection.cover_url}
           alt={collection.name}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
         />
@@ -231,7 +233,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
           title={item.title}
           className={`relative flex-1 ${widthLimits} ${hPct} ${overlapCls} ${
             canLean ? 'rotate-[4deg] origin-bottom-left ml-1' : ''
-          } rounded-t-[2.5px] rounded-b-[1px] overflow-hidden shadow-[1px_0_3px_rgba(0,0,0,0.22)] ring-1 ring-black/15 dark:ring-white/10 transition-transform duration-150 group-hover:-translate-y-0.5`}
+          } rounded-t-[2.5px] rounded-b-[1px] overflow-hidden shadow-[inset_2px_0_0_rgba(0,0,0,0.28),inset_-1px_0_0_rgba(255,255,255,0.18),1px_0_3px_rgba(0,0,0,0.22)] ring-1 ring-black/15 dark:ring-white/10 transition-transform duration-150 group-hover:-translate-y-0.5`}
         >
           {item.cover_url && useImgTag ? (
             <img
@@ -239,6 +241,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               alt={item.title}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
               referrerPolicy="no-referrer"
               className={`w-full h-full object-cover ${isSingleRow ? 'object-center' : 'object-left'}`}
             />
@@ -253,18 +256,6 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               <div className="w-full h-[1.5px] bg-black/30 rounded-full mb-0.5" />
             </div>
           )}
-
-          {/* Tactile Spine Groove & Edge Highlight (makes every cover slice read as a bound book) */}
-          <div
-            className={`absolute inset-y-0 left-0 ${
-              rowLen > 20 ? 'w-[1.5px]' : 'w-[3px]'
-            } bg-gradient-to-r from-black/35 via-white/15 to-transparent pointer-events-none`}
-            aria-hidden="true"
-          />
-          <div
-            className="absolute inset-y-0 right-0 w-px bg-white/20 pointer-events-none"
-            aria-hidden="true"
-          />
         </div>
       );
     };
@@ -277,7 +268,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         {/* Layer 1: Soft Diagonal Archival Mosaic Backdrop */}
         {mosaicTiles.length > 0 && (
           <div
-            className={`absolute inset-[-18%] -rotate-6 grid ${size === 'lg' ? 'grid-cols-6' : 'grid-cols-3'} gap-1.5 opacity-[0.14] dark:opacity-[0.20] pointer-events-none`}
+            className={`absolute inset-[-18%] -rotate-6 grid ${size === 'lg' ? 'grid-cols-3' : 'grid-cols-2'} gap-2 opacity-[0.14] dark:opacity-[0.20] pointer-events-none`}
             aria-hidden="true"
           >
             {mosaicTiles.map((tile, i) => (
@@ -286,8 +277,11 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
                   <img
                     src={tile.cover_url}
                     alt=""
+                    width={120}
+                    height={180}
                     loading="lazy"
                     decoding="async"
+                    fetchPriority="low"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -354,6 +348,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
                   src={allVolumes[2].cover_url}
                   alt=""
                   loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -379,6 +374,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
                   src={allVolumes[1].cover_url}
                   alt=""
                   loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -403,6 +399,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
                 src={allVolumes[0].cover_url}
                 alt={allVolumes[0].title}
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -442,7 +439,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
       {hoverPlayPill}
     </div>
   );
-};
+});
 
 interface CollectionCardProps {
   collection: BookCollection;
@@ -450,7 +447,7 @@ interface CollectionCardProps {
   frameless?: boolean;
 }
 
-export const CollectionCard: React.FC<CollectionCardProps> = ({
+export const CollectionCard: React.FC<CollectionCardProps> = React.memo(({
   collection,
   onSelect,
   frameless = false,
@@ -466,11 +463,11 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
     <button
       type="button"
       onClick={() => onSelect(collection)}
-      className={`group touch-press w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
-        frameless ? 'rounded-xl' : 'vector-card p-2.5 sm:p-3'
+      className={`group touch-press w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] liquid-glass-card ${
+        frameless ? 'p-2.5 sm:p-3 !rounded-2xl' : 'p-3 sm:p-3.5'
       }`}
     >
-      <div className="w-full rounded-xl overflow-hidden">
+      <div className="w-full rounded-xl overflow-hidden border border-black/[0.06] dark:border-white/[0.08]">
         <CollectionSpineStack
           collection={collection}
           size="md"
@@ -509,4 +506,4 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
       </div>
     </button>
   );
-};
+});

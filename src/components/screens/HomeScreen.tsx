@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ChevronLeft,
   ChevronDown,
-  BookOpen,
 } from 'lucide-react';
 import type { AuthorSummary, Book, BookCollection, Category, BookRequest, ContinueReadingItem } from '../../types';
 import {
@@ -64,16 +63,20 @@ interface HeroPosterCarouselProps {
   activeIndex: number;
   onChangeIndex: (nextIndex: number) => void;
   onSelectBook: (book: Book) => void;
+  rankById?: Map<string, number>;
   ariaLabel: string;
 }
 
 const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
-  ({ posters, activeIndex, onChangeIndex, onSelectBook, ariaLabel }) => {
+  ({ posters, activeIndex, onChangeIndex, onSelectBook, rankById, ariaLabel }) => {
+    const { formatNumber } = useI18n();
     const [isDragging, setIsDragging] = useState<boolean>(false);
     const [isCardHovered, setIsCardHovered] = useState<boolean>(false);
+    const [isInViewport, setIsInViewport] = useState<boolean>(true);
     const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
       typeof document !== 'undefined' ? document.hidden : false
     );
+    const heroRootRef = useRef<HTMLDivElement | null>(null);
     const deckRef = useRef<HTMLDivElement | null>(null);
     const dragStartXRef = useRef<number | null>(null);
     const dragLastDxRef = useRef<number>(0);
@@ -81,7 +84,7 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
 
     const safeIndex = posters.length > 0 ? Math.min(activeIndex, posters.length - 1) : 0;
     const activeBook = posters[safeIndex] || null;
-    const isAutoSlidePaused = isDragging || isCardHovered || isTabHidden;
+    const isAutoSlidePaused = isDragging || isCardHovered || isTabHidden || !isInViewport;
 
     const step = useCallback(
       (delta: number) => {
@@ -97,6 +100,19 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
       };
       document.addEventListener('visibilitychange', handleVisibilityChange);
       return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }, []);
+
+    useEffect(() => {
+      const el = heroRootRef.current;
+      if (!el || typeof IntersectionObserver === 'undefined') return;
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]) setIsInViewport(entries[0].isIntersecting);
+        },
+        { threshold: 0.05 }
+      );
+      obs.observe(el);
+      return () => obs.disconnect();
     }, []);
 
     useEffect(() => {
@@ -172,6 +188,7 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
 
     return (
       <div
+        ref={heroRootRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -200,10 +217,13 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
             <img
               src={activeBook.cover_url}
               alt=""
+              width={400}
+              height={600}
               draggable={false}
               loading="eager"
+              fetchPriority="low"
               decoding="async"
-              className="w-full h-full object-cover blur-xl opacity-[0.16] dark:opacity-[0.24]"
+              className="w-full h-full object-cover blur-sm scale-105 opacity-[0.12] dark:opacity-[0.18]"
             />
           </div>
         )}
@@ -237,6 +257,8 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
             const zIndex = isCenter ? 30 : absRel === 1 ? 20 : 10;
             const translatePct = rel * 76;
 
+            const rankNum = rankById?.get(posterBook.id);
+
             return (
               <button
                 key={posterBook.id}
@@ -269,6 +291,20 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
                 }`}
               >
                 <BookCoverVisual book={posterBook} size="lg" priority={absRel <= 1} />
+                {rankNum !== undefined && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/25 to-transparent z-10"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-2.5 left-3.5 z-20 font-display font-extrabold text-3xl sm:text-4xl leading-none tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] tabular-nums select-none"
+                    >
+                      {formatNumber(rankNum)}
+                    </span>
+                  </>
+                )}
               </button>
             );
           })}
@@ -368,16 +404,14 @@ const TrendingShowcase: React.FC<{
   trendingError: boolean;
   onRetry: () => void;
   onSelectBook: (book: Book) => void;
-  onQuickRead?: (book: Book) => void;
 }> = React.memo(({
   trendingBooks,
   trendingLoading,
   trendingError,
   onRetry,
   onSelectBook,
-  onQuickRead,
 }) => {
-  const { t } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
   const [heroIndex, setHeroIndex] = useState<number>(0);
 
   const heroPosters = useMemo(() => {
@@ -396,6 +430,11 @@ const TrendingShowcase: React.FC<{
   const activeTrendingHighlightId = activeHeroBook?.id || null;
 
   const topTen = useMemo(() => trendingBooks.slice(0, 10), [trendingBooks]);
+  const rankById = useMemo(() => {
+    const map = new Map<string, number>();
+    topTen.forEach((b, i) => map.set(b.id, i + 1));
+    return map;
+  }, [topTen]);
   const podiumBooks = useMemo(() => topTen.slice(0, 3), [topTen]);
   const shelfBooks = useMemo(() => topTen.slice(3, 10), [topTen]);
 
@@ -408,15 +447,15 @@ const TrendingShowcase: React.FC<{
             <div className="w-48 sm:w-56 md:w-64 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/80 shimmer-paper" />
             <div className="hidden sm:block w-36 md:w-44 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper opacity-70" />
           </div>
-          <div className="vector-panel p-4 flex flex-col gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-3 gap-3 sm:gap-5">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-28 rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
+                <div key={i} className="aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
               ))}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-3">
               {[4, 5, 6, 7, 8, 9, 10].map((i) => (
-                <div key={i} className="h-32 rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper" />
+                <div key={i} className="aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper" />
               ))}
             </div>
           </div>
@@ -427,7 +466,7 @@ const TrendingShowcase: React.FC<{
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+            className="inline-flex items-center px-4 py-1.5 liquid-glass-cta text-xs cursor-pointer"
           >
             {t.states.retry}
           </button>
@@ -443,14 +482,37 @@ const TrendingShowcase: React.FC<{
             activeIndex={activeHeroIndex}
             onChangeIndex={setHeroIndex}
             onSelectBook={onSelectBook}
+            rankById={rankById}
             ariaLabel={t.nav.browse}
           />
 
-          <div className="vector-panel overflow-hidden min-w-0">
-            <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 min-w-0">
+          {/* Top 10 Frameless Poster Chart */}
+          <div className="flex flex-col gap-4 min-w-0">
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <h2 className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate">
+                  {lang === 'bn' ? 'শীর্ষ ১০' : 'Top 10'}
+                </h2>
+                <span className="text-xs text-[var(--text-muted)] truncate">
+                  {t.home.trending}
+                </span>
+              </div>
+              <a
+                href="#/browse?sort=downloads"
+                aria-label={t.home.viewAll}
+                title={t.home.viewAll}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0"
+              >
+                <span className="hidden sm:inline">{t.home.viewAll}</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            </div>
+
+            {/* Ranks 1–3 Prominent Frameless Posters */}
+            <div className="grid grid-cols-3 gap-3 sm:gap-5 min-w-0">
               {podiumBooks.map((book, idx) => {
-                const isFirst = idx === 0;
                 const isActive = book.id === activeTrendingHighlightId;
+                const rankNum = idx + 1;
 
                 return (
                   <div
@@ -458,6 +520,7 @@ const TrendingShowcase: React.FC<{
                     role="button"
                     tabIndex={0}
                     onMouseEnter={() => prefetchBookDetail(book)}
+                    onTouchStart={() => prefetchBookDetail(book)}
                     onClick={() => onSelectBook(book)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -465,124 +528,107 @@ const TrendingShowcase: React.FC<{
                         onSelectBook(book);
                       }
                     }}
-                    className={`group relative rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 sm:p-3.5 flex items-end gap-3 transition-colors cursor-pointer min-w-0 shadow-[var(--shadow-card)] hover:border-[var(--brand)]/60 ${
-                      isFirst ? 'col-span-2 sm:col-span-1' : ''
-                    } ${
-                      isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
-                    }`}
+                    className="group touch-press flex flex-col gap-2 cursor-pointer min-w-0 select-none focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
                   >
-                    <div className="flex flex-col items-center shrink-0">
-                      <div
-                        className={`${
-                          isFirst ? 'w-16 sm:w-[70px]' : 'w-12 sm:w-[60px]'
-                        } aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]`}
-                      >
-                        <BookCoverVisual book={book} size="sm" priority />
-                      </div>
+                    <div
+                      className={`relative w-full aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] transition-shadow duration-150 ${
+                        isActive
+                          ? 'ring-2 ring-[var(--brand)] ring-offset-2 ring-offset-[var(--bg)]'
+                          : ''
+                      }`}
+                    >
+                      <BookCoverVisual book={book} size="md" priority />
                       <div
                         aria-hidden="true"
-                        className="w-[112%] h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/85 to-[var(--border-strong)]/30 mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.18)]"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 via-black/28 to-transparent z-10"
                       />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-1.5 sm:bottom-2 left-2.5 sm:left-3 z-20 font-display font-extrabold text-3xl sm:text-5xl leading-none tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] tabular-nums select-none"
+                      >
+                        {formatNumber(rankNum)}
+                      </span>
                     </div>
 
-                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 self-stretch">
-                      <div className="flex items-start justify-end min-h-[24px]">
-                        {onQuickRead && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onQuickRead(book);
-                            }}
-                            title={t.home.readNow}
-                            aria-label={`${t.home.readNow}: ${book.title}`}
-                            className="touch-press w-7 h-7 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex flex-col gap-0.5 mt-auto">
-                        <h3 className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug transition-colors">
-                          {book.title}
-                        </h3>
-                        <p className="text-[11px] text-[var(--muted)] truncate">
-                          {book.author || t.book.unknownAuthor}
-                        </p>
-                      </div>
+                    <div className="flex flex-col gap-0.5 min-w-0 px-0.5">
+                      <h3
+                        className={`text-xs sm:text-sm font-display font-bold line-clamp-2 leading-snug transition-colors ${
+                          isActive
+                            ? 'text-[var(--brand)]'
+                            : 'text-[var(--ink)] group-hover:text-[var(--brand)]'
+                        }`}
+                      >
+                        {book.title}
+                      </h3>
+                      <p className="text-[11px] text-[var(--text-muted)] truncate">
+                        {book.author || t.book.unknownAuthor}
+                      </p>
                     </div>
                   </div>
                 );
               })}
             </div>
 
+            {/* Ranks 4–10 Frameless Poster Strip */}
             {shelfBooks.length > 0 && (
-              <div className="border-t border-[var(--line-subtle)] px-3 sm:px-4 pt-3.5 pb-3.5 bg-[var(--surface-subtle)]/20">
-                <div className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory -mx-3 px-3 sm:mx-0 sm:px-0 pb-1 lg:grid lg:grid-cols-7 lg:gap-2.5 lg:overflow-visible no-scrollbar min-w-0">
-                  {shelfBooks.map((book) => {
-                    const isActive = book.id === activeTrendingHighlightId;
+              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pb-1.5 lg:grid lg:grid-cols-7 lg:gap-3.5 lg:overflow-visible no-scrollbar min-w-0">
+                {shelfBooks.map((book, idx) => {
+                  const isActive = book.id === activeTrendingHighlightId;
+                  const rankNum = idx + 4;
 
-                    return (
+                  return (
+                    <div
+                      key={book.id}
+                      role="button"
+                      tabIndex={0}
+                      onMouseEnter={() => prefetchBookDetail(book)}
+                      onTouchStart={() => prefetchBookDetail(book)}
+                      onClick={() => onSelectBook(book)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectBook(book);
+                        }
+                      }}
+                      className="group touch-press w-[110px] sm:w-[130px] lg:w-auto shrink-0 snap-start flex flex-col gap-2 cursor-pointer min-w-0 select-none focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
+                    >
                       <div
-                        key={book.id}
-                        role="button"
-                        tabIndex={0}
-                        onMouseEnter={() => prefetchBookDetail(book)}
-                        onClick={() => onSelectBook(book)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onSelectBook(book);
-                          }
-                        }}
-                        className={`group relative w-[134px] sm:w-[146px] lg:w-auto shrink-0 snap-start vector-card p-2.5 flex flex-col justify-between gap-2 cursor-pointer min-w-0 ${
-                          isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
+                        className={`relative w-full aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] transition-shadow duration-150 ${
+                          isActive
+                            ? 'ring-2 ring-[var(--brand)] ring-offset-2 ring-offset-[var(--bg)]'
+                            : ''
                         }`}
                       >
-                        {onQuickRead && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onQuickRead(book);
-                            }}
-                            title={t.home.readNow}
-                            aria-label={`${t.home.readNow}: ${book.title}`}
-                            className="touch-press absolute top-2 right-2 z-10 w-6 h-6 vector-dock-control inline-flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                          >
-                            <BookOpen className="w-3 h-3" aria-hidden="true" />
-                          </button>
-                        )}
-
-                        <div className="flex flex-col items-center my-1">
-                          <div className="w-14 sm:w-16 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
-                            <BookCoverVisual book={book} size="sm" />
-                          </div>
-                          <div
-                            aria-hidden="true"
-                            className="w-4/5 h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/80 to-transparent mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.16)]"
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-0.5 min-w-0">
-                          <h3
-                            className={`text-xs font-semibold line-clamp-1 leading-snug transition-colors ${
-                              isActive
-                                ? 'text-[var(--brand)]'
-                                : 'text-[var(--ink)] group-hover:text-[var(--brand)]'
-                            }`}
-                          >
-                            {book.title}
-                          </h3>
-                          <p className="text-[10px] text-[var(--text-muted)] truncate">
-                            {book.author || t.book.unknownAuthor}
-                          </p>
-                        </div>
+                        <BookCoverVisual book={book} size="md" />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 via-black/28 to-transparent z-10"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute bottom-1.5 left-2 z-20 font-display font-extrabold text-2xl sm:text-3xl leading-none tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] tabular-nums select-none"
+                        >
+                          {formatNumber(rankNum)}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
+
+                      <div className="flex flex-col gap-0.5 min-w-0 px-0.5">
+                        <h3
+                          className={`text-xs font-semibold line-clamp-2 leading-snug transition-colors ${
+                            isActive
+                              ? 'text-[var(--brand)]'
+                              : 'text-[var(--ink)] group-hover:text-[var(--brand)]'
+                          }`}
+                        >
+                          {book.title}
+                        </h3>
+                        <p className="text-[11px] text-[var(--text-muted)] truncate">
+                          {book.author || t.book.unknownAuthor}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -592,7 +638,40 @@ const TrendingShowcase: React.FC<{
   );
 });
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({
+const ScrollToTopButton: React.FC<{ label: string }> = React.memo(({ label }) => {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        setVisible(window.scrollY > 420);
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      aria-label={label}
+      title={label}
+      className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 vector-dock-control flex items-center justify-center animate-scale-in cursor-pointer"
+    >
+      <ArrowUp className="w-4 h-4" aria-hidden="true" />
+    </button>
+  );
+});
+
+export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   onSelectBook,
   onQuickRead,
   onNavigateToCategory,
@@ -646,9 +725,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>(initialCollections);
   const [featuredAuthors, setFeaturedAuthors] = useState<AuthorSummary[]>(initialAuthors);
 
-  // Scroll affordance
-  const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
-
   // Folded Continue Reading strip (collapsed by default)
   const [continueExpanded, setContinueExpanded] = useState<boolean>(() => {
     try {
@@ -673,23 +749,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => {
       mountedRef.current = false;
     };
-  }, []);
-
-  useEffect(() => {
-    let ticking = false;
-    const onScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(() => {
-        if (mountedRef.current) {
-          setShowScrollTop(window.scrollY > 420);
-        }
-        ticking = false;
-      });
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   const trendingCountRef = useRef(trendingBooks.length);
@@ -901,7 +960,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return { groups, standalone };
   }, [allCategories]);
 
-  const handleResumeContinueItem = (item: ContinueReadingItem) => {
+  const handleResumeContinueItem = useCallback((item: ContinueReadingItem) => {
     const bookProxy: Book = {
       id: item.book_id,
       title: item.title,
@@ -929,7 +988,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
     if (onQuickRead) onQuickRead(bookProxy);
     else onSelectBook(bookProxy);
-  };
+  }, [onQuickRead, onSelectBook]);
+
+  const handleSelectCollection = useCallback((c: BookCollection) => {
+    window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
+  }, []);
 
   const firstContinueItem = continueItems[0] || null;
   const firstContinuePct =
@@ -947,7 +1010,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           trendingError={trendingError}
           onRetry={loadTrending}
           onSelectBook={onSelectBook}
-          onQuickRead={onQuickRead}
         />
 
         {/* ═════════════════════════════════════════════════════════════
@@ -1200,7 +1262,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             <img
                               src={req.cover_url}
                               alt={req.title}
+                              width={28}
+                              height={42}
                               loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -1406,9 +1471,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <CollectionCard
                   key={coll.id}
                   collection={coll}
-                  onSelect={(c) => {
-                    window.location.hash = `#/collection/${encodeURIComponent(c.slug || c.id)}`;
-                  }}
+                  onSelect={handleSelectCollection}
                 />
               ))}
             </div>
@@ -1463,8 +1526,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <img
                         src={item.avatar_url}
                         alt={item.name}
+                        width={48}
+                        height={48}
                         className="w-full h-full object-cover"
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <span>{item.name.charAt(0).toUpperCase()}</span>
@@ -1486,18 +1552,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       </div>
 
-      {/* Scroll-to-Top Frosted Dock Orb */}
-      {showScrollTop && (
-        <button
-          type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          aria-label={t.home.backToTop}
-          title={t.home.backToTop}
-          className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-30 w-10 h-10 vector-dock-control flex items-center justify-center animate-scale-in cursor-pointer"
-        >
-          <ArrowUp className="w-4 h-4" aria-hidden="true" />
-        </button>
-      )}
+      {/* Scroll-to-Top Frosted Dock Orb (isolated state so scrolling never re-renders HomeScreen) */}
+      <ScrollToTopButton label={t.home.backToTop} />
     </div>
   );
-};
+});

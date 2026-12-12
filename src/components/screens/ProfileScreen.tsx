@@ -11,7 +11,6 @@ import {
   Bell,
   BookOpen,
   Camera,
-  Check,
   ChevronRight,
   Edit3,
   ExternalLink,
@@ -37,7 +36,6 @@ import {
 } from '../ui/CreatorHeroCard';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
-import { useTheme } from '../../context/ThemeContext';
 import {
   supabase,
   getUserUploadedBooks,
@@ -67,7 +65,7 @@ import { BookCoverVisual } from '../ui/BookCard';
 import { CollectionCard } from '../ui/CollectionCard';
 import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
-import { PWAInstallButton } from '../ui/PWAInstallButton';
+import { BrowserSettingsPanel } from './BrowserSettingsPanel';
 import type { ImageEditorResult } from '../../utils/image';
 import type {
   Book,
@@ -114,15 +112,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
     refreshProfile,
   } = useAuth();
 
-  const { t, lang, setLang, formatNumber, formatDate, formatFileSize } = useI18n();
-  const {
-    themeMode,
-    setThemeMode,
-    bengaliDigits,
-    toggleBengaliDigits,
-    palette,
-    setPalette,
-  } = useTheme();
+  const { t, lang, formatNumber, formatDate, formatFileSize } = useI18n();
 
   // Channel Tab
   const [channelTab, setChannelTab] = useState<ChannelTab>('home');
@@ -979,154 +969,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
       ? (lang === 'bn' ? 'কিউরেটর' : 'Curator')
       : t.profile.userBadge;
 
-  const paletteOptions: Array<{ id: 'teal' | 'indigo' | 'crimson' | 'amber'; label: string; swatch: string }> = [
-    { id: 'teal', label: lang === 'bn' ? 'বন-টিয়াল' : 'Forest Teal', swatch: '#0F5E54' },
-    { id: 'indigo', label: lang === 'bn' ? 'ইন্ডিগো' : 'Indigo', swatch: '#364FC7' },
-    { id: 'crimson', label: lang === 'bn' ? 'ক্রিমসন' : 'Crimson', swatch: '#9F1239' },
-    { id: 'amber', label: lang === 'bn' ? 'অ্যাম্বার' : 'Amber', swatch: '#B45309' },
-  ];
-
-  const renderPreferencesPanel = () => (
-    <section
-      aria-label={t.profile.preferences}
-      className="flex flex-col"
-    >
-      <div className="pb-3 border-b border-[var(--line-subtle)] flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-          {lang === 'bn' ? 'পঠন ও ইন্টারফেস' : 'Reading & Appearance'}
-        </h2>
-      </div>
-
-      <div className="divide-y divide-[var(--line-subtle)]">
-        {/* Language */}
-        <div className="py-3.5 flex items-center justify-between gap-3">
-          <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
-            {t.profile.language}
-          </span>
-
-          <div className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] text-xs font-medium shrink-0">
-            <button
-              type="button"
-              onClick={() => setLang('bn')}
-              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                lang === 'bn'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              বাংলা
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                lang === 'en'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              English
-            </button>
-          </div>
-        </div>
-
-        {/* Theme Mode */}
-        <div className="py-3.5 flex items-center justify-between gap-3 flex-wrap">
-          <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
-            {t.profile.themeMode}
-          </span>
-
-          <div className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)]/75 border border-[var(--line)] text-xs font-medium shrink-0 max-w-full">
-            <button
-              type="button"
-              onClick={() => setThemeMode('system')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                themeMode === 'system'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.profile.systemTheme}
-            </button>
-            <button
-              type="button"
-              onClick={() => setThemeMode('light')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                themeMode === 'light'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.profile.lightTheme}
-            </button>
-            <button
-              type="button"
-              onClick={() => setThemeMode('dark')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                themeMode === 'dark'
-                  ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {t.profile.darkTheme}
-            </button>
-          </div>
-        </div>
-
-        {/* Brand Palette */}
-        <div className="py-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs sm:text-sm font-medium text-[var(--ink)]">
-              {lang === 'bn' ? 'অ্যাকসেন্ট রঙ' : 'Accent Palette'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {paletteOptions.map((p) => {
-              const active = palette === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPalette(p.id)}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer border ${
-                    active
-                      ? 'bg-[var(--brand-50)] text-[var(--brand)] border-[var(--brand)]/40 font-semibold'
-                      : 'bg-[var(--surface-subtle)]/70 border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: p.swatch }}
-                    />
-                    <span className="truncate">{p.label}</span>
-                  </span>
-                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Bengali Numerals */}
-        {lang === 'bn' && (
-          <div className="py-2">
-            <Switch
-              label={t.profile.bengaliDigits}
-              description={lang === 'bn' ? 'সংখ্যা ও তারিখ বাংলা অঙ্কে দেখুন' : 'Display counts and dates in Bengali numerals'}
-              checked={bengaliDigits}
-              onChange={() => toggleBengaliDigits()}
-            />
-          </div>
-        )}
-
-        {/* PWA Install Row */}
-        <PWAInstallButton variant="card" />
-      </div>
-    </section>
-  );
-
   const channelTabs: Array<{
     id: ChannelTab;
     label: string;
@@ -1247,13 +1089,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
           <BookOpeningLoader size="md" />
         </div>
       ) : !user ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start max-w-4xl mx-auto w-full my-2 min-w-0">
-          <section className="lg:col-span-7 min-w-0 py-4 sm:py-6 flex flex-col items-start text-left gap-5">
-            <h1 className="text-2xl sm:text-3xl font-bold font-display text-[var(--ink)] tracking-tight">
-              {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
-            </h1>
+        <div className="w-full max-w-5xl mx-auto flex flex-col gap-6 my-1 min-w-0">
+          <section className="vector-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col gap-1 min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold font-display text-[var(--ink)] tracking-tight">
+                {lang === 'bn' ? 'আপনার পাঠক চ্যানেলে প্রবেশ করুন' : 'Sign in to your reader channel'}
+              </h1>
+              <p className="text-xs sm:text-sm text-[var(--muted)]">
+                {t.settings.guestAccountDesc}
+              </p>
+            </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Button variant="primary" size="md" onClick={() => openAuthModal('signin')}>
                 {t.profile.login}
               </Button>
@@ -1263,7 +1110,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             </div>
           </section>
 
-          <div className="lg:col-span-5 min-w-0 w-full">{renderPreferencesPanel()}</div>
+          <BrowserSettingsPanel
+            user={null}
+            isAdminOrMod={false}
+            unreadCount={0}
+            pendingBooksCount={0}
+            onOpenNotifications={handleOpenNotifications}
+            onOpenEditProfile={() => setIsEditModalOpen(true)}
+            onRequestSignOut={() => setPendingSignOut(true)}
+            onOpenAuthModal={openAuthModal}
+          />
         </div>
       ) : (
         <>
@@ -2508,115 +2364,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             )}
 
             {/* --------------------------------------------------------------- */}
-            {/* TAB: SETTINGS (Preferences, Studio & Account Actions)           */}
+            {/* TAB: SETTINGS (Browser-Style Preferences, Appearance & Account) */}
             {/* --------------------------------------------------------------- */}
             {channelTab === 'settings' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start min-w-0 animate-fade-in">
-                <div className="lg:col-span-7 min-w-0">{renderPreferencesPanel()}</div>
-
-                <aside className="lg:col-span-5 min-w-0 flex flex-col gap-6">
-                  {isAdminOrMod && (
-                    <a
-                      href="#/admin"
-                      className="group px-5 py-4 rounded-xl bg-neutral-900 text-white dark:bg-[#17191D] flex items-center justify-between gap-4 hover:opacity-95 transition-opacity"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <ShieldCheck className="w-6 h-6 text-amber-400 shrink-0" />
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-sm font-bold font-display text-white group-hover:text-amber-300 transition-colors truncate">
-                            {lang === 'bn' ? 'মডারেশন প্যানেল' : 'Moderation Console'}
-                          </span>
-                          <span className="text-xs text-neutral-400 truncate">
-                            {formatNumber(pendingBooksCount)} {lang === 'bn' ? 'অপেক্ষমাণ' : 'pending'}
-                          </span>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" />
-                    </a>
-                  )}
-
-                  <section
-                    aria-label={lang === 'bn' ? 'অ্যাকাউন্ট পরিচালনা' : 'Account Actions'}
-                    className="flex flex-col"
-                  >
-                    <div className="pb-3 border-b border-[var(--line-subtle)]">
-                      <h2 className="text-sm font-bold font-display text-[var(--ink)]">
-                        {lang === 'bn' ? 'অ্যাকাউন্ট' : 'Account'}
-                      </h2>
-                      {user.email && (
-                        <p className="text-xs text-[var(--text-muted)] font-mono truncate mt-0.5">
-                          {user.email}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="divide-y divide-[var(--line-subtle)]">
-                      <button
-                        type="button"
-                        onClick={handleOpenNotifications}
-                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <Bell className="w-4 h-4 text-[var(--muted)]" />
-                          <span>{lang === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}</span>
-                        </span>
-                        <span className="flex items-center gap-2 tabular-nums">
-                          {unreadCount > 0 && (
-                            <span className="text-xs font-bold text-[var(--brand)]">
-                              {formatNumber(unreadCount)} {lang === 'bn' ? 'নতুন' : 'unread'}
-                            </span>
-                          )}
-                          <ChevronRight className="w-4 h-4 text-[var(--muted)]" />
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setIsEditModalOpen(true)}
-                        className="group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)]/55 transition-colors cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[var(--ink)]">
-                          <SlidersHorizontal className="w-4 h-4 text-[var(--muted)]" />
-                          <span>{t.profile.customizeChannel}</span>
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-[var(--muted)]" />
-                      </button>
-
-                      {(() => {
-                        const signOutArmed = isArmed('profile-sign-out');
-                        return (
-                          <button
-                            type="button"
-                            onClick={() => triggerDouble('profile-sign-out', () => setPendingSignOut(true))}
-                            onDoubleClick={() => onDoubleTrigger('profile-sign-out', () => setPendingSignOut(true))}
-                            title={
-                              lang === 'bn'
-                                ? 'সাইন আউট করতে ডাবল ক্লিক করুন'
-                                : 'Double-click to sign out'
-                            }
-                            className={`group w-full px-2 -mx-2 py-3.5 rounded-lg flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                              signOutArmed
-                                ? 'bg-[var(--danger)] text-white'
-                                : 'hover:bg-[var(--danger-bg)]/65 text-[var(--danger)]'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
-                              <LogOut className="w-4 h-4" />
-                              <span>
-                                {signOutArmed
-                                  ? lang === 'bn'
-                                    ? 'নিশ্চিত করতে আবার ক্লিক করুন'
-                                    : 'Click again to sign out'
-                                  : t.profile.logout}
-                              </span>
-                            </span>
-                          </button>
-                        );
-                      })()}
-                    </div>
-                  </section>
-                </aside>
-              </div>
+              <BrowserSettingsPanel
+                user={user}
+                roleLabel={roleLabel}
+                isAdminOrMod={isAdminOrMod}
+                unreadCount={unreadCount}
+                pendingBooksCount={pendingBooksCount}
+                onOpenNotifications={handleOpenNotifications}
+                onOpenEditProfile={() => setIsEditModalOpen(true)}
+                onRequestSignOut={() => setPendingSignOut(true)}
+                onOpenAuthModal={openAuthModal}
+              />
             )}
           </div>
         </>

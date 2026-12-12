@@ -265,7 +265,7 @@ export const AuthModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-backdrop-in"
     >
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={closeAuthModal} />
@@ -306,10 +306,10 @@ export const AuthModal: React.FC = () => {
 
         {/* Minimal One-Way Progress Hairline */}
         {step !== 'forgot' && (
-          <div className="h-[2px] w-full bg-[var(--line)]/50">
+          <div className="h-[2px] w-full bg-[var(--line)]/50 overflow-hidden">
             <div
-              className={`h-full bg-[var(--brand)] transition-all duration-300 ease-out ${
-                step === 'entry' ? 'w-1/2' : 'w-full'
+              className={`h-full w-full origin-left bg-[var(--brand)] transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                step === 'entry' ? 'scale-x-50' : 'scale-x-100'
               }`}
             />
           </div>

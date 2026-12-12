@@ -11,6 +11,7 @@ import { PWAInstallButton } from '../ui/PWAInstallButton';
 
 interface HeaderProps {
   currentTab?: string;
+  hidden?: boolean;
   onNavigate: (tab: string) => void;
   onSelectBook?: (book: Book) => void;
   onQuickRead?: (book: Book) => void;
@@ -40,7 +41,9 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   );
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
+  currentTab,
+  hidden = false,
   onNavigate,
   onSelectBook,
   onQuickRead,
@@ -74,7 +77,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const brandName = siteSettings.site_name?.trim() || t.app.name;
   const brandLogoUrl = siteSettings.site_logo_url?.trim() || '';
-  const brandTagline = siteSettings.site_tagline?.trim() || '';
   const showCustomLogo = Boolean(brandLogoUrl) && !logoLoadError;
   const showBrandTitle = !(siteSettings.site_hide_title && showCustomLogo);
 
@@ -220,81 +222,118 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const showLivePanel = isSearchOpen && spotlightQuery.trim().length > 0;
+  const chromeHidden = hidden && !isSearchOpen;
 
   return (
-    <header className="sticky top-0 left-0 right-0 z-30 h-14 sm:h-16 bg-[var(--bg)]/84 backdrop-blur-xl border-b border-[var(--line-subtle)]">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-        {/* Left Zone: Brand Identity (Logo / Monogram + Brand Name) */}
-        <button
-          type="button"
-          onClick={() => onNavigate('home')}
-          aria-label={brandName}
-          title={brandName}
-          className={`group touch-press min-h-[44px] min-w-0 items-center gap-2.5 rounded-xl pr-2 -ml-1 pl-1 transition-opacity hover:opacity-85 cursor-pointer ${
-            isSearchOpen ? 'hidden sm:inline-flex' : 'inline-flex'
+    <header className="sticky top-0 left-0 right-0 z-30 h-14 sm:h-16 pointer-events-none">
+      {/* Ultra-clean feather scrim (no heavy full-width bar/border), hides smoothly on scroll */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 will-change-transform bg-gradient-to-b from-[var(--bg)]/88 via-[var(--bg)]/48 to-transparent transition-[transform,opacity] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          chromeHidden ? '-translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+        }`}
+      />
+
+      <div className="relative z-10 max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+        {/* Left Zone: Persistent Circular B Emblem + Scroll-away Single-Line Brand */}
+        <div
+          className={`min-w-0 items-center gap-2.5 ${
+            isSearchOpen ? 'hidden sm:flex' : 'flex'
           }`}
         >
-          {showCustomLogo ? (
-            <img
-              src={brandLogoUrl}
-              alt={brandName}
-              onError={() => setLogoLoadError(true)}
-              className="h-8 sm:h-9 w-auto max-w-[148px] object-contain rounded-lg shrink-0"
-            />
-          ) : (
-            <BrandLogo
-              variant="mark"
-              title={brandName}
-              className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow-[0_2px_6px_rgba(18,59,255,0.2)] transition-transform duration-200 group-hover:scale-105"
-            />
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (currentTab === 'home' && window.scrollY > 40) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } else {
+                onNavigate('home');
+              }
+            }}
+            aria-label={brandName}
+            title={brandName}
+            className="pointer-events-auto group touch-press w-10 h-10 sm:w-11 sm:h-11 liquid-glass-orb flex items-center justify-center shrink-0 cursor-pointer overflow-hidden"
+          >
+            {showCustomLogo ? (
+              <img
+                src={brandLogoUrl}
+                alt={brandName}
+                decoding="async"
+                onError={() => setLogoLoadError(true)}
+                className="w-6 h-6 sm:w-7 sm:h-7 object-contain rounded-full shrink-0"
+              />
+            ) : (
+              <BrandLogo
+                variant="mark"
+                title={brandName}
+                className="w-[22px] h-[22px] sm:w-6 sm:h-6 shrink-0 drop-shadow-[0_1px_4px_rgba(18,59,255,0.22)] transition-transform duration-150 group-hover:scale-105"
+              />
+            )}
+          </button>
 
           {showBrandTitle && (
-            <span className="flex flex-col text-left min-w-0 leading-tight">
-              <span className="font-display font-bold text-[15px] sm:text-base tracking-tight text-[var(--ink)] truncate">
-                {brandName}
-              </span>
-              {brandTagline && (
-                <span className="hidden sm:block text-[11px] font-medium text-[var(--muted)] truncate">
-                  {brandTagline}
-                </span>
-              )}
-            </span>
-          )}
-        </button>
-
-        {/* Right Zone: Standalone Refresh + PWA Install Orb + Right-Anchored Search Trigger / Expanding Frosted Dock Bar */}
-        <div
-          ref={searchBoxRef}
-          className={`relative flex items-center justify-end gap-2 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isSearchOpen ? 'w-full sm:w-[360px] md:w-[430px]' : 'shrink-0'
-          }`}
-        >
-          {!isSearchOpen && isInstalled && onRefreshApp && (
             <button
               type="button"
-              disabled={isRefreshing}
-              onClick={async () => {
-                if (isRefreshing) return;
-                setIsRefreshing(true);
-                try {
-                  await onRefreshApp();
-                } finally {
-                  window.setTimeout(() => setIsRefreshing(false), 320);
-                }
-              }}
-              aria-label={lang === 'bn' ? 'অ্যাপ রিফ্রেশ করুন' : 'Refresh app'}
-              title={lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
-              className="touch-press w-10 h-10 sm:w-11 sm:h-11 vector-dock-control flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+              onClick={() => onNavigate('home')}
+              tabIndex={chromeHidden ? -1 : 0}
+              aria-hidden={chromeHidden}
+              className={`flex items-center text-left min-w-0 cursor-pointer transition-[transform,opacity] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                chromeHidden
+                  ? '-translate-y-2.5 opacity-0 pointer-events-none'
+                  : 'translate-y-0 opacity-100 pointer-events-auto hover:opacity-80'
+              }`}
             >
-              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[var(--brand)]' : ''}`} aria-hidden="true" />
+              <span className="font-display font-bold text-[15px] sm:text-base tracking-tight text-[var(--ink)] whitespace-nowrap truncate">
+                {brandName}
+              </span>
             </button>
           )}
-          {!isSearchOpen && <PWAInstallButton variant="header" />}
+        </div>
+
+        {/* Right Zone: Scroll-away Secondary Actions + Persistent Circular Search Orb */}
+        <div
+          ref={searchBoxRef}
+          className={`relative flex items-center justify-end gap-2 ${
+            isSearchOpen ? 'w-full sm:w-[360px] md:w-[430px] pointer-events-auto' : 'shrink-0'
+          }`}
+        >
+          {!isSearchOpen && (
+            <div
+              aria-hidden={chromeHidden}
+              className={`flex items-center gap-2 transition-[transform,opacity] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                chromeHidden
+                  ? '-translate-y-2.5 opacity-0 pointer-events-none'
+                  : 'translate-y-0 opacity-100 pointer-events-auto'
+              }`}
+            >
+              {isInstalled && onRefreshApp && (
+                <button
+                  type="button"
+                  disabled={isRefreshing || chromeHidden}
+                  tabIndex={chromeHidden ? -1 : 0}
+                  onClick={async () => {
+                    if (isRefreshing) return;
+                    setIsRefreshing(true);
+                    try {
+                      await onRefreshApp();
+                    } finally {
+                      window.setTimeout(() => setIsRefreshing(false), 320);
+                    }
+                  }}
+                  aria-label={lang === 'bn' ? 'অ্যাপ রিফ্রেশ করুন' : 'Refresh app'}
+                  title={lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
+                  className="touch-press w-10 h-10 sm:w-11 sm:h-11 liquid-glass-orb flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[var(--brand)]' : ''}`} aria-hidden="true" />
+                </button>
+              )}
+              <PWAInstallButton variant="header" />
+            </div>
+          )}
           {isSearchOpen ? (
             <form
               onSubmit={handleSpotlightSubmit}
-              className="relative overflow-hidden flex items-center gap-1 w-full min-w-0 p-1 vector-dock-inline animate-fade-in"
+              className="pointer-events-auto relative overflow-hidden flex items-center gap-1 w-full min-w-0 p-1 rounded-full liquid-glass-bar animate-scale-in"
               role="search"
             >
               {/* Concentric keystroke ripple rings centered around the search icon */}
@@ -369,7 +408,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setIsSearchOpen(true)}
               aria-label={t.home.heroSearchPlaceholder}
               title={t.home.heroSearchPlaceholder}
-              className="group touch-press w-10 h-10 sm:w-11 sm:h-11 vector-dock-control flex items-center justify-center shrink-0 cursor-pointer"
+              className="pointer-events-auto group touch-press w-10 h-10 sm:w-11 sm:h-11 liquid-glass-orb flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Search className="w-[18px] h-[18px]" aria-hidden="true" />
             </button>
@@ -380,7 +419,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div
               role="listbox"
               aria-label={t.nav.browse}
-              className="fixed inset-x-3 top-[60px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-[calc(100%+10px)] sm:w-[400px] md:w-[440px] z-50 rounded-2xl backdrop-blur-xl bg-[var(--surface)]/92 dark:bg-[#141716]/94 border border-black/10 dark:border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_52px_rgba(0,0,0,0.65)] overflow-hidden animate-fade-in"
+              className="fixed inset-x-3 top-[60px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-[calc(100%+10px)] sm:w-[400px] md:w-[440px] z-50 rounded-2xl backdrop-blur-md bg-[var(--surface)]/95 dark:bg-[#141716]/95 border border-black/10 dark:border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_52px_rgba(0,0,0,0.65)] overflow-hidden animate-fade-in"
             >
               <div className="max-h-[58vh] overflow-y-auto p-2 flex flex-col gap-1.5">
                 {isSearching && liveResults.length === 0 ? (
@@ -528,4 +567,4 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+});

@@ -19,7 +19,7 @@ interface BookCoverVisualProps {
   className?: string;
 }
 
-export const BookCoverVisual: React.FC<BookCoverVisualProps> = ({
+export const BookCoverVisual: React.FC<BookCoverVisualProps> = React.memo(({
   book,
   size = 'md',
   priority = false,
@@ -37,12 +37,19 @@ export const BookCoverVisual: React.FC<BookCoverVisualProps> = ({
   const edition = BOOK_EDITIONS[hash % BOOK_EDITIONS.length];
 
   if (book.cover_url && !imgFailed) {
+    const imgSizes =
+      size === 'lg'
+        ? '(min-width: 1024px) 300px, (min-width: 640px) 235px, 182px'
+        : size === 'sm'
+          ? '64px'
+          : '(min-width: 1024px) 240px, (min-width: 640px) 30vw, 45vw';
     return (
       <img
         src={book.cover_url}
         alt={book.title}
         width={400}
         height={600}
+        sizes={imgSizes}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
@@ -97,7 +104,7 @@ export const BookCoverVisual: React.FC<BookCoverVisualProps> = ({
       </div>
     </div>
   );
-};
+});
 
 interface BookCardProps {
   book: Book;
@@ -106,16 +113,12 @@ interface BookCardProps {
   priority?: boolean;
 }
 
-const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, priority = false }) => {
+const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, priority = false }) => {
   const { t, formatNumber } = useI18n();
 
   const warmDetail = () => {
     import('../screens/BookDetailScreen');
     prefetchBookDetail(book);
-  };
-
-  const warmReader = () => {
-    import('../screens/PdfReaderScreen').catch(() => {});
   };
 
   return (
@@ -160,23 +163,6 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           >
             <span>{t.book.pendingWarning}</span>
           </div>
-        )}
-
-        {onQuickRead && book.status !== 'pending' && (
-          <button
-            type="button"
-            onMouseEnter={warmReader}
-            onTouchStart={warmReader}
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickRead(book);
-            }}
-            title={t.book.readOnline}
-            aria-label={`${t.book.readOnline}: ${book.title}`}
-            className="touch-press absolute bottom-2 right-2 z-20 w-8 h-8 vector-dock-control flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4" aria-hidden="true" />
-          </button>
         )}
       </div>
 

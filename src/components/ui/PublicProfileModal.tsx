@@ -986,7 +986,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="channel-profile-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-xs animate-backdrop-in"
       onClick={onClose}
     >
       <div

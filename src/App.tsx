@@ -6,12 +6,13 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider, useI18n } from './context/I18nContext';
-import { ThemeProvider } from './context/ThemeContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
 import { PullToRefresh } from './components/ui/PullToRefresh';
+import { useScrollNavVisibility } from './hooks/useScrollNavVisibility';
 import { READER_THEMES, readSavedReaderTheme } from './components/reader/types';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
@@ -274,6 +275,7 @@ function parseInitialRoute(): {
 function MainApp() {
   const { user, isAdminOrMod, openAuthModal, isAuthModalOpen, isLoading: authLoading } = useAuth();
   const { t, lang } = useI18n();
+  const { autoHideNav } = useTheme();
 
   const initialRoute = useRef(parseInitialRoute()).current;
 
@@ -291,6 +293,10 @@ function MainApp() {
   const [uploadTitle, setUploadTitle] = useState<string | null>(initialRoute.uploadTitle);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [refreshEpoch, setRefreshEpoch] = useState<number>(0);
+  const navHidden = useScrollNavVisibility({
+    disabled: !autoHideNav || Boolean(readingBook) || isAuthModalOpen,
+    resetKey: `${currentTab}:${selectedBook?.id || ''}:${refreshEpoch}`,
+  });
   const [announcement, setAnnouncement] = useState<Announcement | null>(
     () => peekCached<Announcement | null>('announcement') ?? null
   );
@@ -317,6 +323,14 @@ function MainApp() {
       : initialHashNorm
   );
   const pendingBookRouteRef = useRef<{ type: 'book' | 'read'; id: string } | null>(null);
+
+  const metaNodesRef = useRef<{
+    canonical?: HTMLLinkElement | null;
+    ogUrl?: Element | null;
+    ogTitle?: Element | null;
+    ogDesc?: Element | null;
+    desc?: Element | null;
+  } | null>(null);
 
   // Keep browser tab title, canonical URL, and OpenGraph meta strictly synced with active route
   useEffect(() => {
@@ -351,17 +365,27 @@ function MainApp() {
 
     document.title = nextTitle;
     const canonicalHref = `${window.location.origin}${canonicalPath}`;
-    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    if (!canonicalEl) {
-      canonicalEl = document.createElement('link');
-      canonicalEl.rel = 'canonical';
-      document.head.appendChild(canonicalEl);
+    if (!metaNodesRef.current) {
+      let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonicalEl) {
+        canonicalEl = document.createElement('link');
+        canonicalEl.rel = 'canonical';
+        document.head.appendChild(canonicalEl);
+      }
+      metaNodesRef.current = {
+        canonical: canonicalEl,
+        ogUrl: document.querySelector('meta[property="og:url"]'),
+        ogTitle: document.querySelector('meta[property="og:title"]'),
+        ogDesc: document.querySelector('meta[property="og:description"]'),
+        desc: document.querySelector('meta[name="description"]'),
+      };
     }
-    canonicalEl.href = canonicalHref;
-    document.querySelector('meta[property="og:url"]')?.setAttribute('content', canonicalHref);
-    document.querySelector('meta[property="og:title"]')?.setAttribute('content', nextTitle);
-    document.querySelector('meta[property="og:description"]')?.setAttribute('content', nextDescription);
-    document.querySelector('meta[name="description"]')?.setAttribute('content', nextDescription);
+    const m = metaNodesRef.current;
+    if (m.canonical) m.canonical.href = canonicalHref;
+    m.ogUrl?.setAttribute('content', canonicalHref);
+    m.ogTitle?.setAttribute('content', nextTitle);
+    m.ogDesc?.setAttribute('content', nextDescription);
+    m.desc?.setAttribute('content', nextDescription);
   }, [readingBook, selectedBook, currentTab, activeAuthorName, activeCollectionKey, activePublicProfileKey, t, lang]);
 
   // Idle warm-up of primary light screens (keep pdfjs-dist deferred until user opens or hovers a book)
@@ -803,7 +827,10 @@ function MainApp() {
     }
   }, []);
 
-  const handleBackFromBook = () => {
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
+
+  const handleBackFromBook = useCallback(() => {
     readingBookRef.current = null;
     setReadingBook(null);
     readerPlaylistRef.current = null;
@@ -815,25 +842,27 @@ function MainApp() {
       !safeTarget ||
       safeTarget.toLowerCase().startsWith('#/book/') ||
       safeTarget.toLowerCase().startsWith('#/read/');
-    const fallbackTabHash = `#/${currentTab === 'home' ? '' : currentTab}`;
+    const curTab = currentTabRef.current;
+    const fallbackTabHash = `#/${curTab === 'home' ? '' : curTab}`;
     const targetHash = isUnsafeTarget ? fallbackTabHash : safeTarget;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
-  };
+  }, []);
 
-  const handleNavigateToCategory = (cat: string) => {
+  const handleNavigateToCategory = useCallback((cat: string) => {
     setBrowseCategory(cat);
     selectedBookRef.current = null;
     setSelectedBook(null);
     setCurrentTab('browse');
     window.location.hash = cat ? `#/browse?cat=${encodeURIComponent(cat)}` : '#/browse';
     window.scrollTo({ top: 0, behavior: 'auto' });
-  };
+  }, []);
 
-  const handleTabChange = (tab: string) => {
-    if (tab === 'admin' && !isAdminOrMod) {
-      if (!user) openAuthModal('signin');
+  const handleTabChange = useCallback((tab: string) => {
+    const { user: curUser, isAdminOrMod: curAdmin } = authRef.current;
+    if (tab === 'admin' && !curAdmin) {
+      if (!curUser) openAuthModal('signin');
       return;
     }
 
@@ -859,13 +888,55 @@ function MainApp() {
       setUploadAuthor(null);
       setUploadTitle(null);
     }
-    if (tab === 'home' && currentTab === 'home') {
+    if (tab === 'home' && currentTabRef.current === 'home') {
       emitBooksChanged();
     }
     setCurrentTab(tab as AppTab);
     window.location.hash = `#/${tab === 'home' ? '' : tab}`;
     window.scrollTo({ top: 0, behavior: 'auto' });
-  };
+  }, [openAuthModal]);
+
+  const handleNavigateToBrowse = useCallback(() => handleTabChange('browse'), [handleTabChange]);
+  const handleNavigateToAuthors = useCallback(() => handleTabChange('authors'), [handleTabChange]);
+  const handleNavigateToLibrary = useCallback(() => handleTabChange('library'), [handleTabChange]);
+  const handleSelectAuthorHash = useCallback((authorName: string) => {
+    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
+  }, []);
+  const handleUploadNewEdition = useCallback((parent: Book) => {
+    window.location.hash = `#/upload?editionOf=${encodeURIComponent(parent.id)}`;
+  }, []);
+  const handleSelectAuthorPage = useCallback((authorName: string) => {
+    setActiveAuthorName(authorName);
+    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
+  }, []);
+  const handleBackToAuthorsDirectory = useCallback(() => {
+    setActiveAuthorName(null);
+    window.location.hash = '#/authors';
+  }, []);
+  const handleUploadForAuthor = useCallback((authorName: string) => {
+    window.location.hash = `#/upload?author=${encodeURIComponent(authorName)}`;
+  }, []);
+  const handleOpenCollectionRoute = useCallback((key: string | null) => {
+    setActiveCollectionKey(key);
+    window.location.hash = key ? `#/collection/${encodeURIComponent(key)}` : '#/collections';
+  }, []);
+  const handleFulfillUpload = useCallback((req: { title?: string | null; author?: string | null }) => {
+    const params = new URLSearchParams();
+    if (req.title) params.set('title', req.title);
+    if (req.author) params.set('author', req.author);
+    const q = params.toString();
+    window.location.hash = q ? `#/upload?${q}` : '#/upload';
+  }, []);
+  const handleBackFromPublicProfile = useCallback(() => {
+    setActivePublicProfileKey(null);
+    const target = lastBeforePublicProfileHashRef.current || '#/';
+    const lower = target.toLowerCase();
+    if (lower.startsWith('#/u/') || lower.startsWith('#/user/') || lower.startsWith('#/read/')) {
+      handleTabChange('home');
+    } else {
+      window.location.hash = target;
+    }
+  }, [handleTabChange]);
 
   const handleAppRefresh = useCallback(async () => {
     clearAllClientCaches();
@@ -923,6 +994,7 @@ function MainApp() {
       {/* Top Navigation Bar */}
       <Header
         currentTab={selectedBook ? '' : currentTab}
+        hidden={autoHideNav && navHidden}
         onNavigate={handleTabChange}
         onSelectBook={handleSelectBook}
         onQuickRead={handleOpenReader}
@@ -943,33 +1015,27 @@ function MainApp() {
               <BookOpeningLoader size="md" />
             </div>
           ) : selectedBook ? (
-            <div className="min-w-0" key={`${selectedBook.id}:${refreshEpoch}`}>
+            <div className="min-w-0 animate-screen-in" key={`${selectedBook.id}:${refreshEpoch}`}>
               <BookDetailScreen
                 key={selectedBook.id}
                 book={selectedBook}
                 onBack={handleBackFromBook}
                 onSelectRelatedBook={handleSelectBook}
                 onReadBook={handleOpenReader}
-                onSelectAuthor={(authorName) => {
-                  window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
-                }}
-                onUploadNewEdition={(parent) => {
-                  window.location.hash = `#/upload?editionOf=${encodeURIComponent(parent.id)}`;
-                }}
+                onSelectAuthor={handleSelectAuthorHash}
+                onUploadNewEdition={handleUploadNewEdition}
               />
             </div>
           ) : (
-            <div className="min-w-0" key={`${currentTab}:${refreshEpoch}`}>
+            <div className="min-w-0 animate-screen-in" key={`${currentTab}:${refreshEpoch}`}>
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
                   onNavigateToCategory={handleNavigateToCategory}
-                  onNavigateToBrowse={() => handleTabChange('browse')}
-                  onSelectAuthor={(authorName) => {
-                    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
-                  }}
-                  onNavigateToAuthors={() => handleTabChange('authors')}
+                  onNavigateToBrowse={handleNavigateToBrowse}
+                  onSelectAuthor={handleSelectAuthorHash}
+                  onNavigateToAuthors={handleNavigateToAuthors}
                 />
               )}
               {currentTab === 'browse' && (
@@ -977,26 +1043,18 @@ function MainApp() {
                   initialCategory={browseCategory}
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
-                  onNavigateAuthors={() => handleTabChange('authors')}
+                  onNavigateAuthors={handleNavigateToAuthors}
                 />
               )}
               {currentTab === 'authors' && (
                 <AuthorsScreen
                   authorName={activeAuthorName}
-                  onSelectAuthor={(authorName: string) => {
-                    setActiveAuthorName(authorName);
-                    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
-                  }}
-                  onBackToDirectory={() => {
-                    setActiveAuthorName(null);
-                    window.location.hash = '#/authors';
-                  }}
-                  onBackToBrowse={() => handleTabChange('browse')}
+                  onSelectAuthor={handleSelectAuthorPage}
+                  onBackToDirectory={handleBackToAuthorsDirectory}
+                  onBackToBrowse={handleNavigateToBrowse}
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
-                  onUploadForAuthor={(authorName: string) => {
-                    window.location.hash = `#/upload?author=${encodeURIComponent(authorName)}`;
-                  }}
+                  onUploadForAuthor={handleUploadForAuthor}
                 />
               )}
               {currentTab === 'collections' && (
@@ -1004,24 +1062,13 @@ function MainApp() {
                   initialCollectionIdOrSlug={activeCollectionKey}
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
-                  onOpenCollectionRoute={(key) => {
-                    setActiveCollectionKey(key);
-                    window.location.hash = key
-                      ? `#/collection/${encodeURIComponent(key)}`
-                      : '#/collections';
-                  }}
+                  onOpenCollectionRoute={handleOpenCollectionRoute}
                 />
               )}
               {currentTab === 'demand' && (
                 <DemandScreen
                   onSelectBook={handleSelectBook}
-                  onFulfillUpload={(req) => {
-                    const params = new URLSearchParams();
-                    if (req.title) params.set('title', req.title);
-                    if (req.author) params.set('author', req.author);
-                    const q = params.toString();
-                    window.location.hash = q ? `#/upload?${q}` : '#/upload';
-                  }}
+                  onFulfillUpload={handleFulfillUpload}
                 />
               )}
               {currentTab === 'upload' && (
@@ -1030,7 +1077,7 @@ function MainApp() {
                   editionOfBookId={uploadEditionOf}
                   prefillAuthor={uploadAuthor}
                   prefillTitle={uploadTitle}
-                  onUploadSuccess={() => handleTabChange('library')}
+                  onUploadSuccess={handleNavigateToLibrary}
                   onViewBook={handleSelectBook}
                 />
               )}
@@ -1038,7 +1085,7 @@ function MainApp() {
                 <LibraryScreen
                   onSelectBook={handleSelectBook}
                   onQuickRead={handleOpenReader}
-                  onNavigateToBrowse={() => handleTabChange('browse')}
+                  onNavigateToBrowse={handleNavigateToBrowse}
                 />
               )}
               {currentTab === 'profile' && (
@@ -1048,16 +1095,7 @@ function MainApp() {
                 <PublicProfileScreen
                   profileKey={activePublicProfileKey}
                   onSelectBook={handleSelectBook}
-                  onBack={() => {
-                    setActivePublicProfileKey(null);
-                    const target = lastBeforePublicProfileHashRef.current || '#/';
-                    const lower = target.toLowerCase();
-                    if (lower.startsWith('#/u/') || lower.startsWith('#/user/') || lower.startsWith('#/read/')) {
-                      handleTabChange('home');
-                    } else {
-                      window.location.hash = target;
-                    }
-                  }}
+                  onBack={handleBackFromPublicProfile}
                 />
               )}
               {currentTab === 'admin' && <AdminScreen />}
@@ -1069,6 +1107,7 @@ function MainApp() {
       {/* Mobile Bottom Navigation */}
       <BottomNav
         currentTab={selectedBook ? '' : currentTab}
+        hidden={autoHideNav && navHidden}
         onNavigate={handleTabChange}
       />
 

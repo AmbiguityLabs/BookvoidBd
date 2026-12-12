@@ -4,7 +4,10 @@
 
 export type UserRole = 'user' | 'moderator' | 'admin';
 
-export type PaletteTheme = 'indigo' | 'crimson' | 'amber' | 'teal';
+export type PaletteTheme = 'indigo' | 'crimson' | 'amber' | 'teal' | 'cobalt' | 'plum';
+export type FontScaleMode = 'compact' | 'default' | 'comfortable';
+export type CornerStyleMode = 'sharp' | 'balanced' | 'rounded';
+export type SurfaceStyleMode = 'glass' | 'solid';
 
 export interface UserPreferences {
   theme?: 'light' | 'dark' | 'system';
@@ -15,6 +18,12 @@ export interface UserPreferences {
   banner_url?: string | null;
   author_photo_url?: string | null;
   use_avatar_as_author?: boolean;
+  show_nav_labels?: boolean;
+  auto_hide_nav?: boolean;
+  font_scale?: FontScaleMode;
+  corner_style?: CornerStyleMode;
+  surface_style?: SurfaceStyleMode;
+  reduce_motion?: boolean;
 }
 
 export interface Profile {

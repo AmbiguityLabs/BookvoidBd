@@ -346,10 +346,10 @@ export const ImageEditorModal: React.FC<ImageEditorModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xs animate-backdrop-in"
     >
       <div
-        className="w-full max-w-2xl bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+        className="w-full max-w-2xl bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - Clean & Minimal */}

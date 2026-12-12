@@ -9,20 +9,27 @@ interface PullToRefreshProps {
 const PULL_THRESHOLD = 68;
 const MAX_PULL_PX = 108;
 
+/**
+ * Zero-reflow ancestor check: avoids getComputedStyle() layout/style thrash on touchstart.
+ */
 function hasScrolledAncestor(target: EventTarget | null): boolean {
   let el = target instanceof HTMLElement ? target : null;
   while (el && el !== document.body && el !== document.documentElement) {
-    const style = window.getComputedStyle(el);
-    const overflowY = style.overflowY;
-    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollTop > 1) {
-      return true;
-    }
+    if (el.scrollTop > 1) return true;
     if (el.getAttribute('role') === 'dialog' || el.hasAttribute('data-no-ptr')) {
       return true;
     }
     el = el.parentElement;
   }
   return false;
+}
+
+function isStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
 }
 
 export const PullToRefresh: React.FC<PullToRefreshProps> = ({ disabled = false, onRefresh }) => {
@@ -36,110 +43,109 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({ disabled = false, 
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
 
-  const dragRef = useRef<{
-    active: boolean;
-    engaged: boolean;
-    startX: number;
-    startY: number;
-    pull: number;
-  } | null>(null);
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const isStandalone = () =>
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    let activeMoveCleanup: (() => void) | null = null;
+
+    const detachActiveListeners = () => {
+      if (activeMoveCleanup) {
+        activeMoveCleanup();
+        activeMoveCleanup = null;
+      }
+    };
 
     const onTouchStart = (e: TouchEvent) => {
+      // Standard browsers already provide native compositor-thread pull-to-refresh.
+      // Never register non-passive touchmove listeners unless inside standalone PWA at top of page.
+      if (!isStandaloneMode()) return;
       if (disabledRef.current || refreshingRef.current) return;
       if (e.touches.length !== 1) return;
       if (window.scrollY > 1) return;
       if (hasScrolledAncestor(e.target)) return;
 
-      const t = e.touches[0];
-      dragRef.current = {
-        active: true,
-        engaged: false,
-        startX: t.clientX,
-        startY: t.clientY,
-        pull: 0,
+      detachActiveListeners();
+
+      const t0 = e.touches[0];
+      const startX = t0.clientX;
+      const startY = t0.clientY;
+      let engaged = false;
+      let pull = 0;
+
+      const onTouchMove = (ev: TouchEvent) => {
+        if (disabledRef.current || refreshingRef.current || ev.touches.length !== 1 || window.scrollY > 1) {
+          detachActiveListeners();
+          setPullPx(0);
+          return;
+        }
+
+        const t = ev.touches[0];
+        const dx = t.clientX - startX;
+        const dy = t.clientY - startY;
+
+        if (!engaged) {
+          // User is swiping horizontally or scrolling down the page -> release immediately
+          if (dy <= -4 || (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6)) {
+            detachActiveListeners();
+            return;
+          }
+          if (dy < 10) return;
+          engaged = true;
+        }
+
+        if (dy <= 0) {
+          pull = 0;
+          setPullPx(0);
+          return;
+        }
+
+        if (ev.cancelable) {
+          ev.preventDefault();
+        }
+
+        const damped = Math.min(MAX_PULL_PX, Math.round(Math.pow(dy, 0.84)));
+        pull = damped;
+        setPullPx(damped);
+      };
+
+      const finishDrag = async () => {
+        detachActiveListeners();
+        if (!engaged) {
+          setPullPx(0);
+          return;
+        }
+
+        if (pull >= PULL_THRESHOLD && !refreshingRef.current && !disabledRef.current) {
+          setRefreshing(true);
+          setPullPx(54);
+          try {
+            await onRefreshRef.current();
+          } finally {
+            window.setTimeout(() => {
+              setRefreshing(false);
+              setPullPx(0);
+            }, 260);
+          }
+        } else {
+          setPullPx(0);
+        }
+      };
+
+      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      window.addEventListener('touchend', finishDrag, { passive: true });
+      window.addEventListener('touchcancel', finishDrag, { passive: true });
+
+      activeMoveCleanup = () => {
+        window.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('touchend', finishDrag);
+        window.removeEventListener('touchcancel', finishDrag);
       };
     };
 
-    const onTouchMove = (e: TouchEvent) => {
-      const drag = dragRef.current;
-      if (!drag || !drag.active || disabledRef.current || refreshingRef.current) return;
-      if (e.touches.length !== 1 || window.scrollY > 1) {
-        dragRef.current = null;
-        setPullPx(0);
-        return;
-      }
-
-      const t = e.touches[0];
-      const dx = t.clientX - drag.startX;
-      const dy = t.clientY - drag.startY;
-
-      if (!drag.engaged) {
-        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
-          dragRef.current = null;
-          return;
-        }
-        if (dy < 10) return;
-        drag.engaged = true;
-      }
-
-      if (dy <= 0) {
-        drag.pull = 0;
-        setPullPx(0);
-        return;
-      }
-
-      // Only suppress native overscroll bounce in standalone PWA mode (or iOS) so
-      // standard mobile browsers keep their native pull-to-refresh untouched.
-      if (isStandalone() && e.cancelable) {
-        e.preventDefault();
-      }
-
-      const damped = Math.min(MAX_PULL_PX, Math.round(Math.pow(dy, 0.84)));
-      drag.pull = damped;
-      setPullPx(damped);
-    };
-
-    const finishDrag = async () => {
-      const drag = dragRef.current;
-      dragRef.current = null;
-      if (!drag || !drag.engaged) {
-        setPullPx(0);
-        return;
-      }
-
-      if (drag.pull >= PULL_THRESHOLD && !refreshingRef.current && !disabledRef.current) {
-        setRefreshing(true);
-        setPullPx(54);
-        try {
-          await onRefreshRef.current();
-        } finally {
-          window.setTimeout(() => {
-            setRefreshing(false);
-            setPullPx(0);
-          }, 260);
-        }
-      } else {
-        setPullPx(0);
-      }
-    };
-
     window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: false });
-    window.addEventListener('touchend', finishDrag, { passive: true });
-    window.addEventListener('touchcancel', finishDrag, { passive: true });
-
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('touchend', finishDrag);
-      window.removeEventListener('touchcancel', finishDrag);
+      detachActiveListeners();
     };
   }, []);
 

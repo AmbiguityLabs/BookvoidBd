@@ -105,10 +105,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={handleInstallClick}
           aria-label={label}
           title={label}
-          className={`touch-press h-10 sm:h-11 px-3 vector-dock-control inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer ${className}`}
+          className={`touch-press h-10 sm:h-11 px-3.5 liquid-glass-orb inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer ${className}`}
         >
           <Download className="w-4 h-4 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-          <span className="hidden md:inline whitespace-nowrap">
+          <span className="hidden sm:inline whitespace-nowrap">
             {lang === 'bn' ? 'অ্যাপ' : 'Install'}
           </span>
         </button>

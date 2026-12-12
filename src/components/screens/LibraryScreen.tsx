@@ -48,7 +48,7 @@ type LibraryTab = 'reading' | 'bookmarks' | 'collections' | 'uploads' | 'history
 
 const PAGE_SIZE = 15;
 
-export const LibraryScreen: React.FC<LibraryScreenProps> = ({
+export const LibraryScreen: React.FC<LibraryScreenProps> = React.memo(({
   onSelectBook,
   onQuickRead,
   onNavigateToBrowse,
@@ -325,12 +325,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-col gap-6">
-          {/* Clean Underline Tabs */}
+        <div className="flex flex-col gap-5">
+          {/* Liquid-Glass Capsule Tab Bar */}
           <div
             role="tablist"
             aria-label={t.library.title}
-            className="flex items-center gap-4 sm:gap-6 border-b border-[var(--line-subtle)] w-full max-w-full overflow-x-auto no-scrollbar"
+            className="liquid-glass-bar rounded-full p-1 flex items-center gap-1 w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar"
           >
             {(
               [
@@ -371,10 +371,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
+                  className={`relative min-h-[38px] px-3.5 py-1.5 rounded-full text-xs sm:text-sm transition-[color,background-color,box-shadow] duration-150 whitespace-nowrap shrink-0 tabular-nums inline-flex items-center justify-center cursor-pointer ${
                     active
-                      ? 'text-[var(--ink)] border-b-2 border-[var(--brand)] -mb-px'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'liquid-glass-pill-active'
+                      : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
                   <span>
@@ -399,7 +399,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   onAction={onNavigateToBrowse}
                 />
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
+                <div className="flex flex-col gap-2.5">
                   {readingItems.map((item) => {
                     const bookProxy: Book = {
                       id: item.book_id,
@@ -429,7 +429,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     return (
                       <div
                         key={item.book_id}
-                        className="py-3.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-4 hover:bg-[var(--surface-subtle)]/45 transition-colors"
+                        className="liquid-glass-card p-3 sm:p-3.5 flex items-center justify-between gap-4"
                       >
                         <button
                           type="button"
@@ -469,7 +469,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                           onClick={() => (onQuickRead ? onQuickRead(bookProxy) : onSelectBook(bookProxy))}
                           title={t.home.readNow}
                           aria-label={`${t.home.readNow}: ${item.title}`}
-                          className="w-9 h-9 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--ink)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                          className="w-9 h-9 liquid-glass-orb inline-flex items-center justify-center shrink-0 cursor-pointer"
                         >
                           <BookOpen className="w-4 h-4" />
                         </button>
@@ -491,13 +491,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 >
                   {t.collections.backToCollections} →
                 </a>
-                <Button
-                  size="sm"
-                  variant="primary"
+                <button
+                  type="button"
                   onClick={() => setIsCollectionFormOpen(true)}
+                  className="liquid-glass-cta min-h-[40px] px-4 py-2 text-xs sm:text-sm inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {t.library.createCollection}
-                </Button>
+                </button>
               </div>
 
               {loading ? (
@@ -610,13 +610,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                             : 'Double-click to clear history'
                         }
                         aria-label={t.library.clearHistory}
-                        className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-[40px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                           armed
-                            ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
-                            : 'px-2.5 bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--danger)]'
+                            ? 'px-3.5 bg-[var(--danger)] text-white shadow-xs'
+                            : 'w-10 h-10 liquid-glass-orb !text-[var(--muted)] hover:!text-[var(--danger)]'
                         }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                         {armed && (
                           <span className="ml-1.5 animate-fade-in">
                             {lang === 'bn' ? 'আবার ক্লিক' : 'Click again'}
@@ -639,7 +639,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
+                  <div className="flex flex-col gap-2.5">
                     {historyItems.map((item) => {
                       const bk = item.book;
                       if (!bk) return null;
@@ -651,16 +651,16 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                         <div
                           key={item.id}
                           onClick={() => onSelectBook(bk)}
-                          className="group flex items-center gap-4 py-3.5 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-subtle)]/45 transition-colors cursor-pointer"
+                          className="group touch-press liquid-glass-card flex items-center gap-3.5 p-3 sm:p-3.5 cursor-pointer"
                         >
-                          <div className="w-12 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
+                          <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5">
                             <BookCoverVisual book={bk} size="sm" />
                           </div>
                           <div className="flex flex-col flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
                               <span className="truncate">{bk.category || (lang === 'bn' ? 'সাধারণ' : 'General')}</span>
                               <span aria-hidden="true">·</span>
-                              <span className="text-[var(--brand)] font-medium shrink-0">{actionLabel}</span>
+                              <span className="text-[var(--ink)]/85 font-medium shrink-0">{actionLabel}</span>
                             </div>
                             <h4 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] truncate mt-0.5 group-hover:text-[var(--brand)] transition-colors">
                               {bk.title}
@@ -673,7 +673,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                             <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                               {formatDate(item.created_at)}
                             </span>
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--muted)] group-hover:text-[var(--brand)] transition-colors">
                               <span>{lang === 'bn' ? 'বিস্তারিত' : 'Details'}</span>
                               <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">→</span>
                             </span>
@@ -703,13 +703,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           {activeTab === 'uploads' && (
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-end">
-                <Button
-                  size="sm"
-                  variant="primary"
+                <button
+                  type="button"
                   onClick={() => { window.location.hash = '#/upload'; }}
+                  className="liquid-glass-cta min-h-[42px] px-5 py-2 text-xs sm:text-sm inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {t.upload.title}
-                </Button>
+                </button>
               </div>
 
               {loading ? (
@@ -722,7 +722,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 />
               ) : (
                 <>
-                  <div className="flex flex-col divide-y divide-[var(--line-subtle)]">
+                  <div className="flex flex-col gap-2.5">
                     {myUploads.map((b) => {
                       const statusConfig = {
                         pending: {
@@ -749,9 +749,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                       return (
                         <div
                           key={b.id}
-                          className="py-4 px-2 -mx-2 rounded-xl flex flex-col gap-3 hover:bg-[var(--surface-subtle)]/35 transition-colors"
+                          className="liquid-glass-card p-3 sm:p-3.5 flex flex-col gap-3"
                         >
-                          <div className="flex items-start justify-between gap-4">
+                          <div className="flex items-start justify-between gap-3.5">
                             <div className="flex items-start gap-3.5 min-w-0 flex-1">
                               <div className="w-11 aspect-[2/3] rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect shrink-0">
                                 <BookCoverVisual book={b} size="sm" />
@@ -806,10 +806,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                                       onDoubleClick={() => onDoubleTrigger(`upload-vis-${b.id}`, () => setPendingVisibilityBook(b))}
                                       title={visTitle}
                                       aria-label={visTitle}
-                                      className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                      className={`min-h-[36px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                                         visArmed
                                           ? 'px-3 bg-amber-500 text-stone-950 shadow-xs'
-                                          : 'w-8 h-8 bg-[var(--surface-subtle)] text-[var(--ink)] hover:text-[var(--brand)]'
+                                          : 'w-9 h-9 liquid-glass-orb'
                                       }`}
                                     >
                                       {b.is_private ? (
@@ -829,10 +829,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                                       onDoubleClick={() => onDoubleTrigger(`upload-del-${b.id}`, () => setDeletingUpload(b))}
                                       aria-label={delTitle}
                                       title={delTitle}
-                                      className={`min-h-[34px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                      className={`min-h-[36px] rounded-full inline-flex items-center justify-center text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                                         delArmed
                                           ? 'px-3 bg-[var(--danger)] text-white shadow-xs'
-                                          : 'w-8 h-8 text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]/70'
+                                          : 'w-9 h-9 liquid-glass-orb !text-[var(--muted)] hover:!text-[var(--danger)]'
                                       }`}
                                     >
                                       <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -851,7 +851,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                                   onClick={() => onSelectBook(b)}
                                   title={lang === 'bn' ? 'বইয়ের পাতা' : 'View book'}
                                   aria-label={`${lang === 'bn' ? 'বইয়ের পাতা' : 'View book'}: ${b.title}`}
-                                  className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--brand)] hover:text-[var(--brand-ink)] text-[var(--brand)] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                                  className="w-9 h-9 liquid-glass-orb inline-flex items-center justify-center shrink-0 cursor-pointer"
                                 >
                                   <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
@@ -968,4 +968,4 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       />
     </div>
   );
-};
+});

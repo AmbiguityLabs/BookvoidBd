@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, X, ArrowRight, BookOpen } from 'lucide-react';
+import { Search, X, ArrowRight, BookOpen, RefreshCw } from 'lucide-react';
 import type { Book } from '../../types';
 import { searchBooks, prefetchBookDetail } from '../../api/supabase';
 import { useI18n } from '../../context/I18nContext';
 import { useAppConfig } from '../../context/AppConfigContext';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { BookCoverVisual } from '../ui/BookCard';
 import { BrandLogo } from '../ui/BrandLogo';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
@@ -15,6 +16,7 @@ interface HeaderProps {
   onQuickRead?: (book: Book) => void;
   onOpenNotifications?: () => void;
   unreadCount?: number;
+  onRefreshApp?: () => Promise<void> | void;
 }
 
 interface TapRipple {
@@ -42,13 +44,16 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigate,
   onSelectBook,
   onQuickRead,
+  onRefreshApp,
 }) => {
-  const { t, formatNumber } = useI18n();
+  const { t, lang, formatNumber } = useI18n();
   const { siteSettings } = useAppConfig();
+  const { isInstalled } = usePWAInstall();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [spotlightQuery, setSpotlightQuery] = useState('');
   const [logoLoadError, setLogoLoadError] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Instant tiny-book live search state
   const [liveResults, setLiveResults] = useState<Book[]>([]);
@@ -258,13 +263,33 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </button>
 
-        {/* Right Zone: PWA Install Orb + Right-Anchored Search Trigger / Expanding Frosted Dock Bar */}
+        {/* Right Zone: Standalone Refresh + PWA Install Orb + Right-Anchored Search Trigger / Expanding Frosted Dock Bar */}
         <div
           ref={searchBoxRef}
           className={`relative flex items-center justify-end gap-2 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isSearchOpen ? 'w-full sm:w-[360px] md:w-[430px]' : 'shrink-0'
           }`}
         >
+          {!isSearchOpen && isInstalled && onRefreshApp && (
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={async () => {
+                if (isRefreshing) return;
+                setIsRefreshing(true);
+                try {
+                  await onRefreshApp();
+                } finally {
+                  window.setTimeout(() => setIsRefreshing(false), 320);
+                }
+              }}
+              aria-label={lang === 'bn' ? 'অ্যাপ রিফ্রেশ করুন' : 'Refresh app'}
+              title={lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
+              className="touch-press w-10 h-10 sm:w-11 sm:h-11 vector-dock-control flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[var(--brand)]' : ''}`} aria-hidden="true" />
+            </button>
+          )}
           {!isSearchOpen && <PWAInstallButton variant="header" />}
           {isSearchOpen ? (
             <form

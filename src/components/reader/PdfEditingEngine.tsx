@@ -15,11 +15,15 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Bold,
+  BookOpen,
   Bookmark,
   Brush,
+  Camera,
   Circle,
   Eraser,
   Feather,
+  Focus,
+  Grid3x3,
   Hand,
   Highlighter,
   Italic,
@@ -43,14 +47,16 @@ import {
   Triangle,
   Type,
   Undo2,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { PageMark, PageMarkColor, ShapeKind } from '../../types';
 import {
   PAGE_MARK_COLORS,
-  PAGE_MARK_COLOR_TOKENS,
+  TEACHER_INK_PRESETS,
   resolveMarkHex,
   type EditingTool,
+  type NotebookPaperStyle,
   type ThemePalette,
 } from './types';
 
@@ -64,6 +70,10 @@ export interface PdfEditingToolbarProps {
   activeStrokeW: number;
   rulerOpen: boolean;
   smartShapeEnabled: boolean;
+  notebookOpen: boolean;
+  notebookPageCount: number;
+  paperStyle: NotebookPaperStyle;
+  spotlightOpen: boolean;
   canUndo: boolean;
   canRedo: boolean;
   currentPageBookmark: PageMark | null;
@@ -74,10 +84,15 @@ export interface PdfEditingToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onSetTool: (tool: EditingTool) => void;
+  onQuickColor: (hex: string) => void;
   onSelectShape: (shape: ShapeKind) => void;
   onToggleShapeFilled: () => void;
   onToggleRuler: () => void;
   onToggleSmartShape: () => void;
+  onToggleNotebook: () => void;
+  onCyclePaperStyle: () => void;
+  onToggleSpotlight: () => void;
+  onExportPage: () => void;
   onOpenColorPicker: () => void;
   onOpenSignature: () => void;
   onTogglePageBookmark: () => void;
@@ -111,6 +126,10 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
   activeOpacity,
   rulerOpen,
   smartShapeEnabled,
+  notebookOpen,
+  notebookPageCount,
+  paperStyle,
+  spotlightOpen,
   canUndo,
   canRedo,
   currentPageBookmark,
@@ -121,10 +140,15 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
   onUndo,
   onRedo,
   onSetTool,
+  onQuickColor,
   onSelectShape,
   onToggleShapeFilled,
   onToggleRuler,
   onToggleSmartShape,
+  onToggleNotebook,
+  onCyclePaperStyle,
+  onToggleSpotlight,
+  onExportPage,
   onOpenColorPicker,
   onOpenSignature,
   onTogglePageBookmark,
@@ -153,6 +177,7 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
     tinted?: boolean;
   }> = [
     { id: 'select', labelEn: 'Scroll & Tap', labelBn: 'স্ক্রল', Icon: Hand },
+    { id: 'laser', labelEn: 'Laser Pointer', labelBn: 'লেজার পয়েন্টার', Icon: Wand2 },
     { id: 'pen', labelEn: 'Pen', labelBn: 'কলম', Icon: PenTool, tinted: true },
     { id: 'fountain', labelEn: 'Fountain Pen', labelBn: 'ঝর্ণা কলম', Icon: Feather, tinted: true },
     { id: 'pencil', labelEn: 'Pencil', labelBn: 'পেন্সিল', Icon: Pencil, tinted: true },
@@ -313,6 +338,69 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
 
               <div className={`border-t ${palette.border}`} />
 
+              {/* Teacher Classroom Aids: Notebook Paper Lines, Focus Spotlight, Snapshot Export */}
+              <div className="flex flex-col gap-2">
+                <span className={`text-[11px] font-semibold uppercase tracking-wide ${palette.muted}`}>
+                  {lang === 'bn' ? 'ক্লাস ও নোটবুক টুলস' : 'Teaching Aids'}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCyclePaperStyle();
+                    }}
+                    className={`p-2.5 rounded-xl flex items-center gap-2 text-xs font-medium cursor-pointer transition-colors ${
+                      paperStyle !== 'blank' ? activeToolBg : railBg
+                    }`}
+                  >
+                    <Grid3x3 className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                    <span className="truncate">
+                      {lang === 'bn'
+                        ? paperStyle === 'blank'
+                          ? 'পৃষ্ঠা: সাদা'
+                          : paperStyle === 'ruled'
+                            ? 'পৃষ্ঠা: রুল'
+                            : paperStyle === 'grid'
+                              ? 'পৃষ্ঠা: গ্রিড'
+                              : 'পৃষ্ঠা: ডট'
+                        : `Paper: ${paperStyle}`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleSpotlight();
+                      setInsertOpen(false);
+                    }}
+                    className={`p-2.5 rounded-xl flex items-center gap-2 text-xs font-medium cursor-pointer transition-colors ${
+                      spotlightOpen ? 'bg-[var(--brand)] text-[var(--brand-ink)]' : railBg
+                    }`}
+                  >
+                    <Focus className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {lang === 'bn' ? 'ফোকাস স্পটলাইট' : 'Spotlight'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInsertOpen(false);
+                      onExportPage();
+                    }}
+                    className={`col-span-2 p-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors ${railBg}`}
+                  >
+                    <Camera className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                    <span>
+                      {lang === 'bn' ? 'এই পৃষ্ঠার ছবি সংরক্ষণ করুন (PNG)' : 'Save Annotated Page (PNG)'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className={`border-t ${palette.border}`} />
+
               {/* Smart Draw & Hold Auto-Shape */}
               <button
                 type="button"
@@ -429,11 +517,48 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
               >
                 <Ruler className="w-4 h-4" />
               </button>
+
+              {/* Focus Spotlight Quick Toggle */}
+              <button
+                type="button"
+                onClick={onToggleSpotlight}
+                aria-pressed={spotlightOpen}
+                title={lang === 'bn' ? 'ফোকাস স্পটলাইট' : 'Focus Spotlight'}
+                aria-label={lang === 'bn' ? 'ফোকাস স্পটলাইট' : 'Focus Spotlight'}
+                className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                  spotlightOpen ? activeToolBg : `${palette.muted} ${palette.hoverBg}`
+                }`}
+              >
+                <Focus className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Pinned Right: Color Well + "+" Insert + Marks Count (sm+) + Done */}
+          {/* Pinned Right: Quick Teacher Inks (md+) + Color Well + Notebook Board + "+" Insert + Marks Count + Done */}
           <div className="flex items-center gap-1 shrink-0">
+            <div className="hidden md:inline-flex items-center gap-0.5 pr-0.5">
+              {TEACHER_INK_PRESETS.slice(0, 4).map((swatch) => {
+                const active = activeHex.toUpperCase() === swatch.hex.toUpperCase();
+                return (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    onClick={() => onQuickColor(swatch.hex)}
+                    title={lang === 'bn' ? swatch.labelBn : swatch.labelEn}
+                    aria-label={lang === 'bn' ? swatch.labelBn : swatch.labelEn}
+                    className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full border border-black/20 transition-transform ${
+                        active ? 'ring-2 ring-[var(--brand)] ring-offset-1 scale-110' : 'opacity-80 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: swatch.hex }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={() => {
@@ -462,10 +587,26 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
 
             <button
               type="button"
+              onClick={onToggleNotebook}
+              aria-pressed={notebookOpen}
+              aria-label={lang === 'bn' ? 'ক্লাস নোটবুক' : 'Class Notebook'}
+              title={lang === 'bn' ? 'ক্লাস নোটবুক' : 'Class Notebook'}
+              className={`relative w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                notebookOpen ? 'bg-[var(--brand)] text-[var(--brand-ink)]' : railBg
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+              {notebookPageCount > 0 && !notebookOpen && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--brand)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setInsertOpen((v) => !v)}
               aria-expanded={insertOpen}
-              aria-label={lang === 'bn' ? 'শেপ, টেক্সট ও স্বাক্ষর যোগ করুন' : 'Insert shapes, text, signature'}
-              title={lang === 'bn' ? 'শেপ, টেক্সট ও স্বাক্ষর' : 'Add shapes, text, signature'}
+              aria-label={lang === 'bn' ? 'শেপ, টেক্সট ও ক্লাস টুলস' : 'Insert shapes, text, teaching aids'}
+              title={lang === 'bn' ? 'শেপ, টেক্সট ও ক্লাস টুলস' : 'Add shapes, text, teaching aids'}
               className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                 insertOpen || tool === 'shape' || tool === 'text' || tool === 'sticky' || tool === 'signature'
                   ? 'bg-[var(--brand)] text-[var(--brand-ink)]'

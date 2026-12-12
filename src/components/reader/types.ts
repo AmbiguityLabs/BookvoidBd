@@ -16,8 +16,11 @@ export type ViewMode = 'scroll' | 'single' | 'spread';
 export type FitMode = 'width' | 'page';
 export type PageRotation = 0 | 90 | 180 | 270;
 
+export type NotebookPaperStyle = 'blank' | 'ruled' | 'grid' | 'dot';
+
 export type EditingTool =
   | 'select'
+  | 'laser'
   | 'lasso'
   | 'pen'
   | 'fountain'
@@ -153,6 +156,18 @@ export function isDrawableTool(tool: EditingTool): boolean {
     tool === 'lasso'
   );
 }
+
+export function isTeachingPointerTool(tool: EditingTool): boolean {
+  return tool === 'laser';
+}
+
+export const TEACHER_INK_PRESETS: Array<{ hex: string; labelEn: string; labelBn: string }> = [
+  { hex: '#1C1C1E', labelEn: 'Ink Black', labelBn: 'কালো কালি' },
+  { hex: '#007AFF', labelEn: 'Classroom Blue', labelBn: 'নীল কালি' },
+  { hex: '#FF3B30', labelEn: 'Correction Red', labelBn: 'লাল কালি' },
+  { hex: '#34C759', labelEn: 'Formula Green', labelBn: 'সবুজ কালি' },
+  { hex: '#FFCC00', labelEn: 'Highlight Gold', labelBn: 'সোনালি' },
+];
 
 export function fromBasePoint(pt: NormalizedPoint, rotation: PageRotation): NormalizedPoint {
   const [x, y] = pt;
@@ -526,3 +541,39 @@ export function buildPageFilter(theme: ReaderTheme, invertInDark: boolean): stri
   }
   return undefined;
 }
+
+export function buildNotebookPaperCss(
+  style: NotebookPaperStyle,
+  isDark: boolean,
+  forOverlay = false
+): Record<string, string | number> {
+  if (style === 'blank') return {};
+  const lineColor = isDark
+    ? forOverlay
+      ? 'rgba(148, 163, 184, 0.22)'
+      : 'rgba(148, 163, 184, 0.16)'
+    : forOverlay
+      ? 'rgba(59, 130, 246, 0.18)'
+      : 'rgba(37, 99, 235, 0.15)';
+  const marginColor = isDark ? 'rgba(248, 113, 113, 0.28)' : 'rgba(239, 68, 68, 0.26)';
+  const dotColor = isDark ? 'rgba(148, 163, 184, 0.34)' : 'rgba(71, 85, 105, 0.28)';
+
+  if (style === 'ruled') {
+    return {
+      backgroundImage: `linear-gradient(to right, transparent 35px, ${marginColor} 35px, ${marginColor} 36.5px, transparent 36.5px), repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, ${lineColor} 27px, ${lineColor} 28px)`,
+      backgroundSize: '100% 100%, 100% 28px',
+      backgroundPosition: '0 0, 0 12px',
+    };
+  }
+  if (style === 'grid') {
+    return {
+      backgroundImage: `linear-gradient(to right, ${lineColor} 1px, transparent 1px), linear-gradient(to bottom, ${lineColor} 1px, transparent 1px)`,
+      backgroundSize: '24px 24px',
+    };
+  }
+  return {
+    backgroundImage: `radial-gradient(circle, ${dotColor} 1.15px, transparent 1.15px)`,
+    backgroundSize: '20px 20px',
+  };
+}
+

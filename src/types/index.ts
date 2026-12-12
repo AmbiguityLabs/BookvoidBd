@@ -200,6 +200,8 @@ export interface NormalizedRect {
   y1?: number;
   x2?: number;
   y2?: number;
+  /** Annotation surface: directly on PDF page or on companion Teacher Notebook sheet */
+  surface?: 'page' | 'notebook';
   text?: string;
   fontSize?: number;
   bold?: boolean;

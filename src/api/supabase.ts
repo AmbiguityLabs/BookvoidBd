@@ -1158,6 +1158,7 @@ function normalizeRectPayload(rect: NormalizedRect): NormalizedRect {
         path.slice(0, 140).map((pt) => [round4(pt[0]), round4(pt[1])] as [number, number])
       );
   }
+  if (rect.surface === 'notebook') base.surface = 'notebook';
   if (typeof rect.text === 'string') {
     base.text = rect.text.slice(0, 1200);
   }

@@ -36,6 +36,7 @@ import {
   getReaderPerfProfile,
   type EditingTool,
   type FitMode,
+  type NotebookPaperStyle,
   type PageRotation,
   type ReaderTheme,
   type ViewMode,
@@ -78,6 +79,8 @@ interface ReaderViewportProps {
   activeStrokeW?: number;
   smartShapeEnabled?: boolean;
   rulerOpen?: boolean;
+  paperStyle?: NotebookPaperStyle;
+  spotlightOpen?: boolean;
   pendingSignaturePaths?: NormalizedPoint[][] | null;
   selectedMarkId?: string | null;
   onSelectMark?: (mark: PageMark) => void;
@@ -162,6 +165,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       activeStrokeW = 4,
       smartShapeEnabled = true,
       rulerOpen = false,
+      paperStyle = 'blank',
+      spotlightOpen = false,
       pendingSignaturePaths = null,
       selectedMarkId = null,
       onSelectMark,
@@ -1098,6 +1103,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   activeStrokeW={activeStrokeW}
                   smartShapeEnabled={smartShapeEnabled}
                   rulerOpen={rulerOpen}
+                  paperStyle={paperStyle}
+                  spotlightOpen={spotlightOpen}
                   pendingSignaturePaths={pendingSignaturePaths}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}
@@ -1138,6 +1145,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 activeStrokeW={activeStrokeW}
                 smartShapeEnabled={smartShapeEnabled}
                 rulerOpen={rulerOpen}
+                paperStyle={paperStyle}
+                spotlightOpen={spotlightOpen}
                 pendingSignaturePaths={pendingSignaturePaths}
                 selectedMarkId={selectedMarkId}
                 onSelectMark={onSelectMark}
@@ -1175,6 +1184,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   activeStrokeW={activeStrokeW}
                   smartShapeEnabled={smartShapeEnabled}
                   rulerOpen={rulerOpen}
+                  paperStyle={paperStyle}
+                  spotlightOpen={spotlightOpen}
                   pendingSignaturePaths={pendingSignaturePaths}
                   selectedMarkId={selectedMarkId}
                   onSelectMark={onSelectMark}

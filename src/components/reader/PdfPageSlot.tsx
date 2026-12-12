@@ -27,6 +27,7 @@ import {
 } from './eraserGeometry';
 import {
   READER_THEMES,
+  buildNotebookPaperCss,
   buildPageFilter,
   detectSmartShape,
   fromBasePoint,
@@ -34,12 +35,14 @@ import {
   hexToRgba,
   isDrawableTool,
   isFreehandPenTool,
+  isTeachingPointerTool,
   pointsToSmoothSvgPath,
   resolveMarkHex,
   simplifyPoints,
   toBasePoint,
   toBaseRect,
   type EditingTool,
+  type NotebookPaperStyle,
   type PageRotation,
   type ReaderTheme,
   type SmartShapeResult,
@@ -76,6 +79,8 @@ interface PdfPageSlotProps {
   activeStrokeW?: number;
   smartShapeEnabled?: boolean;
   rulerOpen?: boolean;
+  paperStyle?: NotebookPaperStyle;
+  spotlightOpen?: boolean;
   pendingSignaturePaths?: NormalizedPoint[][] | null;
   selectedMarkId?: string | null;
   onSelectMark?: (mark: PageMark) => void;
@@ -313,6 +318,8 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     activeStrokeW = 4,
     smartShapeEnabled = true,
     rulerOpen = false,
+    paperStyle = 'blank',
+    spotlightOpen = false,
     pendingSignaturePaths = null,
     selectedMarkId = null,
     onSelectMark,
@@ -384,13 +391,34 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       dy: number;
     } | null>(null);
 
+    // Transient Teacher Laser Pointer trail state (auto-fades within 950ms)
+    const laserTrailRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+    const laserRafRef = useRef<number | null>(null);
+    const [laserRenderTick, setLaserRenderTick] = useState<number>(0);
+
+    // Interactive Teacher Focus Spotlight window state
+    const [spotlightBox, setSpotlightBox] = useState<{ x: number; y: number; w: number; h: number }>({
+      x: 0.07,
+      y: 0.24,
+      w: 0.86,
+      h: 0.24,
+    });
+    const spotlightDragRef = useRef<{
+      mode: 'move' | 'resize';
+      startX: number;
+      startY: number;
+      origin: { x: number; y: number; w: number; h: number };
+    } | null>(null);
+
     const safeRenderW = Math.max(64, Math.floor(renderWidth));
     const palette = READER_THEMES[theme];
     const filterCss = buildPageFilter(theme, invertInDark);
     const visibleHighlights = eraserPreviewMarks ?? pageHighlights;
+    const paperOverlayCss = buildNotebookPaperCss(paperStyle, palette.isDark, true);
 
     const captureSurfaceActive =
       isDrawableTool(editingTool) ||
+      isTeachingPointerTool(editingTool) ||
       editingTool === 'text' ||
       editingTool === 'sticky' ||
       editingTool === 'signature' ||
@@ -401,6 +429,11 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       dragOriginRef.current = null;
       eraserSessionRef.current = null;
       strokePtsRef.current = [];
+      laserTrailRef.current = [];
+      if (laserRafRef.current !== null) {
+        window.cancelAnimationFrame(laserRafRef.current);
+        laserRafRef.current = null;
+      }
       if (holdSnapTimerRef.current !== null) {
         window.clearTimeout(holdSnapTimerRef.current);
         holdSnapTimerRef.current = null;
@@ -410,6 +443,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       setSnappedShape(null);
       setEraserPreviewMarks(null);
       setEraserCursor(null);
+      setLaserRenderTick(0);
     }, [editingTool]);
 
     useEffect(() => {
@@ -479,6 +513,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     useEffect(() => {
       return () => {
         if (holdSnapTimerRef.current !== null) window.clearTimeout(holdSnapTimerRef.current);
+        if (laserRafRef.current !== null) window.cancelAnimationFrame(laserRafRef.current);
         const canvas = canvasRef.current;
         if (canvas) {
           canvas.width = 0;
@@ -514,11 +549,28 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       ];
     };
 
+    const scheduleLaserFadeLoop = () => {
+      if (laserRafRef.current !== null) return;
+      const tick = () => {
+        const now = performance.now();
+        const fresh = laserTrailRef.current.filter((p) => now - p.t < 900);
+        laserTrailRef.current = fresh;
+        setLaserRenderTick((v) => v + 1);
+        if (fresh.length > 0) {
+          laserRafRef.current = window.requestAnimationFrame(tick);
+        } else {
+          laserRafRef.current = null;
+        }
+      };
+      laserRafRef.current = window.requestAnimationFrame(tick);
+    };
+
     const cancelActiveStroke = () => {
       const cur = dragOriginRef.current;
       dragOriginRef.current = null;
       eraserSessionRef.current = null;
       strokePtsRef.current = [];
+      laserTrailRef.current = [];
       if (holdSnapTimerRef.current !== null) {
         window.clearTimeout(holdSnapTimerRef.current);
         holdSnapTimerRef.current = null;
@@ -571,6 +623,16 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
 
       e.stopPropagation();
       const rawPt = computeNormalizedPoint(e.clientX, e.clientY);
+
+      if (editingTool === 'laser') {
+        dragOriginRef.current = { pointerId: e.pointerId, x: rawPt[0], y: rawPt[1] };
+        laserTrailRef.current = [{ x: rawPt[0], y: rawPt[1], t: performance.now() }];
+        scheduleLaserFadeLoop();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {}
+        return;
+      }
 
       if (editingTool === 'eyedropper') {
         sampleCanvasColor(rawPt);
@@ -674,6 +736,15 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       if (!captureSurfaceActive || !origin || origin.pointerId !== e.pointerId) return;
       e.stopPropagation();
 
+      if (editingTool === 'laser') {
+        laserTrailRef.current.push({ x: rawPt[0], y: rawPt[1], t: performance.now() });
+        if (laserTrailRef.current.length > 48) {
+          laserTrailRef.current = laserTrailRef.current.slice(-48);
+        }
+        scheduleLaserFadeLoop();
+        return;
+      }
+
       if (editingTool === 'eraser') {
         setEraserCursor(rawPt);
         const session = eraserSessionRef.current;
@@ -737,6 +808,11 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {}
       dragOriginRef.current = null;
+
+      if (editingTool === 'laser') {
+        scheduleLaserFadeLoop();
+        return;
+      }
 
       if (editingTool === 'eraser') {
         const session = eraserSessionRef.current;
@@ -902,7 +978,18 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
           style={filterCss ? { filter: filterCss } : undefined}
         />
 
-        {/* Capture Surface for Pen, Shapes, Text, Sticky, Signature, Eraser, Lasso, Eyedropper */}
+        {/* Notebook Paper Overlay (Ruled / Grid / Dot guidance over PDF textbook page) */}
+        {paperStyle !== 'blank' && (
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 pointer-events-none z-10 ${
+              palette.isDark ? 'opacity-90' : 'mix-blend-multiply'
+            }`}
+            style={paperOverlayCss}
+          />
+        )}
+
+        {/* Capture Surface for Pen, Laser, Shapes, Text, Sticky, Signature, Eraser, Lasso, Eyedropper */}
         {captureSurfaceActive && (
           <div
             ref={overlayRef}
@@ -922,6 +1009,58 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
             style={{ touchAction: 'pinch-zoom' }}
             aria-label={lang === 'bn' ? 'পৃষ্ঠায় আঁকুন' : 'Annotate page'}
           >
+            {/* Glowing Transient Teacher Laser Pointer */}
+            {editingTool === 'laser' && laserRenderTick > 0 && laserTrailRef.current.length > 0 && (() => {
+              const now = performance.now();
+              const pts = laserTrailRef.current;
+              const head = pts[pts.length - 1];
+              const tailAlpha = Math.max(0, Math.min(1, 1 - (now - head.t) / 900));
+              if (tailAlpha <= 0.02) return null;
+              return (
+                <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+                  {pts.length >= 2 && (
+                    <>
+                      <path
+                        d={pointsToSmoothSvgPath(pts.map((p) => [p.x, p.y] as NormalizedPoint))}
+                        fill="none"
+                        stroke="#EF4444"
+                        strokeOpacity={tailAlpha * 0.38}
+                        strokeWidth={14}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d={pointsToSmoothSvgPath(pts.map((p) => [p.x, p.y] as NormalizedPoint))}
+                        fill="none"
+                        stroke="#FCA5A5"
+                        strokeOpacity={tailAlpha * 0.9}
+                        strokeWidth={4.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
+                  <circle
+                    cx={head.x * 1000}
+                    cy={head.y * 1000}
+                    r={16}
+                    fill="#EF4444"
+                    fillOpacity={tailAlpha * 0.35}
+                  />
+                  <circle
+                    cx={head.x * 1000}
+                    cy={head.y * 1000}
+                    r={7}
+                    fill="#FFFFFF"
+                    stroke="#EF4444"
+                    strokeWidth={3.5}
+                    fillOpacity={tailAlpha}
+                    strokeOpacity={tailAlpha}
+                  />
+                </svg>
+              );
+            })()}
+
             {/* Live Precision Eraser Brush Ring */}
             {editingTool === 'eraser' && eraserCursor && (
               <div
@@ -1323,6 +1462,83 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Teacher Focus Spotlight Window (dims surrounding paragraphs to guide student focus) */}
+        {spotlightOpen && (
+          <div
+            className="reader-mark-overlay absolute z-28 rounded-lg border-2 border-[var(--brand)] cursor-move pointer-events-auto"
+            style={{
+              left: `${spotlightBox.x * 100}%`,
+              top: `${spotlightBox.y * 100}%`,
+              width: `${spotlightBox.w * 100}%`,
+              height: `${spotlightBox.h * 100}%`,
+              boxShadow: '0 0 0 9999px rgba(9, 11, 15, 0.56)',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              spotlightDragRef.current = {
+                mode: 'move',
+                startX: e.clientX,
+                startY: e.clientY,
+                origin: spotlightBox,
+              };
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {}
+            }}
+            onPointerMove={(e) => {
+              const drag = spotlightDragRef.current;
+              if (!drag) return;
+              e.stopPropagation();
+              const dx = (e.clientX - drag.startX) / Math.max(1, width);
+              const dy = (e.clientY - drag.startY) / Math.max(1, height);
+              if (drag.mode === 'move') {
+                setSpotlightBox({
+                  ...drag.origin,
+                  x: Math.max(0.01, Math.min(1 - drag.origin.w - 0.01, drag.origin.x + dx)),
+                  y: Math.max(0.01, Math.min(1 - drag.origin.h - 0.01, drag.origin.y + dy)),
+                });
+              } else {
+                setSpotlightBox({
+                  ...drag.origin,
+                  w: Math.max(0.16, Math.min(1 - drag.origin.x - 0.01, drag.origin.w + dx)),
+                  h: Math.max(0.06, Math.min(1 - drag.origin.y - 0.01, drag.origin.h + dy)),
+                });
+              }
+            }}
+            onPointerUp={(e) => {
+              spotlightDragRef.current = null;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {}
+            }}
+          >
+            <span
+              className="absolute -top-5 left-0 px-1.5 py-0.5 rounded-t text-[10px] font-semibold bg-[var(--brand)] text-[var(--brand-ink)] pointer-events-none"
+            >
+              {lang === 'bn' ? 'ফোকাস' : 'Focus'}
+            </span>
+            <div
+              aria-label={lang === 'bn' ? 'আকার পরিবর্তন' : 'Resize focus'}
+              className="absolute bottom-0 right-0 w-6 h-6 cursor-nwse-resize flex items-end justify-end p-1"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                spotlightDragRef.current = {
+                  mode: 'resize',
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origin: spotlightBox,
+                };
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
+              }}
+            >
+              <span className="w-2.5 h-2.5 rounded-br border-r-2 border-b-2 border-[var(--brand)]" />
+            </div>
           </div>
         )}
 

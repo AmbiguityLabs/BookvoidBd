@@ -11,10 +11,19 @@ import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
+import { PullToRefresh } from './components/ui/PullToRefresh';
 import { READER_THEMES, readSavedReaderTheme } from './components/reader/types';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
-import { emitBooksChanged, peekCached } from './api/cache';
+import {
+  clearAllClientCaches,
+  emitBooksChanged,
+  emitCategoriesChanged,
+  emitCollectionsChanged,
+  emitRequestsChanged,
+  emitSiteSettingsChanged,
+  peekCached,
+} from './api/cache';
 import type { Book, Announcement, ReaderPlaylistContext } from './types';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
@@ -281,6 +290,7 @@ function MainApp() {
   const [uploadAuthor, setUploadAuthor] = useState<string | null>(initialRoute.uploadAuthor);
   const [uploadTitle, setUploadTitle] = useState<string | null>(initialRoute.uploadTitle);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [refreshEpoch, setRefreshEpoch] = useState<number>(0);
   const [announcement, setAnnouncement] = useState<Announcement | null>(
     () => peekCached<Announcement | null>('announcement') ?? null
   );
@@ -857,8 +867,49 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const handleAppRefresh = useCallback(async () => {
+    clearAllClientCaches();
+    emitBooksChanged();
+    emitCollectionsChanged();
+    emitRequestsChanged();
+    emitCategoriesChanged();
+    emitSiteSettingsChanged();
+
+    try {
+      const a = await getActiveAnnouncement();
+      setAnnouncement(a);
+    } catch {}
+
+    if (selectedBookRef.current?.id) {
+      try {
+        const freshBook = await getBookById(selectedBookRef.current.id);
+        if (freshBook) {
+          selectedBookRef.current = freshBook;
+          setSelectedBook(freshBook);
+        }
+      } catch {}
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.onLine) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        }
+      } catch {}
+    }
+
+    setRefreshEpoch((e) => e + 1);
+  }, []);
+
   return (
     <div className="min-h-screen w-full min-w-0 overflow-x-clip flex flex-col bg-[var(--bg)] text-[var(--ink)]">
+      {/* Pull-to-Refresh gesture for standalone PWA & touch viewports */}
+      <PullToRefresh disabled={Boolean(readingBook) || isAuthModalOpen} onRefresh={handleAppRefresh} />
+
       {/* Offline Alert if user loses connection */}
       {isOffline && <OfflineBanner />}
 
@@ -875,6 +926,7 @@ function MainApp() {
         onNavigate={handleTabChange}
         onSelectBook={handleSelectBook}
         onQuickRead={handleOpenReader}
+        onRefreshApp={handleAppRefresh}
       />
 
       {/* Main Content Area with responsive skeleton fallback */}
@@ -891,7 +943,7 @@ function MainApp() {
               <BookOpeningLoader size="md" />
             </div>
           ) : selectedBook ? (
-            <div className="min-w-0" key={selectedBook.id}>
+            <div className="min-w-0" key={`${selectedBook.id}:${refreshEpoch}`}>
               <BookDetailScreen
                 key={selectedBook.id}
                 book={selectedBook}
@@ -907,7 +959,7 @@ function MainApp() {
               />
             </div>
           ) : (
-            <div className="min-w-0" key={currentTab}>
+            <div className="min-w-0" key={`${currentTab}:${refreshEpoch}`}>
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}

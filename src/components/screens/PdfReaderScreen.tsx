@@ -87,20 +87,24 @@ import {
 } from '../reader/PdfEditingEngine';
 import { PdfAppleColorPicker } from '../reader/PdfAppleColorPicker';
 import { PdfSignatureModal } from '../reader/PdfSignatureModal';
+import { TeacherNotebookSheet } from '../reader/TeacherNotebookSheet';
 import { TopScrollablePageBar } from '../reader/TopScrollablePageBar';
 import type { EraseBatchDiff } from '../reader/eraserGeometry';
+import { exportAnnotatedPagePng } from '../../utils/exportAnnotatedPage';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
   PAGE_MARK_COLOR_TOKENS,
   PROGRESS_DEBOUNCE_MS,
   READER_THEMES,
+  buildPageFilter,
   getSteppedZoom,
   hexToMarkBucket,
   readSavedReaderTheme,
   resolveMarkHex,
   type EditingTool,
   type FitMode,
+  type NotebookPaperStyle,
   type OutlineItem,
   type PageRotation,
   type ReaderTheme,
@@ -194,6 +198,18 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
 
   // Separate Editing Engine state (Apple PencilKit / Notes Markup Layer)
   const [editEngineOpen, setEditEngineOpen] = useState<boolean>(false);
+  const [notebookOpen, setNotebookOpen] = useState<boolean>(false);
+  const [spotlightOpen, setSpotlightOpen] = useState<boolean>(false);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
+  const [paperStyle, setPaperStyle] = useState<NotebookPaperStyle>(() => {
+    try {
+      const saved = localStorage.getItem('ebookbd_reader_paper');
+      if (saved === 'ruled' || saved === 'grid' || saved === 'dot' || saved === 'blank') {
+        return saved;
+      }
+    } catch {}
+    return 'blank';
+  });
   const [editingTool, setEditingTool] = useState<EditingTool>('pen');
   const [activeShape, setActiveShape] = useState<ShapeKind>('arrow');
   const [shapeFilled, setShapeFilled] = useState<boolean>(false);
@@ -331,14 +347,21 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   }, []);
 
   // Derived page mark maps for fast rendering & scrubber ticks
-  const { bookmarksByPage, highlightsByPage, scrubberTickPages } = useMemo(() => {
+  const { bookmarksByPage, highlightsByPage, notebookMarksByPage, scrubberTickPages } = useMemo(() => {
     const bmMap: Record<number, PageMark> = {};
     const hlMap: Record<number, PageMark[]> = {};
+    const nbMap: Record<number, PageMark[]> = {};
     const tickMap = new Map<number, PageMarkColor>();
     for (const m of pageMarks) {
       if (m.mark_type === 'bookmark') {
         bmMap[m.page_number] = m;
         tickMap.set(m.page_number, m.color);
+      } else if (m.rect?.surface === 'notebook') {
+        if (!nbMap[m.page_number]) nbMap[m.page_number] = [];
+        nbMap[m.page_number].push(m);
+        if (!tickMap.has(m.page_number)) {
+          tickMap.set(m.page_number, m.color);
+        }
       } else {
         if (!hlMap[m.page_number]) hlMap[m.page_number] = [];
         hlMap[m.page_number].push(m);
@@ -350,7 +373,12 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     const ticks = Array.from(tickMap.entries())
       .map(([page, color]) => ({ page, color }))
       .sort((a, b) => a.page - b.page);
-    return { bookmarksByPage: bmMap, highlightsByPage: hlMap, scrubberTickPages: ticks };
+    return {
+      bookmarksByPage: bmMap,
+      highlightsByPage: hlMap,
+      notebookMarksByPage: nbMap,
+      scrubberTickPages: ticks,
+    };
   }, [pageMarks]);
 
   const currentPageBookmark = bookmarksByPage[currentPage] || null;
@@ -373,14 +401,45 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     };
   }, []);
 
+  // Optional classroom Wake Lock so screen doesn't dim while teaching
+  useEffect(() => {
+    if (!wakeLockActive || typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
+      return;
+    }
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let active = true;
+
+    const requestLock = async () => {
+      if (!active || document.visibilityState !== 'visible') return;
+      try {
+        const wl = (navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+        }).wakeLock;
+        if (wl) sentinel = await wl.request('screen');
+      } catch {}
+    };
+
+    void requestLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void requestLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      if (sentinel) sentinel.release().catch(() => {});
+    };
+  }, [wakeLockActive]);
+
   // Persist lightweight reading preferences
   useEffect(() => {
     try {
       localStorage.setItem('ebookbd_reader_theme', readerTheme);
       localStorage.setItem('ebookbd_reader_invert', invertInDark ? '1' : '0');
       localStorage.setItem('ebookbd_reader_view', viewMode);
+      localStorage.setItem('ebookbd_reader_paper', paperStyle);
     } catch {}
-  }, [readerTheme, invertInDark, viewMode]);
+  }, [readerTheme, invertInDark, viewMode, paperStyle]);
 
   useEffect(() => {
     try {
@@ -1230,6 +1289,60 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     [user?.id, book.id, pushMarkHistory, showMarkNotice, t.reader.markDeletedNotice, lang]
   );
 
+  const handleClearPageNotebook = useCallback(
+    async (_pageNum: number, targetMarks: PageMark[]) => {
+      if (!user?.id || targetMarks.length === 0) return;
+      const targetIds = new Set(targetMarks.map((m) => m.id));
+      setPageMarks((prev) => prev.filter((m) => !targetIds.has(m.id)));
+      pushMarkHistory({ type: 'batch', deleted: targetMarks, updated: [], created: [] });
+      try {
+        await Promise.all(
+          targetMarks
+            .filter((m) => !m.id.startsWith('temp-'))
+            .map((m) => deletePageMark(user.id, book.id, m.id))
+        );
+        showMarkNotice(lang === 'bn' ? 'নোটবুক পৃষ্ঠা পরিষ্কার করা হয়েছে' : 'Notebook page cleared');
+      } catch {
+        showMarkNotice(lang === 'bn' ? 'মুছে ফেলা যায়নি' : 'Could not clear page');
+      }
+    },
+    [user?.id, book.id, pushMarkHistory, showMarkNotice, lang]
+  );
+
+  const handleCyclePaperStyle = useCallback(() => {
+    const order: NotebookPaperStyle[] = ['blank', 'ruled', 'grid', 'dot'];
+    setPaperStyle((prev) => {
+      const next = order[(order.indexOf(prev) + 1) % order.length];
+      const labels: Record<NotebookPaperStyle, string> = lang === 'bn'
+        ? { blank: 'পৃষ্ঠা: সাদা', ruled: 'পৃষ্ঠা: রুল খাতা', grid: 'পৃষ্ঠা: গ্রিড খাতা', dot: 'পৃষ্ঠা: ডট খাতা' }
+        : { blank: 'Paper: Plain', ruled: 'Paper: Ruled', grid: 'Paper: Grid', dot: 'Paper: Dotted' };
+      showMarkNotice(labels[next]);
+      return next;
+    });
+  }, [lang, showMarkNotice]);
+
+  const handleExportAnnotatedPage = useCallback(async () => {
+    const p = currentPageRef.current;
+    const effRot = (((rotation + (pageRotations[p] || 0)) % 360) as PageRotation);
+    const filterCss = buildPageFilter(readerTheme, invertInDark);
+    const ok = await exportAnnotatedPagePng(
+      p,
+      highlightsByPage[p] || [],
+      resolvedMeta.title || book.title,
+      effRot,
+      filterCss
+    );
+    showMarkNotice(
+      ok
+        ? lang === 'bn'
+          ? `পৃষ্ঠা ${formatNumber(p)} PNG সংরক্ষিত`
+          : `Saved Page ${formatNumber(p)} PNG`
+        : lang === 'bn'
+          ? 'আগে পৃষ্ঠাটি লোড হতে দিন'
+          : 'Wait for page to finish rendering'
+    );
+  }, [rotation, pageRotations, readerTheme, invertInDark, highlightsByPage, resolvedMeta.title, book.title, lang, formatNumber, showMarkNotice]);
+
   const handleCommitEraseBatch = useCallback(
     async (_pageNum: number, diff: EraseBatchDiff) => {
       if (!user?.id) return;
@@ -1530,13 +1643,13 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && editEngineOpen && e.key.toLowerCase() === 'z') {
+      if ((e.metaKey || e.ctrlKey) && (editEngineOpen || notebookOpen) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) void handleRedo();
         else void handleUndo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && editEngineOpen && e.key.toLowerCase() === 'y') {
+      if ((e.metaKey || e.ctrlKey) && (editEngineOpen || notebookOpen) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         void handleRedo();
         return;
@@ -1550,7 +1663,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           setSearching(false);
           setIsSearchOpen(false);
         } else if (activeInspector) setActiveInspector(null);
+        else if (spotlightOpen) setSpotlightOpen(false);
         else if (isTocOpen) setIsTocOpen(false);
+        else if (notebookOpen) setNotebookOpen(false);
         else if (editEngineOpen) setEditEngineOpen(false);
         else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         else onClose();
@@ -1589,6 +1704,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     isSettingsOpen,
     isSearchOpen,
     activeInspector,
+    spotlightOpen,
+    notebookOpen,
     isTocOpen,
     editEngineOpen,
     loadingStage,
@@ -1782,6 +1899,32 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                   <List className="w-4 h-4" />
                 </button>
 
+                {/* Companion Class Notebook Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      openAuthModal('signin');
+                      return;
+                    }
+                    setNotebookOpen((v) => !v);
+                    setIsSettingsOpen(false);
+                    setIsSearchOpen(false);
+                    setIsTocOpen(false);
+                  }}
+                  aria-label={lang === 'bn' ? 'ক্লাস নোটবুক' : 'Class Notebook'}
+                  title={lang === 'bn' ? 'ক্লাস নোটবুক' : 'Class Notebook'}
+                  aria-pressed={notebookOpen}
+                  className={`relative w-9 h-9 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    notebookOpen ? activeIconCls : palette.hoverBg
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4" />
+                  {(notebookMarksByPage[currentPage]?.length || 0) > 0 && !notebookOpen && (
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--brand)]" />
+                  )}
+                </button>
+
                 {/* Separate Editing / Annotation Engine Layer Trigger */}
                 <button
                   type="button"
@@ -1864,6 +2007,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           activeStrokeW={activeStrokeW}
           rulerOpen={rulerOpen}
           smartShapeEnabled={smartShapeEnabled}
+          notebookOpen={notebookOpen}
+          notebookPageCount={(notebookMarksByPage[currentPage] || []).length}
+          paperStyle={paperStyle}
+          spotlightOpen={spotlightOpen}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
           currentPageBookmark={currentPageBookmark}
@@ -1891,6 +2038,12 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               setActiveOpacity(1);
             }
           }}
+          onQuickColor={(hex) => {
+            setActiveHex(hex);
+            if (editingTool === 'select' || editingTool === 'eraser' || editingTool === 'lasso' || editingTool === 'laser') {
+              setEditingTool('pen');
+            }
+          }}
           onSelectShape={(shape) => {
             setActiveShape(shape);
             setEditingTool('shape');
@@ -1898,6 +2051,16 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           onToggleShapeFilled={() => setShapeFilled((v) => !v)}
           onToggleRuler={() => setRulerOpen((v) => !v)}
           onToggleSmartShape={() => setSmartShapeEnabled((v) => !v)}
+          onToggleNotebook={() => {
+            if (!user) {
+              openAuthModal('signin');
+              return;
+            }
+            setNotebookOpen((v) => !v);
+          }}
+          onCyclePaperStyle={handleCyclePaperStyle}
+          onToggleSpotlight={() => setSpotlightOpen((v) => !v)}
+          onExportPage={() => void handleExportAnnotatedPage()}
           onOpenColorPicker={() => setColorPickerOpen((v) => !v)}
           onOpenSignature={() => setSignatureModalOpen(true)}
           onTogglePageBookmark={() => openBookmarkInspector(currentPage)}
@@ -2371,6 +2534,48 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 </button>
               </div>
             </div>
+
+            <div className={`border-t ${palette.border}`} />
+
+            {/* Notebook Paper Lines & Keep Screen Awake */}
+            <div className="flex flex-col gap-2.5">
+              <span className={`text-xs font-medium ${palette.muted}`}>
+                {lang === 'bn' ? 'খাতার কাগজ (নোটবুক)' : 'Notebook Ruling'}
+              </span>
+              <div className={`grid grid-cols-4 gap-1 p-1 rounded-lg ${railBg} text-xs`}>
+                {(
+                  [
+                    { id: 'blank', bn: 'সাদা', en: 'Plain' },
+                    { id: 'ruled', bn: 'রুল', en: 'Ruled' },
+                    { id: 'grid', bn: 'গ্রিড', en: 'Grid' },
+                    { id: 'dot', bn: 'ডট', en: 'Dot' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPaperStyle(opt.id)}
+                    className={`py-1.5 px-1.5 rounded-md font-medium transition-colors cursor-pointer truncate ${
+                      paperStyle === opt.id ? activeSegBg : palette.muted
+                    }`}
+                  >
+                    {lang === 'bn' ? opt.bn : opt.en}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center justify-between text-xs cursor-pointer pt-0.5">
+                <span className={palette.muted}>
+                  {lang === 'bn' ? 'ক্লাস চলাকালীন স্ক্রিন চালু রাখুন' : 'Keep screen awake while teaching'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={wakeLockActive}
+                  onChange={(e) => setWakeLockActive(e.target.checked)}
+                  className="accent-[var(--brand)] w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+            </div>
           </div>
         </>
       )}
@@ -2520,6 +2725,9 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                             type="button"
                             onClick={() => {
                               goToPage(mark.page_number, false);
+                              if (mark.rect?.surface === 'notebook') {
+                                setNotebookOpen(true);
+                              }
                               setIsTocOpen(false);
                             }}
                             className="flex-1 min-w-0 text-left flex items-start gap-2 cursor-pointer"
@@ -2532,6 +2740,8 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                               <div className="flex items-center gap-1.5 text-xs font-semibold">
                                 {mark.mark_type === 'bookmark' ? (
                                   <Bookmark className="w-3 h-3 shrink-0" />
+                                ) : mark.rect?.surface === 'notebook' ? (
+                                  <BookOpen className="w-3 h-3 shrink-0 text-[var(--brand)]" />
                                 ) : (
                                   <Highlighter className="w-3 h-3 shrink-0" />
                                 )}
@@ -2540,6 +2750,11 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                                     ? `পৃষ্ঠা ${formatNumber(mark.page_number)}`
                                     : `Page ${formatNumber(mark.page_number)}`}
                                 </span>
+                                {mark.rect?.surface === 'notebook' && (
+                                  <span className={`text-[10px] font-medium ${palette.muted}`}>
+                                    · {lang === 'bn' ? 'নোটবুক' : 'Notebook'}
+                                  </span>
+                                )}
                               </div>
                               {(mark.rect?.text || mark.note) && !isEditing && (
                                 <p className={`text-xs leading-snug break-words ${palette.muted}`}>
@@ -2709,70 +2924,111 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Main Core Reader Viewport */}
+      {/* Main Core Reader Viewport + Companion Teacher Notebook Split */}
       <div className="relative flex-1 min-h-0 flex flex-col">
         {loadingStage === 'ready' && renderQueue && numPages > 0 ? (
           <div
-            className={`flex-1 min-h-0 flex flex-col transition-opacity duration-300 ease-out ${
+            className={`flex-1 min-h-0 flex flex-col md:flex-row transition-opacity duration-300 ease-out ${
               isRevealingReader || !isOpeningOverlayVisible
                 ? 'opacity-100'
                 : 'opacity-0 pointer-events-none'
             }`}
           >
-            <ReaderViewport
-              ref={viewportRef}
-              queue={renderQueue}
-              numPages={numPages}
-              currentPage={currentPage}
-              initialStartPage={initialStartPage}
-              defaultAspectRatio={defaultAspectRatio}
-              viewMode={viewMode}
-              fitMode={fitMode}
-              zoom={zoom}
-              rotation={rotation}
-              pageRotations={pageRotations}
-              theme={readerTheme}
-              invertInDark={invertInDark}
-              lang={lang}
-              topOffsetPx={
-                showEditToolbar
-                  ? 104
-                  : showTopPageMenu
-                    ? hasPlaylistTopStrip
-                      ? 162
-                      : 130
-                    : 60
-              }
-              onPageChange={handleViewportPageChange}
-              onZoomChange={setZoom}
-              onToggleChrome={handleToggleChrome}
-              onDismissPopovers={handleDismissPopovers}
-              onPagePainted={(pageNum) => {
-                if (pageNum === initialStartPage || Math.abs(pageNum - currentPageRef.current) <= 1) {
-                  setIsFirstPagePainted(true);
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+              <ReaderViewport
+                ref={viewportRef}
+                queue={renderQueue}
+                numPages={numPages}
+                currentPage={currentPage}
+                initialStartPage={initialStartPage}
+                defaultAspectRatio={defaultAspectRatio}
+                viewMode={viewMode}
+                fitMode={fitMode}
+                zoom={zoom}
+                rotation={rotation}
+                pageRotations={pageRotations}
+                theme={readerTheme}
+                invertInDark={invertInDark}
+                lang={lang}
+                topOffsetPx={
+                  showEditToolbar
+                    ? 104
+                    : showTopPageMenu
+                      ? hasPlaylistTopStrip
+                        ? 162
+                        : 130
+                      : 60
                 }
-              }}
-              bookmarksByPage={bookmarksByPage}
-              highlightsByPage={highlightsByPage}
-              editingTool={effectiveEditingTool}
-              activeShape={activeShape}
-              shapeFilled={shapeFilled}
+                onPageChange={handleViewportPageChange}
+                onZoomChange={setZoom}
+                onToggleChrome={handleToggleChrome}
+                onDismissPopovers={handleDismissPopovers}
+                onPagePainted={(pageNum) => {
+                  if (pageNum === initialStartPage || Math.abs(pageNum - currentPageRef.current) <= 1) {
+                    setIsFirstPagePainted(true);
+                  }
+                }}
+                bookmarksByPage={bookmarksByPage}
+                highlightsByPage={highlightsByPage}
+                editingTool={effectiveEditingTool}
+                activeShape={activeShape}
+                shapeFilled={shapeFilled}
+                activeHex={activeHex}
+                activeOpacity={activeOpacity}
+                activeStrokeW={activeStrokeW}
+                smartShapeEnabled={smartShapeEnabled}
+                rulerOpen={rulerOpen}
+                paperStyle={paperStyle}
+                spotlightOpen={spotlightOpen}
+                pendingSignaturePaths={pendingSignaturePaths}
+                selectedMarkId={
+                  activeInspector?.mode === 'highlight' ? activeInspector.mark.id : null
+                }
+                onSelectMark={handleSelectMark}
+                onBookmarkRibbonClick={(p) => openBookmarkInspector(p)}
+                onCreateAnnotation={handleCreateAnnotation}
+                onDeleteMark={handleDeleteMarkInstant}
+                onCommitEraseBatch={handleCommitEraseBatch}
+                onMoveMark={handleMoveMark}
+                onEyedropColor={handleEyedropColor}
+              />
+            </div>
+
+            <TeacherNotebookSheet
+              open={notebookOpen}
+              currentPage={currentPage}
+              numPages={numPages}
+              notebookMarksByPage={notebookMarksByPage}
+              paperStyle={paperStyle}
               activeHex={activeHex}
-              activeOpacity={activeOpacity}
               activeStrokeW={activeStrokeW}
-              smartShapeEnabled={smartShapeEnabled}
-              rulerOpen={rulerOpen}
-              pendingSignaturePaths={pendingSignaturePaths}
-              selectedMarkId={
-                activeInspector?.mode === 'highlight' ? activeInspector.mark.id : null
-              }
+              canUndo={undoStack.length > 0}
+              canRedo={redoStack.length > 0}
+              lang={lang}
+              palette={palette}
+              formatNumber={formatNumber}
+              onChangePaperStyle={setPaperStyle}
+              onChangeHex={setActiveHex}
+              onGoToPage={(p) => goToPage(p, false)}
+              onCreateNotebookMark={handleCreateAnnotation}
               onSelectMark={handleSelectMark}
-              onBookmarkRibbonClick={(p) => openBookmarkInspector(p)}
-              onCreateAnnotation={handleCreateAnnotation}
               onDeleteMark={handleDeleteMarkInstant}
               onCommitEraseBatch={handleCommitEraseBatch}
-              onMoveMark={handleMoveMark}
-              onEyedropColor={handleEyedropColor}
+              onClearPageNotebook={(p, ms) => void handleClearPageNotebook(p, ms)}
+              onUndo={() => void handleUndo()}
+              onRedo={() => void handleRedo()}
+              onClose={() => setNotebookOpen(false)}
+              desktopTopOffsetPx={
+                !chromeVisible
+                  ? 0
+                  : showEditToolbar
+                    ? 100
+                    : showTopPageMenu
+                      ? hasPlaylistTopStrip
+                        ? 156
+                        : 124
+                      : 52
+              }
             />
           </div>
         ) : (

@@ -448,8 +448,35 @@ export const emitSiteSettingsChanged = () => {
   }
 };
 
-// Invalidate catalog caches when external callers manually dispatch books_changed, and prune stale L2 entries on idle
+export const clearAllClientCaches = () => {
+  store.clear();
+  inflight.clear();
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(L2_PREFIX)) {
+          window.localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+};
+
+// Invalidate catalog caches when external callers manually dispatch books_changed,
+// purge stale L2 entries on explicit browser reload, and prune expired L2 entries on idle
 if (typeof window !== 'undefined') {
+  try {
+    const navEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    if (navEntries[0]?.type === 'reload') {
+      clearAllClientCaches();
+    }
+  } catch {
+    // ignore unsupported performance API
+  }
+
   window.addEventListener('ebookbd:books_changed', (ev: Event) => {
     const detail = (ev as CustomEvent<{ invalidated?: boolean }>)?.detail;
     if (!detail?.invalidated) {

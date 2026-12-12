@@ -191,7 +191,7 @@
     text-rendering: optimizeLegibility;
     overflow-x: clip;
     max-width: 100%;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: auto;
   }
 
   html[lang="bn"] {

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="e-bookBd App Icon">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050B2E"/>
+      <stop offset="52%" stop-color="#0A1652"/>
+      <stop offset="100%" stop-color="#190845"/>
+    </linearGradient>
+
+    <radialGradient id="bg-glow" cx="56%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#2B59FF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#7900F4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#050B2E" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="m-top" x1="0%" y1="0%" x2="100%" y2="38%">
+      <stop offset="0%" stop-color="#1A75FF"/>
+      <stop offset="48%" stop-color="#3557FF"/>
+      <stop offset="100%" stop-color="#9A2BFF"/>
+    </linearGradient>
+
+    <linearGradient id="m-bottom" x1="0%" y1="15%" x2="100%" y2="82%">
+      <stop offset="0%" stop-color="#1437C7"/>
+      <stop offset="50%" stop-color="#2E47FF"/>
+      <stop offset="100%" stop-color="#BF1FFF"/>
+    </linearGradient>
+
+    <linearGradient id="m-navy" x1="15%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#2040BF"/>
+      <stop offset="60%" stop-color="#11268A"/>
+      <stop offset="100%" stop-color="#091559"/>
+    </linearGradient>
+
+    <linearGradient id="m-sheen" x1="0%" y1="0%" x2="100%" y2="55%">
+      <stop offset="0%" stop-color="#94D5FF" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#E8B5FF" stop-opacity="0.08"/>
+    </linearGradient>
+
+    <mask id="m-cutouts">
+      <rect x="-200" y="-200" width="1600" height="1600" fill="#fff"/>
+      <path d="M525 685 L814 522 L657 447 Z" fill="#000"/>
+      <path d="M303 899 L493 800 L836 737 L562 932 Z" fill="#000"/>
+    </mask>
+  </defs>
+
+  <!-- Full-bleed background for Android maskable safe-zone cropping -->
+  <rect width="1024" height="1024" fill="url(#bg-grad)"/>
+  <rect width="1024" height="1024" fill="url(#bg-glow)"/>
+
+  <!-- Emblem scaled to ~72% safe zone centered at (512, 512) -->
+  <g transform="translate(46.2, 38.6) scale(0.76)" mask="url(#m-cutouts)">
+    <path
+      d="M153 970 L500 369 L657 447 L525 685 L814 522 L901 623 L493 800 L303 899 L490 802 L562 932 Z"
+      fill="url(#m-navy)"
+    />
+    <path
+      d="M153 970 L500 369 L516 377 L186 953 Z"
+      fill="#5C8AFF"
+      fill-opacity="0.4"
+    />
+    <path
+      d="M500 370 L544 287 Q550 274 565 277 L868 343 Q887 347 901 365 L1001 482 Q1027 512 994 536 L814 598 L525 685 L657 447 Z"
+      fill="url(#m-top)"
+    />
+    <path
+      d="M503 370 L544 287 Q550 274 565 277 L868 343 Q887 347 901 365 L996 476 Q1009 492 994 504 L882 406 Q868 392 848 387 L556 322 Z"
+      fill="url(#m-sheen)"
+    />
+    <path
+      d="M727 677 L885 624 Q905 617 919 635 L1042 752 Q1074 783 1038 811 L939 884 Q923 896 897 900 L562 932 L493 800 L836 737 Z"
+      fill="url(#m-bottom)"
+    />
+    <path
+      d="M727 677 L885 624 Q905 617 919 635 L1033 744 Q1046 757 1036 771 L910 668 Q897 657 878 663 L735 708 Z"
+      fill="url(#m-sheen)"
+    />
+  </g>
+</svg>

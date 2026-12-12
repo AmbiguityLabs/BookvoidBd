@@ -88,6 +88,7 @@ import { CollectionCard } from '../ui/CollectionCard';
 import { CollectionFormModal } from '../ui/CollectionFormModal';
 import { BooklistGuideModal } from '../ui/BooklistGuideModal';
 import { BookOpeningLoader } from '../ui/BookOpeningLoader';
+import { PWAInstallButton } from '../ui/PWAInstallButton';
 import type { ImageEditorResult } from '../../utils/image';
 import type {
   Book,
@@ -1145,6 +1146,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
             />
           </div>
         )}
+
+        {/* PWA Install Row */}
+        <PWAInstallButton variant="card" />
       </div>
     </section>
   );

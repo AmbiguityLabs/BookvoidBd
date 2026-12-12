@@ -68,7 +68,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
       aria-label={t.nav.mobileAria}
       className="fixed bottom-[max(env(safe-area-inset-bottom),0.75rem)] left-0 right-0 z-30 flex justify-center px-3 pointer-events-none"
     >
-      <div className="pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1.5 p-1.5 rounded-full backdrop-blur-xl bg-[var(--surface)]/75 dark:bg-[#141716]/78 border border-black/10 dark:border-white/15 shadow-[0_10px_34px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.52)] max-w-full">
+      <div className="pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1.5 p-1.5 vector-dock max-w-full">
         {navItems.map((item) => {
           const isActive = currentTab === item.id;
           const Icon = item.icon;
@@ -82,10 +82,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onNavigate }) 
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
               title={item.label}
-              className={`group touch-press w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 ${
-                isActive
-                  ? 'bg-black/10 dark:bg-white/18 text-[var(--ink)]'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-black/6 dark:hover:bg-white/10'
+              className={`group touch-press w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center cursor-pointer shrink-0 ${
+                isActive ? 'vector-dock-item-active' : 'vector-dock-item'
               }`}
             >
               <AnimatedIcon

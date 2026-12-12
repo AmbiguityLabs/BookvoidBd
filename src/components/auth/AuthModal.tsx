@@ -10,6 +10,7 @@ import { useI18n } from '../../context/I18nContext';
 import { toUserFriendlyError } from '../../utils/errorMessage';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { BrandLogo } from '../ui/BrandLogo';
 
 type AuthStep = 'entry' | 'complete' | 'forgot';
 
@@ -269,20 +270,11 @@ export const AuthModal: React.FC = () => {
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={closeAuthModal} />
 
-      <div className="relative w-full max-w-md bg-[var(--surface)] text-[var(--ink)] rounded-xl shadow-2xl border border-[var(--line)] overflow-hidden z-10 flex flex-col animate-scale-in">
+      <div className="relative w-full max-w-md bg-[var(--surface)] text-[var(--ink)] rounded-2xl shadow-2xl border border-[var(--line)] overflow-hidden z-10 flex flex-col animate-scale-in">
         {/* Header */}
         <div className="px-6 pt-5 pb-3 flex items-center justify-between border-b border-[var(--line)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] flex items-center justify-center shrink-0">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-                />
-              </svg>
-            </div>
+            <BrandLogo variant="badge" className="w-9 h-9 shrink-0" />
             <div className="min-w-0">
               <h2
                 id="auth-modal-title"
@@ -303,7 +295,7 @@ export const AuthModal: React.FC = () => {
               setPassword('');
               closeAuthModal();
             }}
-            className="w-9 h-9 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)] cursor-pointer shrink-0"
+            className="w-9 h-9 vector-dock-control flex items-center justify-center cursor-pointer shrink-0"
             aria-label={t.states.close}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">

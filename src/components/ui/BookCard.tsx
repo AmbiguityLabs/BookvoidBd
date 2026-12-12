@@ -131,7 +131,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
           onClick(book);
         }
       }}
-      className="group touch-press flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-lg select-none"
+      className="group touch-press vector-card p-2.5 sm:p-3 flex flex-col justify-between text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] select-none"
     >
       <div className="relative aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
         <BookCoverVisual book={book} size="md" priority={priority} />
@@ -172,14 +172,14 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
             }}
             title={t.book.readOnline}
             aria-label={`${t.book.readOnline}: ${book.title}`}
-            className="touch-press absolute bottom-2 right-2 z-20 w-8 h-8 rounded-full bg-[var(--surface)]/92 backdrop-blur-xs text-[var(--ink)] shadow-sm flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 hover:text-[var(--brand)] cursor-pointer"
+            className="touch-press absolute bottom-2 right-2 z-20 w-8 h-8 vector-dock-control flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
           >
             <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Unboxed Typographic Metadata */}
+      {/* Typographic Metadata */}
       <div className="mt-2.5 flex flex-col gap-0.5 w-full min-w-0">
         <h4 className="text-[13px] sm:text-sm font-semibold text-[var(--ink)] line-clamp-2 leading-snug group-hover:text-[var(--brand)] transition-colors">
           {book.title}

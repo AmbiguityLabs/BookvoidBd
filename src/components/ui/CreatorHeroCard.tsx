@@ -298,11 +298,11 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
-      {/* Top Horizontal Scrollable Tab Strip (Matches Reference Screenshot) */}
+      {/* Top Horizontal Scrollable Tab Strip (Unified Frosted Dock Vector) */}
       {tabs && tabs.length > 0 && onSelectTab && (
         <nav
           aria-label="Profile sections"
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 min-w-0"
+          className="inline-flex items-center gap-1 p-1 vector-dock-inline overflow-x-auto no-scrollbar max-w-full min-w-0"
         >
           {tabs.map((tab) => {
             const active = activeTabId === tab.id;
@@ -312,10 +312,8 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 py-1 rounded-lg text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--line)] shadow-2xs'
-                    : 'bg-[var(--surface-subtle)]/75 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] border border-transparent font-medium'
+                className={`min-h-[34px] sm:min-h-[38px] px-3 sm:px-3.5 py-1 text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  active ? 'vector-dock-item-active' : 'vector-dock-item font-medium'
                 }`}
               >
                 <TabIcon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--brand)]' : ''}`} />
@@ -333,7 +331,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
 
       {/* Compact Single-Row Bar when switched away from Overview */}
       {compact ? (
-        <section className="rounded-xl bg-[var(--surface)] border border-[var(--line)] px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0 animate-fade-in">
+        <section className="vector-card px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0 animate-fade-in">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[var(--line)] bg-[var(--surface-subtle)] shrink-0">
               {avatarUrl && !avatarFailed ? (
@@ -376,7 +374,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
             <button
               type="button"
               onClick={primaryAction.onClick}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 primaryAction.active
                   ? 'bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--line)]'
                   : 'bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-95'
@@ -392,7 +390,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                 onClick={onShare}
                 aria-label={shareLabel}
                 title={shareLabel}
-                className="w-9 h-9 rounded-lg bg-[var(--surface-subtle)]/80 border border-[var(--line)] text-[var(--ink)] hover:text-[var(--brand)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 vector-dock-control flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Share2 className="w-3.5 h-3.5" />
               </button>
@@ -401,7 +399,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
         </section>
       ) : (
       /* Main Showcase Card */
-      <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] shadow-card min-w-0 animate-fade-in">
+      <section className="vector-panel min-w-0 animate-fade-in">
         {/* Full-Width Unobstructed Banner */}
         <div className="relative w-full h-36 sm:h-48 select-none">
           <div className="absolute inset-0 rounded-t-2xl overflow-hidden bg-gradient-to-br from-[#0F5E54] via-[#134E46] to-[#082420] dark:from-[#0A1F1D] dark:via-[#122D2A] dark:to-[#071110]">
@@ -454,7 +452,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                 onClick={onShare}
                 aria-label={shareLabel}
                 title={shareLabel}
-                className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 vector-dock-control-dark flex items-center justify-center cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
               </button>
@@ -467,7 +465,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                   onClick={() => setMenuOpen((v) => !v)}
                   aria-label={menuLabel}
                   aria-expanded={menuOpen}
-                  className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-9 h-9 vector-dock-control-dark flex items-center justify-center cursor-pointer"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -478,7 +476,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                       className="fixed inset-0 z-30"
                       onClick={() => setMenuOpen(false)}
                     />
-                    <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-elevated py-1.5 z-50">
+                    <div className="absolute right-0 mt-1.5 w-52 vector-panel shadow-[var(--shadow-elevated)] py-1.5 z-50">
                       {menuOptions.map((opt, idx) => {
                         const OptIcon = opt.icon;
                         return (
@@ -715,7 +713,7 @@ export const CreatorHeroCard: React.FC<CreatorHeroCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setBadgesExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--brand)]/40 transition-colors cursor-pointer tabular-nums"
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--line)] text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--brand)]/40 transition-colors cursor-pointer tabular-nums"
                 >
                   <span>
                     {badgesExpanded

@@ -125,11 +125,18 @@ function parseInitialRoute(): {
     };
   }
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
-  const [path, queryStr] = rawHash.split('?');
+  const pathnameFallback = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+  const searchFallback = window.location.search.replace(/^\?/, '').trim();
+  const effectiveRoute =
+    rawHash ||
+    (pathnameFallback && pathnameFallback.toLowerCase() !== 'index.html'
+      ? `${pathnameFallback}${searchFallback ? `?${searchFallback}` : ''}`
+      : '');
+  const [path, queryStr] = effectiveRoute.split('?');
   const cleanPath = (path || '').toLowerCase();
 
   if (cleanPath.startsWith('read/') || cleanPath.startsWith('book/')) {
-    const id = rawHash.split('/')[1]?.split('?')[0];
+    const id = effectiveRoute.split('/')[1]?.split('?')[0];
     if (id) {
       return {
         tab: 'home',
@@ -146,7 +153,7 @@ function parseInitialRoute(): {
   }
 
   if (cleanPath.startsWith('collection/')) {
-    const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    const key = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
     if (key) {
       return {
         tab: 'collections',
@@ -163,7 +170,7 @@ function parseInitialRoute(): {
   }
 
   if (cleanPath.startsWith('author/')) {
-    const author = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    const author = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
     if (author) {
       return {
         tab: 'authors',
@@ -180,7 +187,7 @@ function parseInitialRoute(): {
   }
 
   if (cleanPath.startsWith('u/') || cleanPath.startsWith('user/')) {
-    const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+    const key = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
     if (key) {
       return {
         tab: 'public_profile',
@@ -299,20 +306,51 @@ function MainApp() {
   );
   const pendingBookRouteRef = useRef<{ type: 'book' | 'read'; id: string } | null>(null);
 
-  // Keep browser tab title strictly synced with active language & route
+  // Keep browser tab title, canonical URL, and OpenGraph meta strictly synced with active route
   useEffect(() => {
+    let nextTitle =
+      currentTab === 'public_profile' ? t.titles.home : (t.titles[currentTab] || t.titles.home);
+    let nextDescription =
+      lang === 'bn'
+        ? 'ই-বুকবিডি: নিখরচায় বাংলা ও বিশ্বসাহিত্যের পিডিএফ ই-বুক লাইব্রেরি। বই খুঁজুন, অনলাইনে পড়ুন, ডাউনলোড ও সংরক্ষণ করুন।'
+        : 'e-bookBd: Free Bengali and world literature PDF e-book library. Read online, explore booklists, and download.';
+    let canonicalPath = '/';
+
     if (readingBook) {
-      document.title = `${t.titles.readPrefix}: ${readingBook.title} | ${t.app.name}`;
+      nextTitle = `${t.titles.readPrefix}: ${readingBook.title} | ${t.app.name}`;
+      if (readingBook.description) nextDescription = readingBook.description.slice(0, 200);
+      canonicalPath = `/book/${encodeURIComponent(readingBook.id)}`;
     } else if (selectedBook) {
-      document.title = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | ${t.app.name}`;
+      nextTitle = `${selectedBook.title}${selectedBook.author ? ` — ${selectedBook.author}` : ''} | ${t.app.name}`;
+      if (selectedBook.description) nextDescription = selectedBook.description.slice(0, 200);
+      canonicalPath = `/book/${encodeURIComponent(selectedBook.id)}`;
     } else if (currentTab === 'authors' && activeAuthorName) {
-      document.title = `${activeAuthorName} | ${t.titles.authors}`;
+      nextTitle = `${activeAuthorName} | ${t.titles.authors}`;
+      canonicalPath = `/author/${encodeURIComponent(activeAuthorName)}`;
+    } else if (currentTab === 'collections' && activeCollectionKey) {
+      nextTitle = `${activeCollectionKey} | ${t.titles.collections}`;
+      canonicalPath = `/collection/${encodeURIComponent(activeCollectionKey)}`;
     } else if (currentTab === 'public_profile') {
-      document.title = `${activePublicProfileKey ? `@${activePublicProfileKey.replace(/^@/, '')} | ` : ''}${t.app.name}`;
-    } else {
-      document.title = t.titles[currentTab] || t.titles.home;
+      nextTitle = `${activePublicProfileKey ? `@${activePublicProfileKey.replace(/^@/, '')} | ` : ''}${t.app.name}`;
+      canonicalPath = activePublicProfileKey ? `/u/${encodeURIComponent(activePublicProfileKey)}` : '/';
+    } else if (currentTab !== 'home') {
+      canonicalPath = `/${currentTab}`;
     }
-  }, [readingBook, selectedBook, currentTab, activeAuthorName, activePublicProfileKey, t]);
+
+    document.title = nextTitle;
+    const canonicalHref = `${window.location.origin}${canonicalPath}`;
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.href = canonicalHref;
+    document.querySelector('meta[property="og:url"]')?.setAttribute('content', canonicalHref);
+    document.querySelector('meta[property="og:title"]')?.setAttribute('content', nextTitle);
+    document.querySelector('meta[property="og:description"]')?.setAttribute('content', nextDescription);
+    document.querySelector('meta[name="description"]')?.setAttribute('content', nextDescription);
+  }, [readingBook, selectedBook, currentTab, activeAuthorName, activeCollectionKey, activePublicProfileKey, t, lang]);
 
   // Idle warm-up of the most visited dynamic routes (including PDF reader)
   useEffect(() => {
@@ -360,7 +398,14 @@ function MainApp() {
     const syncHash = async () => {
       const seq = ++syncSeqRef.current;
       const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
-      const [path, queryStr] = rawHash.split('?');
+      const pathnameFallback = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+      const searchFallback = window.location.search.replace(/^\?/, '').trim();
+      const effectiveRoute =
+        rawHash ||
+        (pathnameFallback && pathnameFallback.toLowerCase() !== 'index.html'
+          ? `${pathnameFallback}${searchFallback ? `?${searchFallback}` : ''}`
+          : '');
+      const [path, queryStr] = effectiveRoute.split('?');
       const cleanPath = (path || '').toLowerCase();
       const normalizedFullHash = window.location.hash || '#/';
 
@@ -373,7 +418,7 @@ function MainApp() {
 
       // Check if it's an in-app PDF reader route: read/:id
       if (cleanPath.startsWith('read/')) {
-        const bookId = rawHash.split('/')[1]?.split('?')[0];
+        const bookId = effectiveRoute.split('/')[1]?.split('?')[0];
         if (bookId) {
           const cachedBook =
             (readingBookRef.current && String(readingBookRef.current.id) === String(bookId)
@@ -432,7 +477,7 @@ function MainApp() {
         setReadingBook(null);
         readerPlaylistRef.current = null;
         setReaderPlaylist(null);
-        const bookId = rawHash.split('/')[1]?.split('?')[0];
+        const bookId = effectiveRoute.split('/')[1]?.split('?')[0];
         if (bookId) {
           if (selectedBookRef.current && String(selectedBookRef.current.id) === String(bookId)) {
             pendingBookRouteRef.current = null;
@@ -484,7 +529,7 @@ function MainApp() {
 
       // Check if it's a collection detail route: collection/:idOrSlug
       if (cleanPath.startsWith('collection/')) {
-        const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        const key = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
         if (key) {
           selectedBookRef.current = null;
           setSelectedBook(null);
@@ -503,7 +548,7 @@ function MainApp() {
 
       // Check if it's an author detail route: author/:name
       if (cleanPath.startsWith('author/')) {
-        const author = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        const author = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
         if (author) {
           selectedBookRef.current = null;
           setSelectedBook(null);
@@ -522,7 +567,7 @@ function MainApp() {
 
       // Check if it's a public creator profile route: u/:idOrUsername or user/:idOrUsername
       if (cleanPath.startsWith('u/') || cleanPath.startsWith('user/')) {
-        const key = decodeURIComponent(rawHash.split('/').slice(1).join('/').split('?')[0] || '');
+        const key = decodeURIComponent(effectiveRoute.split('/').slice(1).join('/').split('?')[0] || '');
         if (key) {
           selectedBookRef.current = null;
           setSelectedBook(null);
@@ -818,7 +863,7 @@ function MainApp() {
 
       {/* Top Announcement Bar if active */}
       {announcement && (
-        <div className="bg-[var(--surface-subtle)] border-b border-[var(--line)] px-4 py-2 text-xs sm:text-sm text-center text-[var(--ink)]">
+        <div className="backdrop-blur-md bg-[var(--surface-subtle)]/85 border-b border-[var(--line)] px-4 py-2 text-xs sm:text-sm text-center text-[var(--ink)]">
           <span className="font-semibold">{announcement.title}</span> — {announcement.body}
         </div>
       )}
@@ -827,6 +872,8 @@ function MainApp() {
       <Header
         currentTab={selectedBook ? '' : currentTab}
         onNavigate={handleTabChange}
+        onSelectBook={handleSelectBook}
+        onQuickRead={handleOpenReader}
       />
 
       {/* Main Content Area with responsive skeleton fallback */}

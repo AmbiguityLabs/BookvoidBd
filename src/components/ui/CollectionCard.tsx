@@ -142,7 +142,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
   const hoverPlayPill = (
     <div className="hidden sm:flex absolute inset-0 z-30 items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1110]/82 backdrop-blur-xs text-white text-xs font-semibold shadow-sm ring-1 ring-white/15">
+      <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 vector-dock-control-dark text-xs font-semibold">
         <AnimatedIcon icon={BookOpen} motion="flutter" className="w-3.5 h-3.5" />
         <span>{t.collections.startPlaylist}</span>
       </span>
@@ -155,7 +155,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
         className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/40 via-black/10 to-transparent pointer-events-none z-20"
         aria-hidden="true"
       />
-      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1110]/85 backdrop-blur-xs text-white text-[11px] font-semibold tabular-nums shadow-xs ring-1 ring-white/10">
+      <div className="absolute bottom-2.5 right-2.5 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 vector-dock-control-dark text-[11px] font-semibold tabular-nums">
         <AnimatedIcon icon={ListVideo} motion="float" hoverOnly className="w-3.5 h-3.5 shrink-0" />
         <span>{t.collections.booksCount(formatNumber(collection.book_count || allVolumes.length))}</span>
       </div>
@@ -455,6 +455,7 @@ interface CollectionCardProps {
 export const CollectionCard: React.FC<CollectionCardProps> = ({
   collection,
   onSelect,
+  frameless = false,
 }) => {
   const { t, formatNumber } = useI18n();
   const kindLabel = getCollectionKindLabel(collection.kind, t);
@@ -467,7 +468,9 @@ export const CollectionCard: React.FC<CollectionCardProps> = ({
     <button
       type="button"
       onClick={() => onSelect(collection)}
-      className="group touch-press w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-xl"
+      className={`group touch-press w-full min-w-0 text-left flex flex-col gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+        frameless ? 'rounded-xl' : 'vector-card p-2.5 sm:p-3'
+      }`}
     >
       <div className="w-full rounded-xl overflow-hidden">
         <CollectionSpineStack

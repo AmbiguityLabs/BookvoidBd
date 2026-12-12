@@ -9,9 +9,9 @@ import { AnimatedIcon } from './AnimatedIcon';
 export { CircularLoader, Spinner, type CircularLoaderProps, BookOpeningLoader };
 
 export const BookCardSkeleton: React.FC<{ withSpinner?: boolean }> = () => (
-  <div className="flex flex-col gap-2 w-full">
-    <div className="aspect-[2/3] w-full rounded-r-md rounded-l-[2px] bg-[var(--surface-subtle)] relative overflow-hidden shimmer-paper" />
-    <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-4/5 mt-1 shimmer-paper" />
+  <div className="vector-card p-2.5 sm:p-3 flex flex-col gap-2.5 w-full">
+    <div className="aspect-[2/3] w-full rounded-r-lg rounded-l-[2px] bg-[var(--surface-subtle)] relative overflow-hidden shimmer-paper" />
+    <div className="h-3.5 bg-[var(--surface-subtle)] rounded w-4/5 mt-0.5 shimmer-paper" />
     <div className="h-3 bg-[var(--surface-subtle)] rounded w-3/5 shimmer-paper" />
   </div>
 );
@@ -63,7 +63,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   const [descOpen, setDescOpen] = useState(false);
   const btnLabel = actionLabel || actionText;
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 px-4 my-2">
+    <div className="vector-panel flex flex-col items-center justify-center text-center py-10 px-5 my-2">
       {icon ? (
         <div className="text-[var(--muted)] mb-2.5">{icon}</div>
       ) : (
@@ -116,7 +116,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center text-center p-6 rounded-xl bg-[var(--danger-bg)]/65 my-2"
+      className="flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-[var(--danger-bg)]/65 border border-[var(--danger)]/20 my-2"
     >
       <div className="text-[var(--danger)] mb-2.5">
         <AnimatedIcon icon={AlertTriangle} motion="wiggle" className="w-6 h-6" />

@@ -95,6 +95,68 @@ interface CompactBookMeta {
   p?: string | null;
   w?: string | null;
   aa?: string | null;
+  t?: string[] | null;
+}
+
+export interface GlobalLanguageOption {
+  code: string;
+  label: string;
+  nativeLabel: string;
+}
+
+export const GLOBAL_BOOK_LANGUAGES: GlobalLanguageOption[] = [
+  { code: 'en', label: 'English', nativeLabel: 'English' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা' },
+  { code: 'es', label: 'Spanish', nativeLabel: 'Español' },
+  { code: 'ar', label: 'Arabic', nativeLabel: 'العربية' },
+  { code: 'fr', label: 'French', nativeLabel: 'Français' },
+  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी' },
+  { code: 'ur', label: 'Urdu', nativeLabel: 'اردو' },
+  { code: 'de', label: 'German', nativeLabel: 'Deutsch' },
+  { code: 'pt', label: 'Portuguese', nativeLabel: 'Português' },
+  { code: 'zh', label: 'Chinese', nativeLabel: '中文' },
+  { code: 'ja', label: 'Japanese', nativeLabel: '日本語' },
+  { code: 'ko', label: 'Korean', nativeLabel: '한국어' },
+  { code: 'ru', label: 'Russian', nativeLabel: 'Русский' },
+  { code: 'tr', label: 'Turkish', nativeLabel: 'Türkçe' },
+  { code: 'it', label: 'Italian', nativeLabel: 'Italiano' },
+  { code: 'id', label: 'Indonesian', nativeLabel: 'Bahasa Indonesia' },
+  { code: 'fa', label: 'Persian', nativeLabel: 'فارسی' },
+  { code: 'other', label: 'Other', nativeLabel: 'Other' },
+];
+
+export function getBookLanguageLabel(code: string | null | undefined, uiLang: 'en' | 'bn' = 'en'): string {
+  const clean = (code || '').trim().toLowerCase();
+  if (!clean) return '';
+  const found = GLOBAL_BOOK_LANGUAGES.find((l) => l.code === clean);
+  if (found) {
+    return uiLang === 'bn' && found.code === 'bn' ? 'বাংলা' : found.label;
+  }
+  return clean.toUpperCase();
+}
+
+export function normalizeTagName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 32);
+}
+
+export function toTagSlug(raw: string): string {
+  const clean = normalizeTagName(raw).toLowerCase();
+  const ascii = clean
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 40);
+  if (ascii) return ascii;
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = ((hash << 5) - hash + clean.charCodeAt(i)) | 0;
+  }
+  return `tag-${Math.abs(hash).toString(36)}`;
 }
 
 type LocalBookMetaMap = Record<string, BookArchiveMetaUpdate>;
@@ -168,6 +230,9 @@ function stripBookArchiveMetaTag(description: string | null | undefined): {
         parent_book_id: typeof parsed.p === 'string' ? parsed.p : null,
         work_group_id: typeof parsed.w === 'string' ? parsed.w : null,
         author_avatar_url: typeof parsed.aa === 'string' ? parsed.aa : null,
+        tags: Array.isArray(parsed.t)
+          ? parsed.t.map((x) => normalizeTagName(String(x))).filter(Boolean).slice(0, 8)
+          : null,
       },
     };
   } catch {
@@ -188,6 +253,9 @@ function encodeBookArchiveDescription(
   if (meta.parent_book_id) compact.p = meta.parent_book_id;
   if (meta.work_group_id) compact.w = meta.work_group_id;
   if (meta.author_avatar_url) compact.aa = meta.author_avatar_url;
+  if (Array.isArray(meta.tags) && meta.tags.length > 0) {
+    compact.t = meta.tags.map((x) => normalizeTagName(x)).filter(Boolean).slice(0, 8);
+  }
 
   if (Object.keys(compact).length === 0) {
     return cleanDescription ?? null;
@@ -219,9 +287,20 @@ function hydrateBookRecord(raw: Book): Book {
     pubYear ??
     (pubDate && /^\d{4}/.test(pubDate) ? Number(pubDate.slice(0, 4)) : null);
 
+  const mergedTags =
+    (Array.isArray(raw.tags) && raw.tags.length > 0 ? raw.tags : null) ??
+    embeddedMeta?.tags ??
+    localMeta?.tags ??
+    undefined;
+
+  const cleanCategory =
+    raw.category && !isLegacyLocalCategoryName(raw.category) ? raw.category : '';
+
   return {
     ...raw,
+    category: cleanCategory,
     description: cleanDescription,
+    tags: mergedTags,
     published_year: derivedYear,
     published_date: pubDate,
     edition_number:
@@ -373,7 +452,10 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     if (!isPubYearSort && !hasSubtreeIds) {
       const { data, error } = await supabase.rpc('search_books', rpcParams);
       if (!error && data) {
-        return hydrateBookList((data as Book[]).filter((b) => !b.is_private));
+        const rpcRows = hydrateBookList((data as Book[]).filter((b) => !b.is_private));
+        if (!tag || rpcRows.length > 0) {
+          return rpcRows;
+        }
       }
     }
 
@@ -391,7 +473,7 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
     } else if (categoryId) {
       query = query.eq('category_id', categoryId);
     } else if (category) {
-      query = query.eq('category', category);
+      query = query.ilike('category', category.trim());
     }
 
     if (language) {
@@ -400,7 +482,25 @@ async function searchBooksUncached(options: SearchOptions = {}): Promise<Book[]>
 
     const safe = sanitizeFilterQuery(q);
     if (safe) {
-      query = query.or(`title.ilike.%${safe}%,author.ilike.%${safe}%`);
+      query = query.or(`title.ilike.%${safe}%,author.ilike.%${safe}%,category.ilike.%${safe}%`);
+    }
+
+    if (tag) {
+      const cleanTagKey = normalizeTagName(tag).toLowerCase();
+      const cleanTagSlug = toTagSlug(tag);
+      const windowLimit = Math.min(800, Math.max(240, offset + limit * 4));
+      const { data: tableData, error: tableErr } = await query
+        .order('created_at', { ascending: false })
+        .range(0, windowLimit - 1);
+      if (tableErr) throw tableErr;
+      const hydrated = hydrateBookList((tableData || []) as unknown as Book[]).filter((b) =>
+        (b.tags || []).some(
+          (tName) =>
+            normalizeTagName(tName).toLowerCase() === cleanTagKey ||
+            toTagSlug(tName) === cleanTagSlug
+        )
+      );
+      return hydrated.slice(offset, offset + limit);
     }
 
     if (isPubYearSort) {
@@ -513,9 +613,102 @@ export async function getTopDownloadedBooks(limit = 6): Promise<Book[]> {
   }
 }
 
+const LEGACY_LOCAL_CATEGORY_SLUGS = new Set([
+  'literature',
+  'novel',
+  'poetry',
+  'religion',
+  'history',
+  'science',
+  'education',
+  'biography',
+  'general-knowledge',
+  'others',
+  'class-books',
+  'class-primary',
+  'class-6-8',
+  'class-9-10',
+  'class-11-12',
+  'university',
+  'admission',
+  'admission-medical',
+  'admission-engineering',
+  'admission-university',
+  'admission-guccho',
+  'job-prep',
+  'bcs',
+  'bank-job',
+  'primary-teacher',
+]);
+
+const LEGACY_LOCAL_CATEGORY_NAMES = new Set([
+  'সাহিত্য',
+  'উপন্যাস',
+  'কবিতা',
+  'ধর্ম',
+  'ইতিহাস',
+  'বিজ্ঞান',
+  'শিক্ষা',
+  'জীবনী',
+  'সাধারণ জ্ঞান',
+  'অন্যান্য',
+  'শ্রেণিভিত্তিক বই',
+  'প্রাথমিক (১ম–৫ম)',
+  '৬ষ্ঠ–৮ম শ্রেণি',
+  'নবম–দশম (এসএসসি)',
+  'একাদশ–দ্বাদশ (এইচএসসি)',
+  'অনার্স / বিশ্ববিদ্যালয়',
+  'মেডিকেল ভর্তি',
+  'ইঞ্জিনিয়ারিং ভর্তি',
+  'বিশ্ববিদ্যালয় ভর্তি',
+  'গুচ্ছ ভর্তি',
+  'ভর্তি প্রস্তুতি',
+  'চাকরি ও প্রতিযোগিতা',
+  'বিসিএস',
+  'ব্যাংক চাকরি',
+  'প্রাথমিক শিক্ষক নিয়োগ',
+]);
+
+const LEGACY_LOCAL_TAG_SLUGS = new Set([
+  'bangla',
+  'english',
+  'math',
+  'physics',
+  'chemistry',
+  'biology',
+  'ict',
+  'history',
+  'geography',
+  'general-knowledge',
+  'higher-math',
+  'question-bank',
+  'textbook',
+  'guide',
+  'suggestion',
+  'model-test',
+  'previous-questions',
+]);
+
+export function isLegacyLocalCategoryName(name: string | null | undefined): boolean {
+  const clean = (name || '').trim();
+  if (!clean) return false;
+  return LEGACY_LOCAL_CATEGORY_NAMES.has(clean);
+}
+
+export function isLegacyLocalCategoryRow(cat: Partial<Category> | null | undefined): boolean {
+  if (!cat) return false;
+  const slug = (cat.slug || '').trim().toLowerCase();
+  const name = (cat.name || '').trim();
+  const kind = (cat.kind || '').trim().toLowerCase();
+  if (kind === 'level' || kind === 'admission' || kind === 'exam') return true;
+  if (slug && LEGACY_LOCAL_CATEGORY_SLUGS.has(slug)) return true;
+  if (name && LEGACY_LOCAL_CATEGORY_NAMES.has(name)) return true;
+  return false;
+}
+
 /**
- * View: category_tree or table: categories
- * Also enriches counts & surfaces user-created custom categories present on approved books.
+ * Dynamic, worldwide YouTube-style Topics derived from organic creator categories
+ * and approved catalog books (excludes legacy hardcoded local academic presets).
  */
 export function getCategories(): Promise<Category[]> {
   return cachedSWR(
@@ -523,132 +716,116 @@ export function getCategories(): Promise<Category[]> {
     5 * 60_000,
     20 * 60_000,
     async () => {
-      let baseCategories: Category[] = [];
-
-      if (categoryTreeAvailable !== false) {
-        const { data: tree, error: treeErr } = await supabase
-          .from('category_tree')
-          .select('*')
-          .order('sort_order', { ascending: true });
-
-        if (!treeErr && tree && tree.length > 0) {
-          categoryTreeAvailable = true;
-          baseCategories = tree as Category[];
-        } else if (isMissingCapabilityError(treeErr)) {
-          categoryTreeAvailable = false;
-        }
-      }
-
-      if (baseCategories.length === 0) {
+      let dbCategories: Category[] = [];
+      try {
         const { data: cats, error: catsErr } = await supabase
           .from('categories')
           .select('*')
           .eq('is_active', true)
           .order('sort_order', { ascending: true });
-
-        if (catsErr) throw catsErr;
-        baseCategories = (cats || []) as Category[];
+        if (!catsErr && Array.isArray(cats)) {
+          dbCategories = cats as Category[];
+        }
+      } catch {
+        // Ignore and still derive from books
       }
 
-      // When category_tree already computed counts, only inspect unlinked legacy books (category_id is null)
-      // to discover orphan custom category names without scanning the entire catalog.
+      const topicMap = new Map<string, Category>();
+      for (const cat of dbCategories) {
+        if (isLegacyLocalCategoryRow(cat)) continue;
+        const cleanName = (cat.name || '').trim();
+        if (!cleanName) continue;
+        const key = cleanName.toLowerCase();
+        topicMap.set(key, {
+          ...cat,
+          name: cleanName,
+          parent_id: null,
+          kind: 'topic',
+          book_count: 0,
+          total_book_count: 0,
+        });
+      }
+
       try {
-        let bookCatsQuery = supabase
+        const { data: bookCats } = await supabase
           .from('books')
           .select('category, category_id')
           .eq('status', 'approved')
-          .eq('is_private', false);
-        if (categoryTreeAvailable === true) {
-          bookCatsQuery = bookCatsQuery.is('category_id', null);
-        }
-        const { data: bookCats } = await bookCatsQuery.limit(250);
+          .eq('is_private', false)
+          .limit(500);
 
-        if (bookCats && bookCats.length > 0) {
-          const countById = new Map<number, number>();
-          const countByName = new Map<string, number>();
-          const canonicalCustomName = new Map<string, string>();
+        if (Array.isArray(bookCats)) {
+          const countByCatId = new Map<number, number>();
+          const countByLower = new Map<string, number>();
+          const displayByLower = new Map<string, string>();
 
-          for (const b of bookCats as Array<{ category?: string | null; category_id?: number | null }>) {
-            if (b.category_id != null) {
-              countById.set(b.category_id, (countById.get(b.category_id) || 0) + 1);
-            }
-            const cname = (b.category || '').trim();
-            if (cname) {
+          for (const row of bookCats as Array<{ category?: string | null; category_id?: number | null }>) {
+            const cname = (row.category || '').trim();
+            if (cname && !isLegacyLocalCategoryName(cname)) {
               const lower = cname.toLowerCase();
-              countByName.set(lower, (countByName.get(lower) || 0) + 1);
-              if (!canonicalCustomName.has(lower)) {
-                canonicalCustomName.set(lower, cname);
-              }
+              countByLower.set(lower, (countByLower.get(lower) || 0) + 1);
+              if (!displayByLower.has(lower)) displayByLower.set(lower, cname);
+            }
+            if (row.category_id != null) {
+              countByCatId.set(row.category_id, (countByCatId.get(row.category_id) || 0) + 1);
             }
           }
 
-          const knownLower = new Set<string>();
-          baseCategories = baseCategories.map((cat) => {
-            const lower = (cat.name || '').trim().toLowerCase();
-            if (lower) knownLower.add(lower);
-            const idCount = cat.id != null ? countById.get(cat.id) || 0 : 0;
-            const nameCount = lower ? countByName.get(lower) || 0 : 0;
-            const computed = Math.max(idCount, nameCount);
-            const existing = cat.book_count ?? 0;
-            const finalDirect = existing > 0 ? existing : computed;
-            return {
-              ...cat,
-              book_count: finalDirect,
-              total_book_count:
-                (cat.total_book_count ?? 0) > 0 ? cat.total_book_count : finalDirect,
-            };
-          });
+          for (const [lower, item] of topicMap.entries()) {
+            const c = Math.max(
+              countByLower.get(lower) || 0,
+              item.id != null ? countByCatId.get(item.id) || 0 : 0
+            );
+            item.book_count = c;
+            item.total_book_count = c;
+          }
 
-          let customOrder = 500;
-          for (const [lower, displayName] of canonicalCustomName.entries()) {
-            if (!knownLower.has(lower)) {
-              const count = countByName.get(lower) || 0;
-              baseCategories.push({
+          let customOrder = 200;
+          for (const [lower, displayName] of displayByLower.entries()) {
+            if (!topicMap.has(lower)) {
+              const c = countByLower.get(lower) || 0;
+              topicMap.set(lower, {
                 name: displayName,
-                slug: displayName,
+                slug: toTagSlug(displayName),
                 description: null,
                 parent_id: null,
                 kind: 'topic',
                 sort_order: customOrder++,
                 is_active: true,
-                book_count: count,
-                total_book_count: count,
+                book_count: c,
+                total_book_count: c,
               });
             }
           }
         }
       } catch {
-        // Ignore enrichment errors and still return base categories
+        // Return organic topics collected so far
       }
 
-      return baseCategories;
+      return Array.from(topicMap.values()).sort((a, b) => {
+        const diff = (b.total_book_count ?? 0) - (a.total_book_count ?? 0);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name);
+      });
     },
-    { persistL2: true, shouldCache: (rows) => rows.length > 0 }
+    { persistL2: true, shouldCache: () => true }
   );
 }
 
-const OTHER_CATEGORY_SENTINELS = new Set(['অন্যান্য', 'other', 'others']);
-
-export function isOtherCategoryPlaceholder(rawName: string): boolean {
-  const clean = rawName.trim().toLowerCase();
-  return OTHER_CATEGORY_SENTINELS.has(clean);
+export function isOtherCategoryPlaceholder(_rawName: string): boolean {
+  return false;
 }
 
 /**
- * Resolve or gracefully create a custom category during upload or request creation.
- * Rejects unspecific "অন্যান্য" / "Other" placeholders so callers must specify the exact category.
- * Handles Bangla/non-Latin slugs cleanly, retries 23505 collisions, and notifies subscribers.
+ * Resolve or create a worldwide creator topic without hardcoded local restrictions.
  */
 export async function ensureUserCategory(
   rawName: string,
-  parentId?: number | null
+  _parentId?: number | null
 ): Promise<{ name: string; id?: number }> {
   const cleanName = rawName.trim().replace(/\s+/g, ' ').slice(0, 50);
   if (!cleanName) {
-    throw new Error('Category name is required');
-  }
-  if (isOtherCategoryPlaceholder(cleanName)) {
-    throw new Error('Please specify the exact category instead of "Other"');
+    throw new Error('Topic name is required');
   }
 
   try {
@@ -666,11 +843,11 @@ export async function ensureUserCategory(
   try {
     const { data: exactDb } = await supabase
       .from('categories')
-      .select('id, name')
+      .select('id, name, kind, slug')
       .ilike('name', cleanName)
       .limit(1)
       .maybeSingle();
-    if (exactDb) {
+    if (exactDb && !isLegacyLocalCategoryRow(exactDb)) {
       return { name: exactDb.name, id: exactDb.id };
     }
   } catch {
@@ -701,7 +878,7 @@ export async function ensureUserCategory(
         .insert({
           name: cleanName,
           slug,
-          parent_id: parentId ?? null,
+          parent_id: null,
           kind: 'topic',
           sort_order: 200,
           is_active: true,
@@ -738,7 +915,8 @@ export async function ensureUserCategory(
 }
 
 /**
- * Table: tags
+ * Dynamic worldwide tags derived from real books & active book_tags
+ * (never renders unused local school/exam tags).
  */
 export function getTags(): Promise<Tag[]> {
   return cachedSWR(
@@ -746,14 +924,75 @@ export function getTags(): Promise<Tag[]> {
     10 * 60_000,
     30 * 60_000,
     async () => {
-      const { data, error } = await supabase
-        .from('tags')
-        .select('*')
-        .order('name', { ascending: true });
-      if (error) throw error;
-      return (data || []) as Tag[];
+      const tagMap = new Map<string, Tag>();
+
+      try {
+        const [{ data: tagRows }, { data: bookTagLinks }, { data: bookRows }] = await Promise.all([
+          supabase.from('tags').select('*'),
+          supabase.from('book_tags').select('tag_id').limit(1000),
+          supabase
+            .from('books')
+            .select('id, description')
+            .eq('status', 'approved')
+            .eq('is_private', false)
+            .order('created_at', { ascending: false })
+            .limit(350),
+        ]);
+
+        const usageByTagId = new Map<number, number>();
+        if (Array.isArray(bookTagLinks)) {
+          for (const link of bookTagLinks as Array<{ tag_id?: number }>) {
+            if (link.tag_id != null) {
+              usageByTagId.set(link.tag_id, (usageByTagId.get(link.tag_id) || 0) + 1);
+            }
+          }
+        }
+
+        if (Array.isArray(tagRows)) {
+          for (const tg of tagRows as Tag[]) {
+            const count = tg.id != null ? usageByTagId.get(tg.id) || 0 : 0;
+            const slug = (tg.slug || '').trim().toLowerCase();
+            if (count <= 0) continue;
+            if (LEGACY_LOCAL_TAG_SLUGS.has(slug) && count === 0) continue;
+            tagMap.set(slug || tg.name.toLowerCase(), {
+              ...tg,
+              book_count: count,
+            });
+          }
+        }
+
+        if (Array.isArray(bookRows)) {
+          for (const row of bookRows as Array<{ id: string; description?: string | null }>) {
+            const { embeddedMeta } = stripBookArchiveMetaTag(row.description);
+            for (const rawTag of embeddedMeta?.tags || []) {
+              const clean = normalizeTagName(rawTag);
+              if (!clean) continue;
+              const slug = toTagSlug(clean);
+              const existing = tagMap.get(slug);
+              if (existing) {
+                existing.book_count = (existing.book_count || 0) + 1;
+              } else {
+                tagMap.set(slug, {
+                  name: clean,
+                  slug,
+                  kind: 'topic',
+                  book_count: 1,
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // Return any tags collected
+      }
+
+      return Array.from(tagMap.values()).sort((a, b) => {
+        const diff = (b.book_count || 0) - (a.book_count || 0);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name);
+      });
     },
-    { persistL2: true, shouldCache: (rows) => rows.length > 0 }
+    { persistL2: true, shouldCache: () => true }
   );
 }
 
@@ -885,12 +1124,12 @@ export async function getContinueReading(
         book_id: row.book_id,
         last_page: row.last_page,
         updated_at: row.updated_at,
-        title: row.book?.title || 'বই',
+        title: row.book?.title || 'Untitled',
         author: row.book?.author || '',
         pages: row.book?.pages || null,
         cover_url: row.book?.cover_url || null,
         file_url: row.book?.file_url || '',
-        category: row.book?.category || '',
+        category: row.book?.category && !isLegacyLocalCategoryName(row.book.category) ? row.book.category : '',
       }));
     });
   } catch (err) {
@@ -1378,7 +1617,7 @@ export async function getReviews(
             body: r.body,
             status: r.status || 'visible',
             created_at: r.created_at,
-            author_name: r.reviewer_name || r.display_name || 'পাঠক',
+            author_name: r.reviewer_name || r.display_name || 'Reader',
             author_avatar: r.reviewer_avatar || null,
           }));
         }
@@ -1414,7 +1653,7 @@ export async function getReviews(
         body: r.body,
         status: r.status,
         created_at: r.created_at,
-        author_name: r.profiles?.display_name || 'পাঠক',
+        author_name: r.profiles?.display_name || 'Reader',
         author_avatar: r.profiles?.avatar_url || null,
       }));
     });
@@ -2924,6 +3163,7 @@ export async function saveBookArchiveMeta(
 
   const nativePayload: Record<string, any> = {};
   if (meta.cover_url !== undefined) nativePayload.cover_url = meta.cover_url;
+  if (meta.language !== undefined && meta.language) nativePayload.language = meta.language;
   if (meta.published_year !== undefined) nativePayload.published_year = meta.published_year;
   if (meta.published_date !== undefined) nativePayload.published_date = meta.published_date;
   if (meta.edition_number !== undefined) nativePayload.edition_number = meta.edition_number;
@@ -2931,6 +3171,12 @@ export async function saveBookArchiveMeta(
   if (meta.parent_book_id !== undefined) nativePayload.parent_book_id = meta.parent_book_id;
   if (meta.work_group_id !== undefined) nativePayload.work_group_id = meta.work_group_id;
   if (meta.author_avatar_url !== undefined) nativePayload.author_avatar_url = meta.author_avatar_url;
+  if (Array.isArray(meta.tags) && meta.tags.length > 0) {
+    nativePayload.description = encodeBookArchiveDescription(
+      options?.baseDescription ?? null,
+      localMap[bookId]
+    );
+  }
 
   if (Object.keys(nativePayload).length > 0) {
     try {
@@ -2955,6 +3201,9 @@ export async function saveBookArchiveMeta(
         if (meta.cover_url !== undefined) {
           fallbackUpdate.cover_url = meta.cover_url;
         }
+        if (meta.language !== undefined && meta.language) {
+          fallbackUpdate.language = meta.language;
+        }
         await supabase.from('books').update(fallbackUpdate).eq('id', bookId);
       }
     } catch {
@@ -2965,15 +3214,16 @@ export async function saveBookArchiveMeta(
   invalidate(`book:${bookId}`);
   invalidate('authors:');
   invalidate('editions:');
+  invalidate('tags');
   invalidateCatalogCaches(true);
 }
 
 /**
- * Save or update an author's optional portrait photo and bio
+ * Save or update an author's portrait photo and brief
  */
 export async function saveAuthorPhoto(
   authorName: string,
-  avatarUrl: string | null,
+  avatarUrl?: string | null,
   bio?: string | null
 ): Promise<void> {
   const cleanName = authorName.trim().replace(/\s+/g, ' ');
@@ -2983,7 +3233,7 @@ export async function saveAuthorPhoto(
   const map = readLocalAuthorMeta();
   map[key] = {
     ...(map[key] || {}),
-    avatar_url: avatarUrl,
+    ...(avatarUrl !== undefined ? { avatar_url: avatarUrl } : {}),
     ...(bio !== undefined ? { bio } : {}),
     updated_at: new Date().toISOString(),
   };
@@ -2993,9 +3243,9 @@ export async function saveAuthorPhoto(
     try {
       const payload: Record<string, any> = {
         name: cleanName,
-        avatar_url: avatarUrl,
         updated_at: new Date().toISOString(),
       };
+      if (avatarUrl !== undefined) payload.avatar_url = avatarUrl;
       if (bio !== undefined) payload.bio = bio;
       const { error } = await supabase
         .from('authors')

@@ -1,16 +1,22 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  ChevronRight,
   ChevronDown,
   LayoutGrid,
   List,
   BookOpen,
   Star,
+  SlidersHorizontal,
   X,
   Search,
 } from 'lucide-react';
 import type { Book, Category, Tag } from '../../types';
-import { searchBooks, getCategories, getTags } from '../../api/supabase';
+import {
+  searchBooks,
+  getCategories,
+  getTags,
+  GLOBAL_BOOK_LANGUAGES,
+  getBookLanguageLabel,
+} from '../../api/supabase';
 import { subscribeCacheKey } from '../../api/cache';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
 import { BookCardSkeleton, EmptyState, ErrorState } from '../ui/States';
@@ -46,12 +52,6 @@ const saved = {
   page: 1,
   scrollY: 0,
 };
-
-interface CategoryNode extends Category {
-  children: CategoryNode[];
-  subtreeIds: number[];
-  displayCount: number;
-}
 
 function getStoredView(): ViewMode {
   try {
@@ -97,69 +97,6 @@ function parseHashParams(): Partial<{
   }
 }
 
-function buildCategoryTree(categories: Category[]): {
-  roots: CategoryNode[];
-  byId: Map<number, CategoryNode>;
-  findMatch: (val: string) => CategoryNode | null;
-} {
-  const byId = new Map<number, CategoryNode>();
-  const rawNodes: CategoryNode[] = categories.map((c) => ({
-    ...c,
-    children: [],
-    subtreeIds: c.id ? [c.id] : [],
-    displayCount: c.total_book_count ?? c.book_count ?? 0,
-  }));
-
-  for (const node of rawNodes) {
-    if (node.id != null) byId.set(node.id, node);
-  }
-
-  const roots: CategoryNode[] = [];
-  for (const node of rawNodes) {
-    if (node.parent_id != null && byId.has(node.parent_id) && node.parent_id !== node.id) {
-      byId.get(node.parent_id)!.children.push(node);
-    } else {
-      roots.push(node);
-    }
-  }
-
-  const finalize = (node: CategoryNode): { ids: number[]; sum: number } => {
-    node.children.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-    const ids: number[] = node.id != null ? [node.id] : [];
-    let childSum = 0;
-    for (const ch of node.children) {
-      const sub = finalize(ch);
-      ids.push(...sub.ids);
-      childSum += sub.sum;
-    }
-    node.subtreeIds = ids;
-    const direct = node.total_book_count ?? node.book_count ?? 0;
-    node.displayCount = direct > 0 ? direct : childSum;
-    return { ids, sum: node.displayCount };
-  };
-
-  roots.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  for (const r of roots) finalize(r);
-
-  const findMatch = (val: string): CategoryNode | null => {
-    const trimmed = val.trim();
-    if (!trimmed) return null;
-    const lower = trimmed.toLowerCase();
-    for (const node of rawNodes) {
-      if (
-        node.slug?.toLowerCase() === lower ||
-        node.name?.toLowerCase() === lower ||
-        (node.id != null && String(node.id) === trimmed)
-      ) {
-        return node;
-      }
-    }
-    return null;
-  };
-
-  return { roots, byId, findMatch };
-}
-
 export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
   initialCategory = '',
   onSelectBook,
@@ -194,48 +131,48 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
   const [error, setError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileDrawerOpen]);
 
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 20;
 
-  const { roots: categoryTree, byId: categoryById, findMatch: findCategoryMatch } = useMemo(
-    () => buildCategoryTree(categories),
+  const flatTopics = useMemo(
+    () =>
+      [...categories].sort(
+        (a, b) =>
+          (b.total_book_count ?? b.book_count ?? 0) - (a.total_book_count ?? a.book_count ?? 0) ||
+          (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+          a.name.localeCompare(b.name)
+      ),
     [categories]
   );
 
-  const activeCategoryNode = useMemo(
-    () => findCategoryMatch(selectedCategory),
-    [findCategoryMatch, selectedCategory]
-  );
-
-  const breadcrumbs = useMemo(() => {
-    const chain: CategoryNode[] = [];
-    let cur = activeCategoryNode;
-    const seen = new Set<number>();
-    while (cur) {
-      chain.unshift(cur);
-      if (cur.id != null) seen.add(cur.id);
-      if (cur.parent_id != null && !seen.has(cur.parent_id)) {
-        cur = categoryById.get(cur.parent_id) || null;
-      } else {
-        cur = null;
-      }
-    }
-    return chain;
-  }, [activeCategoryNode, categoryById]);
-
-  useEffect(() => {
-    if (breadcrumbs.length > 0) {
-      setExpandedIds((prev) => {
-        const next = new Set(prev);
-        for (const node of breadcrumbs) {
-          if (node.id != null) next.add(node.id);
-        }
-        return next;
-      });
-    }
-  }, [breadcrumbs]);
+  const activeCategoryNode = useMemo(() => {
+    const trimmed = selectedCategory.trim();
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    return (
+      flatTopics.find(
+        (c) =>
+          c.slug?.toLowerCase() === lower ||
+          c.name?.toLowerCase() === lower ||
+          (c.id != null && String(c.id) === trimmed)
+      ) || null
+    );
+  }, [flatTopics, selectedCategory]);
 
   useEffect(() => {
     saved.q = query;
@@ -383,7 +320,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
   }, [initialCategory]);
 
   const categoriesReady = !selectedCategory || categoriesLoaded;
-  const subtreeKey = activeCategoryNode?.subtreeIds.join(',') || '';
 
   useEffect(() => {
     if (!categoriesReady) return;
@@ -397,8 +333,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
         const results = await searchBooks({
           q: debouncedQuery,
           category: activeCategoryNode ? activeCategoryNode.name : selectedCategory,
-          categoryId: activeCategoryNode?.id,
-          categoryIds: activeCategoryNode?.subtreeIds,
+          categoryId: activeCategoryNode?.id != null ? activeCategoryNode.id : undefined,
           language: selectedLanguage || undefined,
           tag: selectedTag || undefined,
           sort: sortBy,
@@ -436,7 +371,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
     debouncedQuery,
     selectedCategory,
     activeCategoryNode?.id,
-    subtreeKey,
+    activeCategoryNode?.name,
     selectedLanguage,
     selectedTag,
     sortBy,
@@ -466,15 +401,6 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
     setSelectedCategory(catValue);
     setCurrentPage(1);
     setMobileDrawerOpen(false);
-  };
-
-  const handleToggleExpand = (id: number) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   };
 
   const handleViewModeChange = (mode: ViewMode) => {
@@ -507,155 +433,157 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
   const activeFilterCount =
     (selectedCategory ? 1 : 0) + (selectedTag ? 1 : 0) + (selectedLanguage ? 1 : 0);
 
-  const renderTreeNodes = (nodes: CategoryNode[], depth = 0) => {
-    return nodes.map((node) => {
-      const hasChildren = node.children.length > 0;
-      const isExpanded = node.id != null && expandedIds.has(node.id);
-      const isActive = activeCategoryNode?.id != null
-        ? activeCategoryNode.id === node.id
-        : selectedCategory === node.name || selectedCategory === node.slug;
-      const nodeVal = node.slug || node.name;
-
-      return (
-        <div key={node.id ?? node.slug ?? node.name} className="flex flex-col">
-          <div
-            className={`flex items-center gap-1 rounded-md pr-2 transition-colors ${
-              isActive
-                ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
-                : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
-            }`}
-            style={{ paddingLeft: `${depth * 14 + 4}px` }}
-          >
-            {hasChildren ? (
+  const renderFilterSections = () => (
+    <div className="flex flex-col gap-5">
+      {/* Topics */}
+      {flatTopics.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold text-[var(--text-muted)] tracking-wide">
+              {t.home.categories}
+            </h2>
+            {selectedCategory && (
               <button
                 type="button"
-                onClick={() => node.id != null && handleToggleExpand(node.id)}
-                aria-label={isExpanded ? 'Collapse' : 'Expand'}
-                className="group p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
+                onClick={() => handleSelectCategory('')}
+                className="text-[11px] font-medium text-[var(--brand)] hover:underline cursor-pointer"
               >
-                {isExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
+                {t.browse.clearFilters}
               </button>
-            ) : (
-              <span className="w-6 shrink-0" aria-hidden="true" />
             )}
-
-            <button
-              type="button"
-              onClick={() => handleSelectCategory(nodeVal)}
-              className="flex-1 text-left py-1.5 text-sm flex items-center justify-between gap-2 min-w-0 cursor-pointer"
-            >
-              <span className="truncate">{node.name}</span>
-              {node.displayCount > 0 && (
-                <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
-                  {formatNumber(node.displayCount)}
-                </span>
-              )}
-            </button>
           </div>
 
-          {hasChildren && isExpanded && (
-            <div className="flex flex-col border-l border-[var(--line)] ml-3.5 my-0.5">
-              {renderTreeNodes(node.children, depth + 1)}
-            </div>
-          )}
-        </div>
-      );
-    });
-  };
-
-  const renderFilterSections = () => (
-    <div className="flex flex-col gap-6">
-      {/* Category Tree */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between pb-2 border-b border-[var(--line)]">
-          <h2 className="text-sm font-display font-bold text-[var(--ink)]">
-            {t.home.categories}
-          </h2>
-          {hasActiveFilters && (
+          <div className="rounded-xl bg-[var(--surface-subtle)]/45 border border-[var(--line-subtle)] p-1.5 flex flex-col gap-0.5 max-h-[280px] overflow-y-auto">
             <button
               type="button"
-              onClick={handleClearFilters}
-              className="text-xs text-[var(--brand)] hover:underline font-medium cursor-pointer"
+              onClick={() => handleSelectCategory('')}
+              className={`w-full text-left px-3 py-2 rounded-xl text-sm flex items-center justify-between transition-colors cursor-pointer ${
+                selectedCategory === ''
+                  ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold ring-1 ring-[var(--brand)]/25'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface)]/70'
+              }`}
+            >
+              <span>{t.browse.allCategories}</span>
+            </button>
+            {flatTopics.map((topic) => {
+              const isActive = activeCategoryNode
+                ? (activeCategoryNode.id != null && topic.id != null
+                    ? activeCategoryNode.id === topic.id
+                    : activeCategoryNode.name.toLowerCase() === topic.name.toLowerCase())
+                : selectedCategory.toLowerCase() === topic.name.toLowerCase() ||
+                  (topic.slug && selectedCategory.toLowerCase() === topic.slug.toLowerCase());
+              const topicVal = topic.slug || topic.name;
+              const topicCount = topic.total_book_count ?? topic.book_count ?? 0;
+
+              return (
+                <button
+                  key={topic.id ?? topic.slug ?? topic.name}
+                  type="button"
+                  onClick={() => handleSelectCategory(topicVal)}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold ring-1 ring-[var(--brand)]/25'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface)]/70'
+                  }`}
+                >
+                  <span className="truncate">{topic.name}</span>
+                  {topicCount > 0 && (
+                    <span
+                      className={`text-[11px] tabular-nums shrink-0 ${
+                        isActive ? 'text-[var(--brand)]' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {formatNumber(topicCount)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Worldwide Book Language Selector */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-[var(--text-muted)] tracking-wide">
+            {t.profile.language}
+          </h2>
+          {selectedLanguage && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLanguage('');
+                setCurrentPage(1);
+              }}
+              className="text-[11px] font-medium text-[var(--brand)] hover:underline cursor-pointer"
             >
               {t.browse.clearFilters}
             </button>
           )}
         </div>
-
-        <div className="flex flex-col gap-0.5 pt-1">
-          <button
-            type="button"
-            onClick={() => handleSelectCategory('')}
-            className={`w-full text-left px-3 py-1.5 rounded-md text-sm transition-colors cursor-pointer ${
-              selectedCategory === ''
-                ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
-                : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
-            }`}
+        <div className="relative">
+          <select
+            aria-label={t.profile.language}
+            value={selectedLanguage}
+            onChange={(e) => {
+              setSelectedLanguage(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full appearance-none min-h-[42px] pl-3.5 pr-9 py-2 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line-subtle)] text-[var(--ink)] text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 cursor-pointer"
           >
-            {t.browse.allCategories}
-          </button>
-          {renderTreeNodes(categoryTree)}
+            <option value="">{t.browse.languageAll}</option>
+            {GLOBAL_BOOK_LANGUAGES.map((item) => (
+              <option key={item.code} value={item.code}>
+                {getBookLanguageLabel(item.code, lang)}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            className="w-4 h-4 text-[var(--muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
         </div>
       </div>
 
-      {/* Language Segmented Control (Frameless soft surface) */}
-      <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-display font-bold text-[var(--ink)] pb-2 border-b border-[var(--line-subtle)]">
-          {t.profile.language}
-        </h2>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)]/80">
-          {[
-            { value: '', label: t.browse.languageAll },
-            { value: 'bn', label: t.browse.languageBn },
-            { value: 'en', label: t.browse.languageEn },
-          ].map((opt) => {
-            const active = selectedLanguage === opt.value;
-            return (
-              <button
-                key={opt.value || 'all'}
-                type="button"
-                onClick={() => {
-                  setSelectedLanguage(opt.value);
-                  setCurrentPage(1);
-                }}
-                className={`py-1.5 px-2 rounded-lg text-xs font-medium truncate transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[var(--surface)] text-[var(--ink)] shadow-2xs font-semibold'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Topics / Tags — Unboxed Typographic List */}
+      {/* Tags */}
       {tags.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h2 className="text-sm font-display font-bold text-[var(--ink)] pb-2 border-b border-[var(--line)]">
-            {t.browse.topics}
-          </h2>
-          <div className="flex flex-wrap gap-x-3 gap-y-1.5 pt-1 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold text-[var(--text-muted)] tracking-wide">
+              {t.browse.filterByTag}
+            </h2>
+            {selectedTag && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTag('');
+                  setCurrentPage(1);
+                }}
+                className="text-[11px] font-medium text-[var(--brand)] hover:underline cursor-pointer"
+              >
+                {t.browse.clearFilters}
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             {tags.map((tg) => {
-              const isSelected = selectedTag === tg.slug;
+              const isSelected =
+                selectedTag.toLowerCase() === tg.slug.toLowerCase() ||
+                selectedTag.toLowerCase() === tg.name.toLowerCase();
               return (
                 <button
                   key={tg.id || tg.slug}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => {
                     setSelectedTag(isSelected ? '' : tg.slug);
                     setCurrentPage(1);
                   }}
-                  className={`py-0.5 transition-colors cursor-pointer ${
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap ${
                     isSelected
-                      ? 'text-[var(--brand)] font-semibold underline underline-offset-4'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold ring-1 ring-[var(--brand)]/35'
+                      : 'bg-[var(--surface-subtle)]/75 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                   }`}
                 >
                   #{tg.name}
@@ -674,7 +602,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
         <div className="flex flex-col gap-1.5 min-w-0">
           {onNavigateAuthors && (
-            <div className="inline-flex items-center self-start rounded-full bg-[var(--surface-subtle)] p-0.5 text-xs mb-1">
+            <div className="inline-flex items-center self-start vector-dock-inline p-0.5 text-xs mb-1">
               <span className="px-3 py-1 rounded-full bg-[var(--surface)] text-[var(--ink)] font-semibold shadow-2xs">
                 {t.browse.modeBooks}
               </span>
@@ -688,10 +616,10 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
             </div>
           )}
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--ink)]">
-            {activeCategoryNode ? activeCategoryNode.name : t.nav.browse}
+            {activeCategoryNode ? activeCategoryNode.name : selectedCategory || t.nav.browse}
           </h1>
 
-          {(breadcrumbs.length > 0 || selectedTag || selectedLanguage) && (
+          {(selectedCategory || selectedTag || selectedLanguage) && (
             <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
               <button
                 type="button"
@@ -700,25 +628,19 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
               >
                 {t.browse.allCategories}
               </button>
-              {breadcrumbs.map((node, idx) => {
-                const isLast = idx === breadcrumbs.length - 1;
-                return (
-                  <React.Fragment key={node.id ?? node.slug}>
-                    <span aria-hidden="true">/</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectCategory(node.slug || node.name)}
-                      className={`cursor-pointer ${
-                        isLast
-                          ? 'font-semibold text-[var(--ink)]'
-                          : 'hover:text-[var(--brand)] hover:underline'
-                      }`}
-                    >
-                      {node.name}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
+              {selectedCategory && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategory('')}
+                    className="font-semibold text-[var(--ink)] hover:text-[var(--brand)] hover:underline cursor-pointer"
+                    title={t.browse.clearFilters}
+                  >
+                    {activeCategoryNode?.name || selectedCategory} ×
+                  </button>
+                </>
+              )}
               {selectedLanguage && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -728,7 +650,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
                     className="text-[var(--ink)] hover:text-[var(--brand)] hover:underline cursor-pointer"
                     title={t.browse.clearFilters}
                   >
-                    {selectedLanguage === 'bn' ? t.browse.languageBn : t.browse.languageEn} ×
+                    {getBookLanguageLabel(selectedLanguage, lang)} ×
                   </button>
                 </>
               )}
@@ -760,7 +682,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.browse.searchPlaceholder}
             aria-label={t.browse.searchPlaceholder}
-            className="w-full min-h-[42px] pl-10 pr-9 rounded-full bg-[var(--surface-subtle)]/90 focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 text-sm transition-colors"
+            className="w-full min-h-[42px] pl-10 pr-9 rounded-full bg-[var(--surface-subtle)]/90 border border-[var(--line-subtle)] focus:bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--text-muted)] focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 text-sm transition-colors"
           />
           {query && (
             <button
@@ -775,18 +697,19 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
         </div>
       </div>
 
-      {/* Mobile Filter Trigger & Compact Category Tabs (< lg) — Borderless YouTube-style Chips */}
+      {/* Mobile Filter Trigger & Compact Category Tabs (< lg) */}
       <div className="flex flex-col gap-2 lg:hidden w-full min-w-0">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none no-scrollbar w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className={`group min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+            className={`touch-press min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer border ${
               activeFilterCount > 0
-                ? 'bg-[var(--brand-50)] text-[var(--brand)] font-semibold'
-                : 'bg-[var(--surface-subtle)] text-[var(--ink)] hover:bg-[var(--line)]/45'
+                ? 'bg-[var(--brand-50)] text-[var(--brand)] border-[var(--brand)]/35'
+                : 'bg-[var(--surface)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--brand)]/45'
             }`}
           >
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{t.browse.filters}</span>
             {activeFilterCount > 0 && (
               <span className="text-[11px] tabular-nums">
@@ -798,7 +721,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
           <button
             type="button"
             onClick={() => handleSelectCategory('')}
-            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
               selectedCategory === ''
                 ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
                 : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--line)]/45'
@@ -807,16 +730,18 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
             {t.browse.allCategories}
           </button>
 
-          {categoryTree.map((cat) => {
-            const isActive =
-              activeCategoryNode?.id === cat.id ||
-              breadcrumbs.some((b) => b.id != null && b.id === cat.id);
+          {flatTopics.map((cat) => {
+            const isActive = activeCategoryNode
+              ? (activeCategoryNode.id != null && cat.id != null
+                  ? activeCategoryNode.id === cat.id
+                  : activeCategoryNode.name.toLowerCase() === cat.name.toLowerCase())
+              : selectedCategory.toLowerCase() === cat.name.toLowerCase();
             return (
               <button
-                key={cat.id ?? cat.slug}
+                key={cat.id ?? cat.slug ?? cat.name}
                 type="button"
                 onClick={() => handleSelectCategory(cat.slug || cat.name)}
-                className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
                   isActive
                     ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
                     : 'bg-[var(--surface-subtle)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--line)]/45'
@@ -832,44 +757,103 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
       {/* Mobile Filter Drawer */}
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/45 animate-backdrop-in"
+          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/50 backdrop-blur-[2px] animate-backdrop-in"
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-xs h-full bg-[var(--bg)] border-l border-[var(--line)] p-5 overflow-y-auto flex flex-col justify-between gap-6 shadow-2xl animate-drawer-in-right"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.browse.filters}
+            className="w-[min(88vw,360px)] h-full bg-[var(--surface)] border-l border-[var(--line)] flex flex-col shadow-[var(--shadow-elevated)] animate-drawer-in-right"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
-              <div className="flex items-center justify-between pb-3 mb-4 border-b border-[var(--line)]">
-                <span className="font-display font-bold text-base text-[var(--ink)]">
+            {/* Sticky Drawer Header */}
+            <div className="px-5 py-4 border-b border-[var(--line-subtle)] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <SlidersHorizontal className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
+                <span className="font-display font-bold text-base text-[var(--ink)] truncate">
                   {t.browse.filters}
                 </span>
+                {activeFilterCount > 0 && (
+                  <span className="text-xs font-semibold text-[var(--brand)] tabular-nums">
+                    ({formatNumber(activeFilterCount)})
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-50)] transition-colors cursor-pointer"
+                  >
+                    {t.browse.clearFilters}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setMobileDrawerOpen(false)}
                   aria-label={t.states.close}
-                  className="touch-press p-2 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  className="w-9 h-9 vector-dock-control flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
+            </div>
+
+            {/* Scrollable Filter Sections */}
+            <div className="flex-1 overflow-y-auto px-5 py-4">
               {renderFilterSections()}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(false)}
-              className="touch-press w-full min-h-[42px] rounded-lg bg-[var(--brand)] text-[var(--brand-ink)] text-sm font-semibold cursor-pointer"
-            >
-              {t.browse.done}
-            </button>
+            {/* Sticky Bottom Apply Bar */}
+            <div className="px-5 py-3.5 pb-[max(14px,env(safe-area-inset-bottom))] border-t border-[var(--line-subtle)] bg-[var(--surface)] shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="w-full min-h-[44px] liquid-glass-cta text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>{t.browse.done}</span>
+                {!loading && (
+                  <span className="tabular-nums opacity-90">
+                    ({formatNumber(books.length)}{hasMore ? '+' : ''})
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Desktop Split Architecture: Left Recursive Tree Sidebar + Right Catalog */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <aside aria-label="Catalog Filters" className="hidden lg:flex lg:col-span-3 flex-col gap-6 sticky top-20">
+        <aside
+          aria-label="Catalog Filters"
+          className="hidden lg:flex lg:col-span-3 vector-panel p-4 flex-col gap-4 sticky top-20"
+        >
+          <div className="flex items-center justify-between pb-3 border-b border-[var(--line-subtle)]">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
+              <span className="text-sm font-display font-bold text-[var(--ink)]">
+                {t.browse.filters}
+              </span>
+              {activeFilterCount > 0 && (
+                <span className="text-xs font-semibold text-[var(--brand)] tabular-nums">
+                  ({formatNumber(activeFilterCount)})
+                </span>
+              )}
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="text-xs text-[var(--brand)] hover:underline font-semibold cursor-pointer"
+              >
+                {t.browse.clearFilters}
+              </button>
+            )}
+          </div>
           {renderFilterSections()}
         </aside>
 
@@ -889,7 +873,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="text-xs font-medium text-[var(--brand)] hover:underline cursor-pointer lg:hidden"
+                  className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer lg:hidden"
                 >
                   {t.browse.clearFilters}
                 </button>
@@ -900,7 +884,7 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
               <div
                 role="group"
                 aria-label="View mode"
-                className="inline-flex items-center rounded-full bg-[var(--surface-subtle)]/80 p-0.5"
+                className="inline-flex items-center vector-dock-inline p-0.5"
               >
                 <button
                   type="button"
@@ -941,23 +925,29 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
               <label htmlFor="sort-select" className="sr-only">
                 {t.browse.sort}
               </label>
-              <select
-                id="sort-select"
-                value={sortBy}
-                onChange={(e) => {
-                  setSortBy(e.target.value as SortOption);
-                  setCurrentPage(1);
-                }}
-                className="min-h-[34px] px-3.5 py-1 rounded-full bg-[var(--surface-subtle)]/85 text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 cursor-pointer"
-              >
-                <option value="newest">{t.browse.sortNewest}</option>
-                <option value="pub_year_desc">{t.browse.sortPubYearDesc}</option>
-                <option value="pub_year_asc">{t.browse.sortPubYearAsc}</option>
-                <option value="popular">{t.browse.sortPopular}</option>
-                <option value="downloads">{t.browse.sortDownloads}</option>
-                <option value="rating">{t.browse.sortRating}</option>
-                {query && <option value="relevance">{t.browse.sortRelevance}</option>}
-              </select>
+              <div className="relative">
+                <select
+                  id="sort-select"
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as SortOption);
+                    setCurrentPage(1);
+                  }}
+                  className="appearance-none min-h-[36px] pl-3.5 pr-8 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--line-subtle)] text-[var(--ink)] text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-[var(--brand)]/35 cursor-pointer"
+                >
+                  <option value="newest">{t.browse.sortNewest}</option>
+                  <option value="pub_year_desc">{t.browse.sortPubYearDesc}</option>
+                  <option value="pub_year_asc">{t.browse.sortPubYearAsc}</option>
+                  <option value="popular">{t.browse.sortPopular}</option>
+                  <option value="downloads">{t.browse.sortDownloads}</option>
+                  <option value="rating">{t.browse.sortRating}</option>
+                  {query && <option value="relevance">{t.browse.sortRelevance}</option>}
+                </select>
+                <ChevronDown
+                  className="w-3.5 h-3.5 text-[var(--muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
           </div>
 
@@ -1056,7 +1046,9 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = React.memo(({
                           {book.language && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="uppercase text-[11px]">{book.language}</span>
+                              <span className="text-[11px]">
+                                {getBookLanguageLabel(book.language, lang)}
+                              </span>
                             </>
                           )}
                         </div>

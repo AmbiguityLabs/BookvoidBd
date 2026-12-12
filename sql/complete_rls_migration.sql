@@ -234,7 +234,7 @@ alter table public.categories
 alter table public.categories drop constraint if exists categories_name_key;
 alter table public.categories drop constraint if exists categories_kind_check;
 alter table public.categories add constraint categories_kind_check
-  check (kind in ('general','level','admission','exam','topic'));
+  check (kind in ('general','topic'));
 
 create unique index if not exists categories_slug_uq on public.categories (slug) where slug is not null;
 create unique index if not exists categories_parent_name_uq on public.categories (coalesce(parent_id, 0), name);
@@ -282,7 +282,7 @@ create table if not exists public.books (
   category          text check (char_length(category) <= 120),
   category_id       bigint references public.categories(id) on delete set null,
   description       text check (char_length(description) <= 10000),
-  language          text not null default 'bn',
+  language          text not null default 'en',
   pages             int check (pages is null or pages > 0),
   size_bytes        bigint check (size_bytes is null or size_bytes > 0),
   sha256            text unique check (sha256 is null or sha256 ~ '^[0-9a-f]{64}$'),
@@ -329,7 +329,7 @@ alter table public.books
   add column if not exists category          text,
   add column if not exists category_id       bigint references public.categories(id) on delete set null,
   add column if not exists description       text,
-  add column if not exists language          text not null default 'bn',
+  add column if not exists language          text not null default 'en',
   add column if not exists pages             int,
   add column if not exists size_bytes        bigint,
   add column if not exists sha256            text,
@@ -1220,60 +1220,7 @@ insert into public.site_settings (key, value, description, is_public) values
   ('daily_jobs_per_user','10'::jsonb,         'তথ্যের জন্য; আসল সীমা Worker-এর DAILY_JOBS_PER_USER', false)
 on conflict (key) do nothing;
 
-insert into public.categories (name, slug, kind, sort_order) values
-  ('সাহিত্য',       'literature',        'general',   1),
-  ('উপন্যাস',       'novel',             'general',   2),
-  ('কবিতা',        'poetry',            'general',   3),
-  ('ধর্ম',          'religion',          'general',   4),
-  ('ইতিহাস',       'history',           'general',   5),
-  ('বিজ্ঞান',       'science',           'general',   6),
-  ('শিক্ষা',        'education',         'general',   7),
-  ('জীবনী',        'biography',         'general',   8),
-  ('সাধারণ জ্ঞান',  'general-knowledge', 'general',   9),
-  ('অন্যান্য',       'others',            'general',   99),
-  ('শ্রেণিভিত্তিক বই', 'class-books',     'level',     10),
-  ('ভর্তি প্রস্তুতি',  'admission',         'admission', 20),
-  ('চাকরি ও প্রতিযোগিতা', 'job-prep',      'exam',      30)
-on conflict do nothing;
-
-insert into public.categories (name, slug, kind, parent_id, sort_order)
-select v.name, v.slug, v.kind, p.id, v.ord
-from (values
-  ('প্রাথমিক (১ম–৫ম)',         'class-primary',         'level',     'class-books', 1),
-  ('৬ষ্ঠ–৮ম শ্রেণি',            'class-6-8',             'level',     'class-books', 2),
-  ('নবম–দশম (এসএসসি)',         'class-9-10',            'level',     'class-books', 3),
-  ('একাদশ–দ্বাদশ (এইচএসসি)',   'class-11-12',           'level',     'class-books', 4),
-  ('অনার্স / বিশ্ববিদ্যালয়',   'university',            'level',     'class-books', 5),
-  ('মেডিকেল ভর্তি',             'admission-medical',     'admission', 'admission',   1),
-  ('ইঞ্জিনিয়ারিং ভর্তি',        'admission-engineering', 'admission', 'admission',   2),
-  ('বিশ্ববিদ্যালয় ভর্তি',       'admission-university',  'admission', 'admission',   3),
-  ('গুচ্ছ ভর্তি',               'admission-guccho',      'admission', 'admission',   4),
-  ('বিসিএস',                    'bcs',                   'exam',      'job-prep',    1),
-  ('ব্যাংক চাকরি',              'bank-job',              'exam',      'job-prep',    2),
-  ('প্রাথমিক শিক্ষক নিয়োগ',     'primary-teacher',       'exam',      'job-prep',    3)
-) as v(name, slug, kind, parent_slug, ord)
-join public.categories p on p.slug = v.parent_slug
-on conflict do nothing;
-
-insert into public.tags (slug, name, kind) values
-  ('bangla',             'বাংলা',                   'subject'),
-  ('english',            'ইংরেজি',                  'subject'),
-  ('math',               'গণিত',                    'subject'),
-  ('physics',            'পদার্থবিজ্ঞান',            'subject'),
-  ('chemistry',          'রসায়ন',                  'subject'),
-  ('biology',            'জীববিজ্ঞান',               'subject'),
-  ('ict',                'তথ্য ও যোগাযোগ প্রযুক্তি', 'subject'),
-  ('history',            'ইতিহাস',                  'subject'),
-  ('geography',          'ভূগোল',                   'subject'),
-  ('general-knowledge',  'সাধারণ জ্ঞান',            'subject'),
-  ('higher-math',        'উচ্চতর গণিত',             'subject'),
-  ('question-bank',      'প্রশ্নব্যাংক',              'topic'),
-  ('textbook',           'পাঠ্যবই',                  'topic'),
-  ('guide',              'গাইড বই',                 'topic'),
-  ('suggestion',         'সাজেশন',                  'topic'),
-  ('model-test',         'মডেল টেস্ট',              'topic'),
-  ('previous-questions', 'আগের বছরের প্রশ্ন',        'topic')
-on conflict (slug) do nothing;
+-- Organic topics and hashtags are created by creators at upload time.
 
 -- ── 11. Views (Private-Book Safe & Security-Hardened) ────────────────────────
 drop view if exists public.public_profiles cascade;

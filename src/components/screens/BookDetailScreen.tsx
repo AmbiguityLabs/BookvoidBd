@@ -12,6 +12,8 @@ import {
   setLike,
   submitReport,
   getPublicProfile,
+  getBookLanguageLabel,
+  toTagSlug,
 } from '../../api/supabase';
 import { getBookPublicCollections, getCollectionDetail } from '../../api/collections';
 import { emitBooksChanged, invalidate } from '../../api/cache';
@@ -764,14 +766,34 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
           {/* Mobile-only Title/Author right next to the cover */}
           <div className="md:hidden flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
-            {(book.category || book.is_private) && (
+            {(book.category || book.language || book.is_private) && (
               <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
                 {book.category && (
-                  <span className="text-[var(--brand)] truncate">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = `#/browse?cat=${encodeURIComponent(book.category)}`;
+                    }}
+                    className="text-[var(--brand)] hover:underline truncate cursor-pointer"
+                  >
                     {book.category}
-                  </span>
+                  </button>
                 )}
-                {book.category && book.is_private && (
+                {book.category && (book.language || book.is_private) && (
+                  <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                )}
+                {book.language && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = `#/browse?lang=${encodeURIComponent(book.language)}`;
+                    }}
+                    className="text-[var(--muted)] hover:text-[var(--brand)] hover:underline cursor-pointer"
+                  >
+                    {getBookLanguageLabel(book.language, lang)}
+                  </button>
+                )}
+                {book.language && book.is_private && (
                   <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
                 )}
                 {book.is_private && (
@@ -862,14 +884,34 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
         <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-4">
           {/* Desktop Title & Metadata */}
           <div className="hidden md:flex flex-col gap-1.5">
-            {(book.category || book.is_private) && (
+            {(book.category || book.language || book.is_private) && (
               <div className="flex items-center gap-2 flex-wrap text-xs font-semibold">
                 {book.category && (
-                  <span className="text-[var(--brand)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = `#/browse?cat=${encodeURIComponent(book.category)}`;
+                    }}
+                    className="text-[var(--brand)] hover:underline cursor-pointer"
+                  >
                     {book.category}
-                  </span>
+                  </button>
                 )}
-                {book.category && book.is_private && (
+                {book.category && (book.language || book.is_private) && (
+                  <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                )}
+                {book.language && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = `#/browse?lang=${encodeURIComponent(book.language)}`;
+                    }}
+                    className="text-[var(--muted)] hover:text-[var(--brand)] hover:underline cursor-pointer"
+                  >
+                    {getBookLanguageLabel(book.language, lang)}
+                  </button>
+                )}
+                {book.language && book.is_private && (
                   <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
                 )}
                 {book.is_private && (
@@ -970,6 +1012,24 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
               </div>
             </div>
           </div>
+
+          {Array.isArray(book.tags) && book.tags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {book.tags.map((tg) => (
+                <button
+                  key={tg}
+                  type="button"
+                  onClick={() => {
+                    const slug = toTagSlug(tg) || tg;
+                    window.location.hash = `#/browse?tag=${encodeURIComponent(slug)}`;
+                  }}
+                  className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-[var(--surface-subtle)]/80 hover:bg-[var(--brand-50)] text-[var(--muted)] hover:text-[var(--brand)] text-xs font-medium transition-colors cursor-pointer"
+                >
+                  #{tg}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* PRIMARY ZERO-SCROLL ACTIONS: Full-width 2-col on mobile, sleek row on desktop */}
           <div className="flex flex-col gap-2.5">

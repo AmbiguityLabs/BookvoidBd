@@ -19,7 +19,6 @@ import {
   uploadRequestCoverImage,
   getCategories,
   ensureUserCategory,
-  isOtherCategoryPlaceholder,
   getBookById,
 } from '../../api/supabase';
 import { subscribeCacheKey } from '../../api/cache';
@@ -31,7 +30,6 @@ import { VoteButton } from '../ui/VoteButton';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
-import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { ImageEditorModal, type ImageEditorResult } from '../ui/ImageEditorModal';
 import { EmptyState, ErrorState } from '../ui/States';
@@ -155,8 +153,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newAuthor, setNewAuthor] = useState('');
-  const [newCatId, setNewCatId] = useState<string>('');
-  const [customCategoryName, setCustomCategoryName] = useState('');
+  const [newTopic, setNewTopic] = useState('');
   const [newNote, setNewNote] = useState('');
   const [confirmRemoveCoverOpen, setConfirmRemoveCoverOpen] = useState(false);
   const {
@@ -204,8 +201,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
   const resetFormState = useCallback(() => {
     setNewTitle('');
     setNewAuthor('');
-    setNewCatId('');
-    setCustomCategoryName('');
+    setNewTopic('');
     setNewNote('');
     setCoverSourceFile(null);
     setCoverBlob(null);
@@ -580,44 +576,33 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
       return;
     }
 
-    const selectedCatObj =
-      newCatId && newCatId !== '__other__'
-        ? categories.find((c) => String(c.id) === newCatId)
-        : undefined;
-    const isOtherSelected =
-      newCatId === '__other__' ||
-      Boolean(selectedCatObj && isOtherCategoryPlaceholder(selectedCatObj.name));
-    const cleanCustomCat = customCategoryName.trim();
-
-    if (isOtherSelected) {
-      if (cleanCustomCat.length < 2) {
-        setFormError(
-          lang === 'bn'
-            ? '"অন্যান্য" নির্বাচন করলে নতুন ক্যাটাগরির নাম লিখুন।'
-            : 'Please specify the exact category name when selecting "Other".'
-        );
-        return;
-      }
-      if (cleanCustomCat.length > 50 || isOtherCategoryPlaceholder(cleanCustomCat)) {
-        setFormError(
-          lang === 'bn'
-            ? 'সঠিক ক্যাটাগরির নাম লিখুন (২-৫০ অক্ষর, "অন্যান্য" নয়)।'
-            : 'Enter a specific category name (2-50 chars, not "Other").'
-        );
-        return;
-      }
+    const cleanTopic = newTopic.trim();
+    if (cleanTopic.length > 50) {
+      setFormError(
+        lang === 'bn'
+          ? 'টপিক ৫০ অক্ষরের বেশি হতে পারবে না।'
+          : 'Topic cannot exceed 50 characters.'
+      );
+      return;
     }
 
     setSubmitting(true);
     setFormError(null);
 
     try {
-      let resolvedCatId: number | null = newCatId && newCatId !== '__other__' ? parseInt(newCatId, 10) : null;
-      if (isOtherSelected) {
-        const created = await ensureUserCategory(cleanCustomCat);
-        if (created.id) {
-          resolvedCatId = created.id;
-          getCategories().then(setCategories).catch(() => {});
+      let resolvedCatId: number | null = null;
+      if (cleanTopic.length >= 2) {
+        const matched = categories.find(
+          (c) => c.name.trim().toLowerCase() === cleanTopic.toLowerCase()
+        );
+        if (matched?.id) {
+          resolvedCatId = matched.id;
+        } else {
+          const created = await ensureUserCategory(cleanTopic);
+          if (created.id) {
+            resolvedCatId = created.id;
+            getCategories().then(setCategories).catch(() => {});
+          }
         }
       }
 
@@ -1183,7 +1168,7 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
                 label={t.demand.bookTitle}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={lang === 'bn' ? 'যেমন: শঙ্খনীল কারাগার' : 'e.g. Sankhanil Karagar'}
+                placeholder={lang === 'bn' ? 'যেমন: মেডিটেশনস' : 'e.g. Meditations'}
                 required
                 autoFocus
               />
@@ -1195,58 +1180,40 @@ export const DemandScreen: React.FC<DemandScreenProps> = ({
                 placeholder={lang === 'bn' ? 'লেখকের নাম লিখুন' : 'Author name'}
               />
 
-              <Select
-                label={t.demand.categoryOptional}
-                value={newCatId}
-                onChange={(e) => {
-                  setNewCatId(e.target.value);
-                  const chosen = categories.find((c) => String(c.id) === e.target.value);
-                  if (e.target.value !== '__other__' && !(chosen && isOtherCategoryPlaceholder(chosen.name))) {
-                    setCustomCategoryName('');
+              <div className="flex flex-col gap-2">
+                <Input
+                  label={t.demand.categoryOptional}
+                  value={newTopic}
+                  onChange={(e) => setNewTopic(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'যেমন: বিজ্ঞান, ইতিহাস, দর্শন...'
+                      : 'e.g. Science Fiction, History, Philosophy...'
                   }
-                }}
-                options={[
-                  { value: '', label: lang === 'bn' ? 'বিভাগ নির্বাচন করুন' : 'Select a topic' },
-                  ...categories.map((c) => ({
-                    value: String(c.id),
-                    label: c.name,
-                  })),
-                  ...(!categories.some((c) => isOtherCategoryPlaceholder(c.name))
-                    ? [
-                        {
-                          value: '__other__',
-                          label:
-                            t.demand.otherCategoryOption ||
-                            (lang === 'bn' ? 'অন্যান্য (লিখে দিন)' : 'Other (specify)'),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-
-              {(() => {
-                const chosenCat = categories.find((c) => String(c.id) === newCatId);
-                const needsSpec =
-                  newCatId === '__other__' ||
-                  Boolean(chosenCat && isOtherCategoryPlaceholder(chosenCat.name));
-                if (!needsSpec) return null;
-                return (
-                  <div className="p-3 rounded-xl border border-[var(--brand)]/35 bg-[var(--brand-50)]/50 animate-fade-in">
-                    <Input
-                      label={`${t.demand.otherCategorySpecifyLabel || (lang === 'bn' ? 'কোন ধরনের বই / নতুন ক্যাটাগরি?' : 'Specify exact category')} *`}
-                      value={customCategoryName}
-                      onChange={(e) => setCustomCategoryName(e.target.value)}
-                      placeholder={
-                        lang === 'bn'
-                          ? 'যেমন: অনুবাদ সাহিত্য, দর্শন, ভ্রমণকাহিনী...'
-                          : 'e.g. Translated Fiction, Philosophy, Travelogue...'
-                      }
-                      maxLength={50}
-                      required
-                    />
+                  maxLength={50}
+                />
+                {categories.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {categories.slice(0, 10).map((c) => {
+                      const active = newTopic.trim().toLowerCase() === c.name.trim().toLowerCase();
+                      return (
+                        <button
+                          key={c.id ?? c.name}
+                          type="button"
+                          onClick={() => setNewTopic(active ? '' : c.name)}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-[var(--brand)] text-[var(--brand-ink)] font-semibold'
+                              : 'bg-[var(--surface-subtle)]/80 text-[var(--muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })()}
+                )}
+              </div>
 
               <div className="flex flex-col gap-1">
                 <Textarea

@@ -24,7 +24,10 @@ export interface SavedUploadSession {
   meta: {
     title: string;
     author: string;
+    authorBio?: string;
     category: string;
+    language?: string;
+    tags?: string[];
     description?: string;
     coverPublicUrl?: string;
     isPrivate?: boolean;

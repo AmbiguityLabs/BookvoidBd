@@ -84,6 +84,8 @@ export interface Book {
 
 export interface BookArchiveMetaUpdate {
   cover_url?: string | null;
+  language?: string | null;
+  tags?: string[] | null;
   published_year?: number | null;
   published_date?: string | null;
   edition_number?: number | null;
@@ -116,7 +118,7 @@ export interface Category {
   slug: string;
   description: string | null;
   parent_id?: number | null;
-  kind?: 'general' | 'level' | 'admission' | 'exam' | 'topic';
+  kind?: string;
   sort_order: number;
   is_active: boolean;
   book_count?: number;
@@ -128,7 +130,8 @@ export interface Tag {
   id?: number;
   name: string;
   slug: string;
-  kind?: 'general' | 'subject' | 'topic' | 'exam';
+  kind?: string;
+  book_count?: number;
 }
 
 export interface ReadingProgress {

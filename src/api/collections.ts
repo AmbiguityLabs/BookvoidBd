@@ -816,7 +816,7 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
 
       const groups = new Map<string, Book[]>();
       for (const b of books) {
-        const key = (b.category || 'নির্বাচিত বই').trim();
+        const key = (b.category || 'Featured Reads').trim();
         const arr = groups.get(key) || [];
         arr.push(b);
         groups.set(key, arr);
@@ -832,8 +832,8 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
           id: `preview-${idx + 1}`,
           owner_id: '',
           slug: `preview-${idx + 1}`,
-          name: `${cat} — প্লেলিস্ট`,
-          description: `${cat} বিষয়ের নির্বাচিত ${list.length}টি বইয়ের ধারাবাহিক পাঠ্য প্লেলিস্ট।`,
+          name: `${cat} — Playlist`,
+          description: `Curated reading list of ${list.length} books in ${cat}.`,
           kind: kinds[idx % kinds.length],
           author_focus: list[0]?.author || cat,
           accent_tone: tones[idx % tones.length],
@@ -854,7 +854,7 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
             collection_id: `preview-${idx + 1}`,
             book_id: b.id,
             position: pos + 1,
-            volume_label: `পর্ব ${pos + 1}`,
+            volume_label: `Part ${pos + 1}`,
             curator_note: null,
             added_at: b.created_at,
             book: b,

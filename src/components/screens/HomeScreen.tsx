@@ -37,12 +37,6 @@ interface HomeScreenProps {
   onNavigateToAuthors?: () => void;
 }
 
-interface CategoryGroup {
-  root: Category;
-  children: Category[];
-  totalCount: number;
-}
-
 const RevealSection: React.FC<{
   children: React.ReactNode;
   className?: string;
@@ -681,7 +675,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
 }) => {
   const { user, isLoading: authLoading } = useAuth();
   const uid = user?.id;
-  const { t, lang, formatNumber } = useI18n();
+  const { t, formatNumber } = useI18n();
 
   const initialTrending = useMemo(() => peekCached<Book[]>('home:trending:downloads:10', 30 * 60_000) ?? [], []);
   const initialLatest = useMemo(() => peekCached<Book[]>('home:newest:8', 30 * 60_000) ?? [], []);
@@ -910,55 +904,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
     };
   }, [authLoading, uid, loadTopRequests, loadCollections]);
 
-  // Structured Category Directory
-  const categoryDirectory = useMemo<{
-    groups: CategoryGroup[];
-    standalone: Category[];
-  }>(() => {
-    const byId = new Map<number, Category>();
-    const childrenMap = new Map<number, Category[]>();
-
-    for (const c of allCategories) {
-      if (c.id != null) byId.set(c.id, c);
-    }
-
-    const roots: Category[] = [];
-    for (const c of allCategories) {
-      if (c.parent_id != null && byId.has(c.parent_id) && c.parent_id !== c.id) {
-        const list = childrenMap.get(c.parent_id) || [];
-        list.push(c);
-        childrenMap.set(c.parent_id, list);
-      } else {
-        roots.push(c);
-      }
-    }
-
-    roots.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-
-    const groups: CategoryGroup[] = [];
-    const standalone: Category[] = [];
-
-    for (const root of roots) {
-      const children = (root.id != null ? childrenMap.get(root.id) || [] : [])
-        .slice()
-        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-
-      const direct = root.total_book_count ?? root.book_count ?? 0;
-      const childSum = children.reduce(
-        (acc, ch) => acc + (ch.total_book_count ?? ch.book_count ?? 0),
-        0
-      );
-      const totalCount = direct > 0 ? direct : childSum;
-
-      if (children.length > 0 || root.description) {
-        groups.push({ root, children, totalCount });
-      } else {
-        standalone.push({ ...root, total_book_count: totalCount });
-      }
-    }
-
-    return { groups, standalone };
-  }, [allCategories]);
+  // Flat Organic Topics Directory
+  const flatTopics = useMemo<Category[]>(
+    () =>
+      [...allCategories].sort(
+        (a, b) =>
+          (b.total_book_count ?? b.book_count ?? 0) - (a.total_book_count ?? a.book_count ?? 0) ||
+          (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+          a.name.localeCompare(b.name)
+      ),
+    [allCategories]
+  );
 
   const handleResumeContinueItem = useCallback((item: ContinueReadingItem) => {
     const bookProxy: Book = {
@@ -967,7 +923,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       author: item.author,
       category: item.category,
       description: null,
-      language: 'bn',
+      language: 'en',
       pages: item.pages,
       size_bytes: 0,
       sha256: '',
@@ -1047,7 +1003,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
                             author: firstContinueItem.author,
                             category: firstContinueItem.category,
                             cover_url: firstContinueItem.cover_url,
-                            language: 'bn',
+                            language: 'en',
                             pages: firstContinueItem.pages,
                           }}
                           size="sm"
@@ -1130,7 +1086,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
                             author: item.author,
                             category: item.category,
                             cover_url: item.cover_url,
-                            language: 'bn',
+                            language: 'en',
                             pages: item.pages,
                           }}
                           size="sm"
@@ -1312,133 +1268,77 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
         </section>
 
         {/* ═════════════════════════════════════════════════════════════
-            4. FRAMELESS CATEGORIES DIRECTORY
+            4. EXPLORE TOPICS DIRECTORY
            ═════════════════════════════════════════════════════════════ */}
-        <RevealSection
-          ariaLabelledBy="section-categories-directory"
-          className="flex flex-col gap-4 min-w-0"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--line-subtle)] pb-2">
-            <h2
-              id="section-categories-directory"
-              className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
-            >
-              {t.home.categoriesDirectoryTitle}
-            </h2>
+        {(catsLoading || catsError || flatTopics.length > 0) && (
+          <RevealSection
+            ariaLabelledBy="section-categories-directory"
+            className="flex flex-col gap-4 min-w-0"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--line-subtle)] pb-2">
+              <h2
+                id="section-categories-directory"
+                className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
+              >
+                {t.home.categoriesDirectoryTitle}
+              </h2>
 
-            <button
-              type="button"
-              onClick={onNavigateToBrowse}
-              aria-label={t.browse.allCategories}
-              title={t.browse.allCategories}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span className="hidden sm:inline">{t.browse.allCategories}</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
-
-          {catsLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div
-                  key={n}
-                  className="h-16 rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper"
-                />
-              ))}
-            </div>
-          ) : catsError ? (
-            <div className="py-6 flex flex-col items-center justify-center text-center gap-2.5">
-              <p className="text-sm text-[var(--danger)]">{t.home.errCategories}</p>
               <button
                 type="button"
-                onClick={loadCategories}
-                className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
+                onClick={onNavigateToBrowse}
+                aria-label={t.browse.allCategories}
+                title={t.browse.allCategories}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {t.states.retry}
+                <span className="hidden sm:inline">{t.browse.allCategories}</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
-          ) : (
-            <div className="flex flex-col gap-5 min-w-0">
-              {categoryDirectory.groups.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-5 min-w-0">
-                  {categoryDirectory.groups.map(({ root, children, totalCount }) => {
-                    const catKey = String(root.id ?? root.slug ?? root.name);
-                    return (
-                      <div key={catKey} className="flex flex-col gap-1.5 min-w-0">
-                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--line-subtle)] min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => onNavigateToCategory(root.slug || root.name)}
-                            className="flex items-baseline justify-between gap-2 text-left group cursor-pointer flex-1 min-w-0"
-                          >
-                            <span className="text-sm sm:text-base font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors truncate">
-                              {root.name}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-                              {totalCount > 0 && <span>{formatNumber(totalCount)}</span>}
-                              <ChevronRight className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
-                            </span>
-                          </button>
-                        </div>
 
-                        {children.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
-                            {children.map((child, childIdx) => {
-                              const count = child.total_book_count ?? child.book_count ?? 0;
-                              return (
-                                <React.Fragment key={child.id ?? child.slug ?? child.name}>
-                                  {childIdx > 0 && (
-                                    <span className="text-[var(--line)]" aria-hidden="true">·</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => onNavigateToCategory(child.slug || child.name)}
-                                    className="text-[var(--muted)] hover:text-[var(--brand)] hover:underline transition-colors inline-flex items-baseline gap-1 cursor-pointer"
-                                  >
-                                    <span>{child.name}</span>
-                                    {count > 0 && (
-                                      <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                                        ({formatNumber(count)})
-                                      </span>
-                                    )}
-                                  </button>
-                                </React.Fragment>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {categoryDirectory.standalone.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-1 min-w-0">
-                  {categoryDirectory.standalone.map((cat) => {
-                    const count = cat.total_book_count ?? cat.book_count ?? 0;
-                    return (
-                      <button
-                        key={cat.id ?? cat.slug ?? cat.name}
-                        type="button"
-                        onClick={() => onNavigateToCategory(cat.slug || cat.name)}
-                        className="py-2 border-b border-[var(--line-subtle)]/70 flex items-center justify-between gap-2 text-left transition-colors group cursor-pointer min-w-0"
-                      >
-                        <span className="text-sm font-medium text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
-                          {cat.name}
-                        </span>
-                        <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-                          {count > 0 ? formatNumber(count) : '→'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </RevealSection>
+            {catsLoading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <div
+                    key={n}
+                    className="h-11 rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper"
+                  />
+                ))}
+              </div>
+            ) : catsError ? (
+              <div className="py-6 flex flex-col items-center justify-center text-center gap-2.5">
+                <p className="text-sm text-[var(--danger)]">{t.home.errCategories}</p>
+                <button
+                  type="button"
+                  onClick={loadCategories}
+                  className="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 cursor-pointer"
+                >
+                  {t.states.retry}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-1 min-w-0">
+                {flatTopics.map((cat) => {
+                  const count = cat.total_book_count ?? cat.book_count ?? 0;
+                  return (
+                    <button
+                      key={cat.id ?? cat.slug ?? cat.name}
+                      type="button"
+                      onClick={() => onNavigateToCategory(cat.slug || cat.name)}
+                      className="py-2.5 border-b border-[var(--line-subtle)]/70 flex items-center justify-between gap-2 text-left transition-colors group cursor-pointer min-w-0"
+                    >
+                      <span className="text-sm font-medium text-[var(--ink)] group-hover:text-[var(--brand)] truncate">
+                        {cat.name}
+                      </span>
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                        {count > 0 ? formatNumber(count) : '→'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </RevealSection>
+        )}
 
         {/* ═════════════════════════════════════════════════════════════
             5. FEATURED BOOKLISTS & FRANCHISES
@@ -1541,7 +1441,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
                       {item.name}
                     </span>
                     <span className="text-[11px] text-[var(--muted)] tabular-nums truncate">
-                      {formatNumber(item.book_count)} {lang === 'bn' ? 'টি বই' : 'books'}
+                      {t.authors.booksCount(formatNumber(item.book_count))}
                     </span>
                   </div>
                 </button>

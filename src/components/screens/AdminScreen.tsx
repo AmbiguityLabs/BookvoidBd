@@ -113,7 +113,7 @@ export const AdminScreen: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [newCatName, setNewCatName] = useState('');
   const [newCatSlug, setNewCatSlug] = useState('');
-  const [newCatKind, setNewCatKind] = useState<string>('general');
+  const [newCatKind, setNewCatKind] = useState<string>('topic');
   const [newCatParent, setNewCatParent] = useState<string>('');
   const [creatingCat, setCreatingCat] = useState(false);
 
@@ -1370,14 +1370,14 @@ export const AdminScreen: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <Input
                     label={lang === 'bn' ? 'নাম' : 'Name'}
-                    placeholder={lang === 'bn' ? 'যেমন: উচ্চমাধ্যমিক' : 'e.g. Higher Secondary'}
+                    placeholder={lang === 'bn' ? 'যেমন: কল্পবিজ্ঞান' : 'e.g. Science Fiction'}
                     value={newCatName}
                     onChange={(e) => setNewCatName(e.target.value)}
                     required
                   />
                   <Input
                     label={lang === 'bn' ? 'স্লাগ (ঐচ্ছিক)' : 'Slug (Optional)'}
-                    placeholder="e.g. hsc"
+                    placeholder="e.g. sci-fi"
                     value={newCatSlug}
                     onChange={(e) => setNewCatSlug(e.target.value)}
                   />
@@ -1386,11 +1386,8 @@ export const AdminScreen: React.FC = () => {
                     value={newCatKind}
                     onChange={(e) => setNewCatKind(e.target.value)}
                     options={[
-                      { value: 'general', label: 'General' },
-                      { value: 'level', label: 'Academic Level' },
-                      { value: 'admission', label: 'University Admission' },
-                      { value: 'exam', label: 'Competitive Exam' },
-                      { value: 'topic', label: 'Topic / Field' },
+                      { value: 'topic', label: lang === 'bn' ? 'টপিক' : 'Topic' },
+                      { value: 'general', label: lang === 'bn' ? 'সাধারণ' : 'General' },
                     ]}
                   />
                   <Select

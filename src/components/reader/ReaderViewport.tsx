@@ -25,6 +25,7 @@ import type {
   ShapeKind,
 } from '../../types';
 import { PdfPageSlot } from './PdfPageSlot';
+import type { EraseBatchDiff } from './eraserGeometry';
 import type { PdfRenderQueue } from './PdfRenderQueue';
 import {
   DOUBLE_TAP_ZOOM,
@@ -83,6 +84,7 @@ interface ReaderViewportProps {
   onBookmarkRibbonClick?: (pageNum: number) => void;
   onCreateAnnotation?: (pageNum: number, rect: NormalizedRect) => void;
   onDeleteMark?: (mark: PageMark) => void;
+  onCommitEraseBatch?: (pageNum: number, diff: EraseBatchDiff) => void;
   onMoveMark?: (mark: PageMark, nextRect: NormalizedRect) => void;
   onEyedropColor?: (hex: string) => void;
 }
@@ -166,6 +168,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onBookmarkRibbonClick,
       onCreateAnnotation,
       onDeleteMark,
+      onCommitEraseBatch,
       onMoveMark,
       onEyedropColor,
     },
@@ -1063,9 +1066,10 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           {viewMode === 'scroll' ? (
             mountedPages.map((p) => {
               const dist = Math.abs(p - currentPage);
+              const renderWindow = zoom >= 2.5 ? 0 : perfProfile.renderWindowPages;
               const shouldRender =
-                p >= scrollRange.first - perfProfile.renderWindowPages &&
-                p <= scrollRange.last + perfProfile.renderWindowPages;
+                p >= scrollRange.first - renderWindow &&
+                p <= scrollRange.last + renderWindow;
               const priority = dist === 0 ? 0 : dist * 2 + (p < currentPage ? 1 : 0);
               return (
                 <PdfPageSlot
@@ -1100,6 +1104,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   onBookmarkRibbonClick={onBookmarkRibbonClick}
                   onCreateAnnotation={onCreateAnnotation}
                   onDeleteMark={onDeleteMark}
+                  onCommitEraseBatch={onCommitEraseBatch}
                   onMoveMark={onMoveMark}
                   onEyedropColor={onEyedropColor}
                 />
@@ -1139,6 +1144,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 onBookmarkRibbonClick={onBookmarkRibbonClick}
                 onCreateAnnotation={onCreateAnnotation}
                 onDeleteMark={onDeleteMark}
+                onCommitEraseBatch={onCommitEraseBatch}
                 onMoveMark={onMoveMark}
                 onEyedropColor={onEyedropColor}
               />
@@ -1175,6 +1181,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   onBookmarkRibbonClick={onBookmarkRibbonClick}
                   onCreateAnnotation={onCreateAnnotation}
                   onDeleteMark={onDeleteMark}
+                  onCommitEraseBatch={onCommitEraseBatch}
                   onMoveMark={onMoveMark}
                   onEyedropColor={onEyedropColor}
                 />

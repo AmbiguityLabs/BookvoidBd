@@ -15,6 +15,7 @@ interface PdfAppleColorPickerProps {
   opacity: number;
   strokeWidth: number;
   showStrokeControls: boolean;
+  isEraser?: boolean;
   savedSwatches: string[];
   lang: 'bn' | 'en';
   palette: ThemePalette;
@@ -67,6 +68,7 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
   opacity,
   strokeWidth,
   showStrokeControls,
+  isEraser = false,
   savedSwatches,
   lang,
   palette,
@@ -348,11 +350,19 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
           />
         </div>
 
-        {/* Stroke Weight Presets */}
+        {/* Stroke Weight / Eraser Size Presets */}
         {showStrokeControls && (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className={palette.muted}>{lang === 'bn' ? 'কলমের মাপ' : 'Thickness'}</span>
+              <span className={palette.muted}>
+                {isEraser
+                  ? lang === 'bn'
+                    ? 'ইরেজারের মাপ'
+                    : 'Eraser Size'
+                  : lang === 'bn'
+                    ? 'কলমের মাপ'
+                    : 'Thickness'}
+              </span>
               <span className="font-mono tabular-nums font-medium">{strokeWidth}pt</span>
             </div>
             <div className={`grid grid-cols-4 gap-1 p-1 rounded-lg ${railBg}`}>
@@ -366,11 +376,11 @@ export const PdfAppleColorPicker: React.FC<PdfAppleColorPickerProps> = ({
                   }`}
                 >
                   <span
-                    className="rounded-full"
+                    className={`rounded-full ${isEraser ? 'border-2 border-rose-500 bg-rose-500/20' : ''}`}
                     style={{
-                      width: `${Math.max(4, Math.min(18, preset + 2))}px`,
-                      height: `${Math.max(4, Math.min(18, preset + 2))}px`,
-                      backgroundColor: hex,
+                      width: `${Math.max(4, Math.min(20, preset + 3))}px`,
+                      height: `${Math.max(4, Math.min(20, preset + 3))}px`,
+                      ...(isEraser ? {} : { backgroundColor: hex }),
                     }}
                   />
                 </button>

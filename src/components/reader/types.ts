@@ -357,10 +357,21 @@ export interface ZoomAnchor {
   viewportY: number;
 }
 
-export const MIN_ZOOM = 0.75;
-export const MAX_ZOOM = 3.0;
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 8.0;
 export const ZOOM_STEP = 0.25;
 export const DOUBLE_TAP_ZOOM = 2.0;
+
+export function getSteppedZoom(currentZoom: number, dir: 1 | -1): number {
+  const step =
+    currentZoom >= 4.0 || (dir === -1 && currentZoom > 4.0)
+      ? 1.0
+      : currentZoom >= 2.0 || (dir === -1 && currentZoom > 2.0)
+        ? 0.5
+        : ZOOM_STEP;
+  const next = currentZoom + dir * step;
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(next.toFixed(2))));
+}
 
 export const PAGE_GAP_PX = 16;
 export const PROGRESS_DEBOUNCE_MS = 25000;
@@ -394,16 +405,16 @@ export function getReaderPerfProfile(): ReaderPerfProfile {
   cachedPerfProfile = isLowEnd
     ? {
         isLowEnd: true,
-        maxCanvasPixels: 4_800_000,
-        maxCanvasSide: 2400,
+        maxCanvasPixels: 6_400_000,
+        maxCanvasSide: 3072,
         maxDpr: 2,
         virtualOverscanPages: 2,
         renderWindowPages: 1,
       }
     : {
         isLowEnd: false,
-        maxCanvasPixels: 9_600_000,
-        maxCanvasSide: 3200,
+        maxCanvasPixels: 14_000_000,
+        maxCanvasSide: 4096,
         maxDpr: 2.5,
         virtualOverscanPages: 3,
         renderWindowPages: 2,

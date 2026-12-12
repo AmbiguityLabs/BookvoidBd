@@ -21,6 +21,11 @@ import type {
 } from '../../types';
 import type { PdfRenderQueue } from './PdfRenderQueue';
 import {
+  computeEraseStep,
+  diffMarksForCommit,
+  type EraseBatchDiff,
+} from './eraserGeometry';
+import {
   READER_THEMES,
   buildPageFilter,
   detectSmartShape,
@@ -77,6 +82,7 @@ interface PdfPageSlotProps {
   onBookmarkRibbonClick?: (pageNum: number) => void;
   onCreateAnnotation?: (pageNum: number, rect: NormalizedRect) => void;
   onDeleteMark?: (mark: PageMark) => void;
+  onCommitEraseBatch?: (pageNum: number, diff: EraseBatchDiff) => void;
   onMoveMark?: (mark: PageMark, nextRect: NormalizedRect) => void;
   onEyedropColor?: (hex: string) => void;
 }
@@ -313,6 +319,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     onBookmarkRibbonClick,
     onCreateAnnotation,
     onDeleteMark,
+    onCommitEraseBatch,
     onMoveMark,
     onEyedropColor,
   }) => {
@@ -345,6 +352,17 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     const [draftStrokePts, setDraftStrokePts] = useState<NormalizedPoint[] | null>(null);
     const [snappedShape, setSnappedShape] = useState<SmartShapeResult | null>(null);
 
+    const eraserRadiusPx = Math.max(8, Math.min(34, 6 + activeStrokeW * 1.9));
+    const eraserSessionRef = useRef<{
+      pointerId: number;
+      originalMarks: PageMark[];
+      workingMarks: PageMark[];
+      lastPt: NormalizedPoint;
+      changed: boolean;
+    } | null>(null);
+    const [eraserPreviewMarks, setEraserPreviewMarks] = useState<PageMark[] | null>(null);
+    const [eraserCursor, setEraserCursor] = useState<NormalizedPoint | null>(null);
+
     // Ruler state per page
     const [ruler, setRuler] = useState<PdfPageRulerState>({ cx: 0.5, cy: 0.45, angleDeg: 0 });
     const rulerDragRef = useRef<{
@@ -369,6 +387,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     const safeRenderW = Math.max(64, Math.floor(renderWidth));
     const palette = READER_THEMES[theme];
     const filterCss = buildPageFilter(theme, invertInDark);
+    const visibleHighlights = eraserPreviewMarks ?? pageHighlights;
 
     const captureSurfaceActive =
       isDrawableTool(editingTool) ||
@@ -380,6 +399,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     useEffect(() => {
       activePointersRef.current.clear();
       dragOriginRef.current = null;
+      eraserSessionRef.current = null;
       strokePtsRef.current = [];
       if (holdSnapTimerRef.current !== null) {
         window.clearTimeout(holdSnapTimerRef.current);
@@ -388,6 +408,8 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       setDraftRect(null);
       setDraftStrokePts(null);
       setSnappedShape(null);
+      setEraserPreviewMarks(null);
+      setEraserCursor(null);
     }, [editingTool]);
 
     useEffect(() => {
@@ -495,6 +517,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     const cancelActiveStroke = () => {
       const cur = dragOriginRef.current;
       dragOriginRef.current = null;
+      eraserSessionRef.current = null;
       strokePtsRef.current = [];
       if (holdSnapTimerRef.current !== null) {
         window.clearTimeout(holdSnapTimerRef.current);
@@ -503,6 +526,8 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       setDraftRect(null);
       setDraftStrokePts(null);
       setSnappedShape(null);
+      setEraserPreviewMarks(null);
+      setEraserCursor(null);
       if (cur && overlayRef.current) {
         try {
           overlayRef.current.releasePointerCapture(cur.pointerId);
@@ -594,8 +619,24 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
       }
 
       if (editingTool === 'eraser') {
-        const hit = pageHighlights.find((m) => hitTestMark(m, rawPt, rotation));
-        if (hit) onDeleteMark?.(hit);
+        const res = computeEraseStep(
+          pageHighlights,
+          rawPt,
+          rawPt,
+          eraserRadiusPx,
+          width,
+          height,
+          rotation
+        );
+        eraserSessionRef.current = {
+          pointerId: e.pointerId,
+          originalMarks: pageHighlights,
+          workingMarks: res.nextMarks,
+          lastPt: rawPt,
+          changed: res.changed,
+        };
+        if (res.changed) setEraserPreviewMarks(res.nextMarks);
+        setEraserCursor(rawPt);
         dragOriginRef.current = { pointerId: e.pointerId, x: rawPt[0], y: rawPt[1] };
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -625,15 +666,34 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         cancelActiveStroke();
         return;
       }
+      const rawPt = computeNormalizedPoint(e.clientX, e.clientY);
+      if (editingTool === 'eraser' && e.pointerType !== 'touch') {
+        setEraserCursor(rawPt);
+      }
       const origin = dragOriginRef.current;
       if (!captureSurfaceActive || !origin || origin.pointerId !== e.pointerId) return;
       e.stopPropagation();
 
-      const rawPt = computeNormalizedPoint(e.clientX, e.clientY);
-
       if (editingTool === 'eraser') {
-        const hit = pageHighlights.find((m) => hitTestMark(m, rawPt, rotation));
-        if (hit) onDeleteMark?.(hit);
+        setEraserCursor(rawPt);
+        const session = eraserSessionRef.current;
+        if (session && session.pointerId === e.pointerId) {
+          const res = computeEraseStep(
+            session.workingMarks,
+            session.lastPt,
+            rawPt,
+            eraserRadiusPx,
+            width,
+            height,
+            rotation
+          );
+          session.lastPt = rawPt;
+          if (res.changed) {
+            session.workingMarks = res.nextMarks;
+            session.changed = true;
+            setEraserPreviewMarks(res.nextMarks);
+          }
+        }
         return;
       }
 
@@ -677,6 +737,20 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {}
       dragOriginRef.current = null;
+
+      if (editingTool === 'eraser') {
+        const session = eraserSessionRef.current;
+        eraserSessionRef.current = null;
+        if (e.pointerType === 'touch') setEraserCursor(null);
+        if (!cancelled && session && session.changed && onCommitEraseBatch) {
+          const diff = diffMarksForCommit(pageNum, session.originalMarks, session.workingMarks);
+          if (diff.deleted.length > 0 || diff.updated.length > 0 || diff.created.length > 0) {
+            onCommitEraseBatch(pageNum, diff);
+          }
+        }
+        setEraserPreviewMarks(null);
+        return;
+      }
 
       if (!cancelled) {
         if (editingTool === 'lasso') {
@@ -836,13 +910,31 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
             onPointerMove={handleOverlayPointerMove}
             onPointerUp={(e) => finishOverlayPointer(e, false)}
             onPointerCancel={(e) => finishOverlayPointer(e, true)}
+            onPointerLeave={() => {
+              if (!eraserSessionRef.current) setEraserCursor(null);
+            }}
             onTouchStart={(e) => {
               if (e.touches.length >= 2) cancelActiveStroke();
             }}
-            className="reader-mark-overlay absolute inset-0 z-15 cursor-crosshair"
+            className={`reader-mark-overlay absolute inset-0 z-15 ${
+              editingTool === 'eraser' ? 'cursor-none' : 'cursor-crosshair'
+            }`}
             style={{ touchAction: 'pinch-zoom' }}
             aria-label={lang === 'bn' ? 'পৃষ্ঠায় আঁকুন' : 'Annotate page'}
           >
+            {/* Live Precision Eraser Brush Ring */}
+            {editingTool === 'eraser' && eraserCursor && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-rose-500/90 bg-rose-500/15 shadow-xs"
+                style={{
+                  left: `${eraserCursor[0] * 100}%`,
+                  top: `${eraserCursor[1] * 100}%`,
+                  width: `${eraserRadiusPx * 2}px`,
+                  height: `${eraserRadiusPx * 2}px`,
+                }}
+              />
+            )}
             {/* Live Freehand / Lasso SVG Draft */}
             {(draftStrokePts || snappedShape) && (
               <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
@@ -926,11 +1018,11 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         )}
 
         {/* Saved Vector Annotations Layer (Strokes, Shapes, Highlights, Text, Sticky Notes, Signatures) */}
-        {pageHighlights.length > 0 && (
+        {visibleHighlights.length > 0 && (
           <div className="absolute inset-0 pointer-events-none z-25">
             {/* Non-interactive crisp SVG vector canvas for freehand ink & vector shapes */}
             <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
-              {pageHighlights.map((mark) => {
+              {visibleHighlights.map((mark) => {
                 const r = mark.rect;
                 if (!r) return null;
                 const hex = resolveMarkHex(mark);
@@ -996,7 +1088,7 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
             </svg>
 
             {/* Interactive Hit Targets + Text Boxes + Sticky Notes + Signatures + Area Highlights */}
-            {pageHighlights.map((mark) => {
+            {visibleHighlights.map((mark) => {
               const r = mark.rect;
               if (!r) return null;
               const vr = fromBaseRect(r, rotation);
@@ -1076,7 +1168,6 @@ export const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
               const interactiveEnabled =
                 editingTool === 'select' ||
                 editingTool === 'lasso' ||
-                editingTool === 'eraser' ||
                 !captureSurfaceActive;
 
               if (r.kind === 'text') {

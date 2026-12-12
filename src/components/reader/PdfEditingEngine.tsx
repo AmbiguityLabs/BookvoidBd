@@ -385,7 +385,15 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
                       setInsertOpen(false);
                     }}
                     aria-pressed={active}
-                    title={lang === 'bn' ? labelBn : labelEn}
+                    title={
+                      id === 'eraser' && active
+                        ? lang === 'bn'
+                          ? 'ইরেজার মাপ পরিবর্তন করতে ট্যাপ করুন'
+                          : 'Tap again to resize eraser'
+                        : lang === 'bn'
+                          ? labelBn
+                          : labelEn
+                    }
                     aria-label={lang === 'bn' ? labelBn : labelEn}
                     className={`relative w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer transition-all ${
                       active ? activeToolBg : `${palette.muted} ${palette.hoverBg}`
@@ -399,6 +407,11 @@ export const PdfEditingToolbar: React.FC<PdfEditingToolbarProps> = ({
                           backgroundColor: activeHex,
                           opacity: active ? 1 : 0.65,
                         }}
+                      />
+                    )}
+                    {id === 'eraser' && active && (
+                      <span
+                        className="absolute bottom-1 left-1.5 right-1.5 h-[2px] rounded-full bg-rose-500"
                       />
                     )}
                   </button>

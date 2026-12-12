@@ -17,8 +17,6 @@ import {
   BookOpen,
   Bookmark,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Columns2,
   Download,
   FileText,
@@ -90,13 +88,15 @@ import {
 } from '../reader/PdfEditingEngine';
 import { PdfAppleColorPicker } from '../reader/PdfAppleColorPicker';
 import { PdfSignatureModal } from '../reader/PdfSignatureModal';
+import { TopScrollablePageBar } from '../reader/TopScrollablePageBar';
+import type { EraseBatchDiff } from '../reader/eraserGeometry';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
   PAGE_MARK_COLOR_TOKENS,
   PROGRESS_DEBOUNCE_MS,
   READER_THEMES,
-  ZOOM_STEP,
+  getSteppedZoom,
   hexToMarkBucket,
   readSavedReaderTheme,
   resolveMarkHex,
@@ -134,7 +134,13 @@ interface TextSearchHit {
 type MarkHistoryEntry =
   | { type: 'create'; mark: PageMark }
   | { type: 'delete'; mark: PageMark }
-  | { type: 'update'; before: PageMark; after: PageMark };
+  | { type: 'update'; before: PageMark; after: PageMark }
+  | {
+      type: 'batch';
+      deleted: PageMark[];
+      updated: Array<{ before: PageMark; after: PageMark }>;
+      created: PageMark[];
+    };
 
 const SWATCH_STORAGE_KEY = 'ebookbd_apple_swatches_v1';
 const DEFAULT_SAVED_SWATCHES = ['#FFCC00', '#34C759', '#007AFF', '#FF3B30', '#AF52DE', '#1C1C1E'];
@@ -303,7 +309,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
   const markNoticeTimerRef = useRef<number | null>(null);
 
   const palette = READER_THEMES[readerTheme];
-  const isZoomed = zoom > 1.01;
+  const isZoomed = Math.abs(zoom - 1) > 0.01;
   const displayPage = scrubPage ?? currentPage;
   const progressPct = numPages > 0 ? Math.min(100, Math.max(0, (displayPage / numPages) * 100)) : 0;
 
@@ -944,10 +950,21 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       if (e.type === 'create' || e.type === 'delete') {
         return e.mark.id === oldId ? { ...e, mark: newMark } : e;
       }
+      if (e.type === 'update') {
+        return {
+          ...e,
+          before: e.before.id === oldId ? newMark : e.before,
+          after: e.after.id === oldId ? newMark : e.after,
+        };
+      }
       return {
         ...e,
-        before: e.before.id === oldId ? newMark : e.before,
-        after: e.after.id === oldId ? newMark : e.after,
+        deleted: e.deleted.map((m) => (m.id === oldId ? newMark : m)),
+        updated: e.updated.map((u) => ({
+          before: u.before.id === oldId ? { ...u.before, id: newMark.id } : u.before,
+          after: u.after.id === oldId ? { ...u.after, id: newMark.id } : u.after,
+        })),
+        created: e.created.map((m) => (m.id === oldId ? newMark : m)),
       };
     };
     setPageMarks((prev) => prev.map((m) => (m.id === oldId ? newMark : m)));
@@ -1214,6 +1231,80 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     [user?.id, book.id, pushMarkHistory, showMarkNotice, t.reader.markDeletedNotice, lang]
   );
 
+  const handleCommitEraseBatch = useCallback(
+    async (_pageNum: number, diff: EraseBatchDiff) => {
+      if (!user?.id) return;
+      if (diff.deleted.length === 0 && diff.updated.length === 0 && diff.created.length === 0) return;
+
+      const now = new Date().toISOString();
+      const optimisticCreated: PageMark[] = diff.created.map((item, idx) => ({
+        id: `temp-erase-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        user_id: user.id,
+        book_id: book.id,
+        page_number: item.pageNum,
+        mark_type: 'highlight',
+        color: item.color,
+        note: null,
+        rect: item.rect,
+        created_at: now,
+        updated_at: now,
+      }));
+
+      const deletedIds = new Set(diff.deleted.map((d) => d.id));
+      const updatedMap = new Map(diff.updated.map((u) => [u.after.id, u.after]));
+
+      setPageMarks((prev) => [
+        ...prev.filter((m) => !deletedIds.has(m.id)).map((m) => updatedMap.get(m.id) || m),
+        ...optimisticCreated,
+      ]);
+
+      if (
+        activeInspectorRef.current?.mode === 'highlight' &&
+        deletedIds.has(activeInspectorRef.current.mark.id)
+      ) {
+        setActiveInspector(null);
+      }
+
+      pushMarkHistory({
+        type: 'batch',
+        deleted: diff.deleted,
+        updated: diff.updated,
+        created: optimisticCreated,
+      });
+
+      try {
+        await Promise.all([
+          ...diff.deleted
+            .filter((d) => !d.id.startsWith('temp-'))
+            .map((d) => deletePageMark(user.id, book.id, d.id)),
+          ...diff.updated
+            .filter((u) => !u.after.id.startsWith('temp-'))
+            .map((u) =>
+              updatePageMark(user.id, book.id, u.after.id, {
+                color: u.after.color,
+                ...(u.after.rect ? { rect: u.after.rect } : {}),
+              })
+            ),
+          ...optimisticCreated.map(async (temp) => {
+            if (!temp.rect) return;
+            const saved = await createPageHighlight(
+              user.id,
+              book.id,
+              temp.page_number,
+              temp.color,
+              temp.rect,
+              null
+            );
+            remapMarkId(temp.id, saved);
+          }),
+        ]);
+      } catch {
+        showMarkNotice(lang === 'bn' ? 'ইরেজার পরিবর্তন সেভ হয়নি' : 'Could not sync eraser changes');
+      }
+    },
+    [user?.id, book.id, pushMarkHistory, remapMarkId, showMarkNotice, lang]
+  );
+
   const handleUndo = useCallback(async () => {
     if (!user?.id || undoStack.length === 0) return;
     const entry = undoStack[undoStack.length - 1];
@@ -1234,13 +1325,40 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           ? await createPageHighlight(user.id, book.id, m.page_number, m.color, m.rect, m.note)
           : await upsertPageBookmark(user.id, book.id, m.page_number, m.color, m.note);
         remapMarkId(m.id, saved);
-      } else {
+      } else if (entry.type === 'update') {
         setPageMarks((prev) => prev.map((m) => (m.id === entry.after.id ? entry.before : m)));
         await updatePageMark(user.id, book.id, entry.before.id, {
           color: entry.before.color,
           note: entry.before.note || '',
           ...(entry.before.rect ? { rect: entry.before.rect } : {}),
         });
+      } else {
+        const createdIds = new Set(entry.created.map((c) => c.id));
+        const restoreMap = new Map(entry.updated.map((u) => [u.after.id, u.before]));
+        setPageMarks((prev) => [
+          ...prev.filter((m) => !createdIds.has(m.id)).map((m) => restoreMap.get(m.id) || m),
+          ...entry.deleted,
+        ]);
+        await Promise.all([
+          ...entry.created
+            .filter((c) => !c.id.startsWith('temp-'))
+            .map((c) => deletePageMark(user.id, book.id, c.id)),
+          ...entry.updated
+            .filter((u) => !u.before.id.startsWith('temp-'))
+            .map((u) =>
+              updatePageMark(user.id, book.id, u.before.id, {
+                color: u.before.color,
+                note: u.before.note || '',
+                ...(u.before.rect ? { rect: u.before.rect } : {}),
+              })
+            ),
+          ...entry.deleted.map(async (d) => {
+            const saved = d.rect
+              ? await createPageHighlight(user.id, book.id, d.page_number, d.color, d.rect, d.note)
+              : await upsertPageBookmark(user.id, book.id, d.page_number, d.color, d.note);
+            remapMarkId(d.id, saved);
+          }),
+        ]);
       }
     } catch {
       showMarkNotice(lang === 'bn' ? 'আনডু করা যায়নি' : 'Undo failed');
@@ -1264,13 +1382,39 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
       } else if (entry.type === 'delete') {
         setPageMarks((prev) => prev.filter((m) => m.id !== entry.mark.id));
         await deletePageMark(user.id, book.id, entry.mark.id);
-      } else {
+      } else if (entry.type === 'update') {
         setPageMarks((prev) => prev.map((m) => (m.id === entry.before.id ? entry.after : m)));
         await updatePageMark(user.id, book.id, entry.after.id, {
           color: entry.after.color,
           note: entry.after.note || '',
           ...(entry.after.rect ? { rect: entry.after.rect } : {}),
         });
+      } else {
+        const deletedIds = new Set(entry.deleted.map((d) => d.id));
+        const applyMap = new Map(entry.updated.map((u) => [u.before.id, u.after]));
+        setPageMarks((prev) => [
+          ...prev.filter((m) => !deletedIds.has(m.id)).map((m) => applyMap.get(m.id) || m),
+          ...entry.created,
+        ]);
+        await Promise.all([
+          ...entry.deleted
+            .filter((d) => !d.id.startsWith('temp-'))
+            .map((d) => deletePageMark(user.id, book.id, d.id)),
+          ...entry.updated
+            .filter((u) => !u.after.id.startsWith('temp-'))
+            .map((u) =>
+              updatePageMark(user.id, book.id, u.after.id, {
+                color: u.after.color,
+                note: u.after.note || '',
+                ...(u.after.rect ? { rect: u.after.rect } : {}),
+              })
+            ),
+          ...entry.created.map(async (c) => {
+            if (!c.rect) return;
+            const saved = await createPageHighlight(user.id, book.id, c.page_number, c.color, c.rect, c.note);
+            remapMarkId(c.id, saved);
+          }),
+        ]);
       }
     } catch {
       showMarkNotice(lang === 'bn' ? 'রিডু করা যায়নি' : 'Redo failed');
@@ -1419,10 +1563,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         stepPage(-1);
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
-        viewportRef.current?.animateZoomTo(zoom + ZOOM_STEP);
+        viewportRef.current?.animateZoomTo(getSteppedZoom(zoom, 1));
       } else if (e.key === '-') {
         e.preventDefault();
-        viewportRef.current?.animateZoomTo(zoom - ZOOM_STEP);
+        viewportRef.current?.animateZoomTo(getSteppedZoom(zoom, -1));
       } else if (e.key === '0') {
         e.preventDefault();
         viewportRef.current?.animateZoomTo(1);
@@ -1465,11 +1609,24 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
     !isSettingsOpen &&
     !isSearchOpen &&
     (isRevealingReader || !isOpeningOverlayVisible);
+  const showTopPageMenu =
+    loadingStage === 'ready' &&
+    numPages > 0 &&
+    !editEngineOpen &&
+    !isSettingsOpen &&
+    (isRevealingReader || !isOpeningOverlayVisible);
+  const hasPlaylistTopStrip = Boolean(playlist && playlist.items.length > 1 && onSwitchPlaylistBook);
   const effectiveEditingTool: EditingTool =
     loadingStage === 'ready' && editEngineOpen && !isSettingsOpen && !colorPickerOpen && !signatureModalOpen
       ? editingTool
       : 'select';
-  const popoverTopCls = showEditToolbar ? 'top-[6.35rem] sm:top-[6.75rem]' : 'top-14';
+  const popoverTopCls = showEditToolbar
+    ? 'top-[6.35rem] sm:top-[6.75rem]'
+    : showTopPageMenu
+      ? hasPlaylistTopStrip
+        ? 'top-[10.4rem]'
+        : 'top-[8.3rem]'
+      : 'top-14';
   const hasAnyRotation = rotation !== 0 || Object.keys(pageRotations).length > 0;
   const currentPageEffectiveRot = (((rotation + (pageRotations[currentPage] || 0)) % 360) as PageRotation);
 
@@ -1718,6 +1875,16 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           onUndo={() => void handleUndo()}
           onRedo={() => void handleRedo()}
           onSetTool={(nextTool) => {
+            if (nextTool === 'eraser' && editingTool === 'eraser') {
+              const sizes = [2, 4, 7, 12];
+              const idx = sizes.findIndex((s) => Math.abs(s - activeStrokeW) < 1);
+              const nextW = sizes[(idx + 1) % sizes.length];
+              setActiveStrokeW(nextW);
+              const labels = lang === 'bn' ? ['ছোট', 'মাঝারি', 'বড়', 'অতিরিক্ত বড়'] : ['Small', 'Medium', 'Large', 'Extra Large'];
+              const nextLabel = labels[(idx + 1) % sizes.length];
+              showMarkNotice(lang === 'bn' ? `ইরেজার: ${nextLabel}` : `Eraser: ${nextLabel}`);
+              return;
+            }
             setEditingTool(nextTool);
             if (nextTool === 'marker' && activeOpacity === 1) {
               setActiveOpacity(0.45);
@@ -1749,6 +1916,45 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
             setSignatureModalOpen(false);
           }}
         />
+
+        {/* Top Scrollable Page Menu (Swiped from Bottom to Top) */}
+        {showTopPageMenu && (
+          <TopScrollablePageBar
+            numPages={numPages}
+            currentPage={currentPage}
+            displayPage={displayPage}
+            bookmarksByPage={bookmarksByPage}
+            highlightsByPage={highlightsByPage}
+            scrubberTickPages={scrubberTickPages}
+            playlist={playlist}
+            lang={lang}
+            palette={palette}
+            sliderStyle={sliderStyle}
+            formatNumber={formatNumber}
+            onStepPage={(dir) => stepPage(dir)}
+            onGoToPage={(p, smooth) => goToPage(p, smooth)}
+            onScrubChange={(val) => {
+              setScrubPage(val);
+              setPageInput(String(val));
+            }}
+            onScrubCommit={commitScrub}
+            onOpenContents={() => {
+              setTocTab('contents');
+              setIsTocOpen(true);
+              setIsSettingsOpen(false);
+            }}
+            onOpenPlaylist={() => {
+              setTocTab('playlist');
+              setIsTocOpen(true);
+              setIsSettingsOpen(false);
+            }}
+            onSwitchPlaylistBook={onSwitchPlaylistBook}
+            jumpToPageTitle={t.reader.jumpToPage}
+            prevPartLabel={t.collections.prevPart}
+            nextPartLabel={t.collections.nextPart}
+            partOfProgress={t.collections.partOfProgress}
+          />
+        )}
 
         {/* Single Stacked Notification / Banner Slot (Zero Overlap) */}
         {inlineBanner && loadingStage === 'ready' ? (
@@ -2024,7 +2230,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => viewportRef.current?.animateZoomTo(zoom - ZOOM_STEP)}
+                  onClick={() => viewportRef.current?.animateZoomTo(getSteppedZoom(zoom, -1))}
                   aria-label={t.reader.zoomOut}
                   className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${railBg}`}
                 >
@@ -2062,12 +2268,33 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={() => viewportRef.current?.animateZoomTo(zoom + ZOOM_STEP)}
+                  onClick={() => viewportRef.current?.animateZoomTo(getSteppedZoom(zoom, 1))}
                   aria-label={t.reader.zoomIn}
                   className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${railBg}`}
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div className={`grid grid-cols-5 gap-1 p-1 rounded-lg ${railBg} text-[11px]`}>
+                {[0.5, 1, 2, 4, 8].map((presetZoom) => {
+                  const activePreset = Math.abs((sliderZoom ?? zoom) - presetZoom) < 0.08;
+                  return (
+                    <button
+                      key={presetZoom}
+                      type="button"
+                      onClick={() => {
+                        setSliderZoom(null);
+                        viewportRef.current?.animateZoomTo(presetZoom);
+                      }}
+                      className={`py-1 rounded-md font-mono tabular-nums font-medium transition-colors cursor-pointer ${
+                        activePreset ? activeSegBg : palette.muted
+                      }`}
+                    >
+                      {Math.round(presetZoom * 100)}%
+                    </button>
+                  );
+                })}
               </div>
 
               <div className={`grid grid-cols-2 gap-1 p-1 rounded-lg ${railBg} text-xs`}>
@@ -2508,7 +2735,15 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               theme={readerTheme}
               invertInDark={invertInDark}
               lang={lang}
-              topOffsetPx={showEditToolbar ? 104 : 60}
+              topOffsetPx={
+                showEditToolbar
+                  ? 104
+                  : showTopPageMenu
+                    ? hasPlaylistTopStrip
+                      ? 162
+                      : 130
+                    : 60
+              }
               onPageChange={handleViewportPageChange}
               onZoomChange={setZoom}
               onToggleChrome={handleToggleChrome}
@@ -2536,6 +2771,7 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
               onBookmarkRibbonClick={(p) => openBookmarkInspector(p)}
               onCreateAnnotation={handleCreateAnnotation}
               onDeleteMark={handleDeleteMarkInstant}
+              onCommitEraseBatch={handleCommitEraseBatch}
               onMoveMark={handleMoveMark}
               onEyedropColor={handleEyedropColor}
             />
@@ -2646,167 +2882,36 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
         </button>
       )}
 
-      {/* Mutually Exclusive Bottom Slot: Active Inspector Sheet OR Sleek Docked Scrubber Footer */}
-      {loadingStage === 'ready' && numPages > 0 && (isRevealingReader || !isOpeningOverlayVisible) && (
-        activeInspector ? (
-          <div className="fixed bottom-0 sm:bottom-4 inset-x-0 z-35 sm:px-6 pointer-events-none">
-            <PdfEditingInspector
-              mode={activeInspector.mode}
-              pageNum={
-                activeInspector.mode === 'bookmark'
-                  ? activeInspector.pageNum
-                  : activeInspector.mark.page_number
-              }
-              mark={
-                activeInspector.mode === 'bookmark'
-                  ? bookmarksByPage[activeInspector.pageNum] || null
-                  : activeInspector.mark
-              }
-              defaultColor={activeHighlightColor}
-              defaultHex={activeHex}
-              saving={savingMark}
-              lang={lang}
-              palette={palette}
-              formatNumber={formatNumber}
-              placeholderText={t.reader.markNotePlaceholder}
-              onSave={handleSaveInspector}
-              onDelete={handleDeleteMarkInstant}
-              onClose={() => setActiveInspector(null)}
-            />
-          </div>
-        ) : !isSettingsOpen && !editEngineOpen ? (
-          <footer
-            style={{ touchAction: 'manipulation' }}
-            className={`fixed bottom-0 inset-x-0 z-30 border-t transition-transform duration-200 ${palette.barBg} ${palette.border} ${
-              chromeVisible ? 'pointer-events-auto' : 'translate-y-full pointer-events-none'
-            }`}
-          >
-            {playlist && playlist.items.length > 1 && onSwitchPlaylistBook && (
-              <div
-                className={`border-b px-2 sm:px-5 h-9 flex items-center justify-between gap-2 text-xs ${palette.border}`}
-              >
-                <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={playlist.currentIndex <= 0}
-                    onClick={() => onSwitchPlaylistBook(playlist.currentIndex - 1)}
-                    className={`px-2 py-1 rounded-md font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t.collections.prevPart}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTocTab('playlist');
-                      setIsTocOpen(true);
-                      setIsSettingsOpen(false);
-                    }}
-                    className={`min-w-0 truncate font-medium px-2 py-1 rounded-md cursor-pointer transition-colors ${palette.hoverBg}`}
-                  >
-                    <span className="font-mono tabular-nums text-[var(--brand)] font-semibold">
-                      {t.collections.partOfProgress(
-                        formatNumber(playlist.currentIndex + 1),
-                        formatNumber(playlist.items.length)
-                      )}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={playlist.currentIndex >= playlist.items.length - 1}
-                    onClick={() => onSwitchPlaylistBook(playlist.currentIndex + 1)}
-                    className={`px-2 py-1 rounded-md font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-                  >
-                    <span>{t.collections.nextPart}</span>
-                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="px-2 sm:px-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-0.5">
-              <div className="w-full max-w-3xl mx-auto h-10 flex items-center gap-1.5 sm:gap-2.5">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => stepPage(-1)}
-                  aria-label={lang === 'bn' ? 'আগের পৃষ্ঠা' : 'Previous page'}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                <div className="relative flex-1 min-w-0 flex items-center">
-                  {numPages > 1 && scrubberTickPages.length > 0 && (
-                    <div
-                      className="absolute inset-x-1.5 top-1 h-1.5 pointer-events-none"
-                      aria-hidden="true"
-                    >
-                      {scrubberTickPages.map((tick) => {
-                        const pct = Math.max(0, Math.min(100, ((tick.page - 1) / (numPages - 1)) * 100));
-                        const tok = PAGE_MARK_COLOR_TOKENS[tick.color] || PAGE_MARK_COLOR_TOKENS.amber;
-                        return (
-                          <span
-                            key={tick.page}
-                            style={{ left: `${pct}%` }}
-                            className={`absolute top-0 w-1 h-1.5 -translate-x-1/2 rounded-full ${tok.tickClass}`}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <input
-                    type="range"
-                    min={1}
-                    max={Math.max(1, numPages)}
-                    value={displayPage}
-                    style={sliderStyle}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setScrubPage(val);
-                      setPageInput(String(val));
-                    }}
-                    onPointerUp={commitScrub}
-                    onTouchEnd={commitScrub}
-                    onKeyUp={commitScrub}
-                    aria-label={lang === 'bn' ? 'পৃষ্ঠা স্লাইডার' : 'Page scrubber'}
-                    className="reader-slider w-full"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTocTab('contents');
-                    setIsTocOpen(true);
-                    setIsSettingsOpen(false);
-                  }}
-                  className={`px-2 h-8 rounded-lg font-mono tabular-nums text-xs font-medium shrink-0 cursor-pointer transition-colors ${palette.hoverBg}`}
-                  title={t.reader.jumpToPage}
-                >
-                  {formatNumber(displayPage)}
-                  <span className={palette.muted}> / {formatNumber(numPages)}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={currentPage >= numPages}
-                  onClick={() => stepPage(1)}
-                  aria-label={lang === 'bn' ? 'পরের পৃষ্ঠা' : 'Next page'}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${palette.hoverBg}`}
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </footer>
-        ) : null
+      {/* Contextual Bottom Mark Inspector Sheet (Bottom Page Menu moved to Top Scrollable Bar) */}
+      {loadingStage === 'ready' && numPages > 0 && (isRevealingReader || !isOpeningOverlayVisible) && activeInspector && (
+        <div className="fixed bottom-0 sm:bottom-4 inset-x-0 z-35 sm:px-6 pointer-events-none">
+          <PdfEditingInspector
+            mode={activeInspector.mode}
+            pageNum={
+              activeInspector.mode === 'bookmark'
+                ? activeInspector.pageNum
+                : activeInspector.mark.page_number
+            }
+            mark={
+              activeInspector.mode === 'bookmark'
+                ? bookmarksByPage[activeInspector.pageNum] || null
+                : activeInspector.mark
+            }
+            defaultColor={activeHighlightColor}
+            defaultHex={activeHex}
+            saving={savingMark}
+            lang={lang}
+            palette={palette}
+            formatNumber={formatNumber}
+            placeholderText={t.reader.markNotePlaceholder}
+            onSave={handleSaveInspector}
+            onDelete={handleDeleteMarkInstant}
+            onClose={() => setActiveInspector(null)}
+          />
+        </div>
       )}
 
-      {/* Apple iPadOS Color Picker & Stroke Sheet */}
+      {/* Apple iPadOS Color Picker & Stroke/Eraser Size Sheet */}
       <PdfAppleColorPicker
         open={colorPickerOpen}
         hex={activeHex}
@@ -2818,8 +2923,10 @@ export const PdfReaderScreen: React.FC<PdfReaderScreenProps> = ({
           editingTool === 'pencil' ||
           editingTool === 'marker' ||
           editingTool === 'crayon' ||
-          editingTool === 'shape'
+          editingTool === 'shape' ||
+          editingTool === 'eraser'
         }
+        isEraser={editingTool === 'eraser'}
         savedSwatches={savedSwatches}
         lang={lang}
         palette={palette}

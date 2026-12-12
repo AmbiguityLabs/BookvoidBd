@@ -150,10 +150,17 @@ export class PdfRenderQueue {
           typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
           profile.maxDpr
         );
+        const isPrimaryPage = job.priority === 0;
+        const maxPixels = isPrimaryPage
+          ? profile.maxCanvasPixels
+          : Math.min(profile.maxCanvasPixels, 4_800_000);
+        const maxSide = isPrimaryPage
+          ? profile.maxCanvasSide
+          : Math.min(profile.maxCanvasSide, 2400);
         const baseArea = Math.max(1, viewport.width * viewport.height);
-        const dprByArea = Math.sqrt(profile.maxCanvasPixels / baseArea);
-        const dprBySide = profile.maxCanvasSide / Math.max(1, viewport.width, viewport.height);
-        const dpr = Math.max(0.75, Math.min(rawDpr, dprByArea, dprBySide));
+        const dprByArea = Math.sqrt(maxPixels / baseArea);
+        const dprBySide = maxSide / Math.max(1, viewport.width, viewport.height);
+        const dpr = Math.max(0.15, Math.min(rawDpr, dprByArea, dprBySide));
 
         const pixelWidth = Math.max(1, Math.floor(viewport.width * dpr));
         const pixelHeight = Math.max(1, Math.floor(viewport.height * dpr));

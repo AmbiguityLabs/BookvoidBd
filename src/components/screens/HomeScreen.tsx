@@ -31,13 +31,13 @@ import {
   getTopRequestsCacheKey,
   getContinueReading,
   prefetchBookDetail,
-  getAuthorsDirectory,
+  getHomeAuthorsSummary,
 } from '../../api/supabase';
 import {
   getPublicCollections,
   buildCatalogPreviewCollections,
 } from '../../api/collections';
-import { subscribeCacheKey } from '../../api/cache';
+import { peekCached, subscribeCacheKey } from '../../api/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../context/I18nContext';
 import { BookCard, BookCoverVisual } from '../ui/BookCard';
@@ -64,49 +64,14 @@ const RevealSection: React.FC<{
   children: React.ReactNode;
   className?: string;
   ariaLabelledBy?: string;
-}> = ({ children, className = '', ariaLabelledBy }) => {
-  const ref = useRef<HTMLElement | null>(null);
-  const [visible, setVisible] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    if (typeof IntersectionObserver === 'undefined') return true;
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  });
-
-  useEffect(() => {
-    if (visible) return;
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            observer.disconnect();
-            break;
-          }
-        }
-      },
-      { rootMargin: '80px 0px 80px 0px', threshold: 0.01 }
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [visible]);
-
-  return (
-    <section
-      ref={ref}
-      aria-labelledby={ariaLabelledBy}
-      className={`scroll-reveal ${visible ? 'scroll-reveal-visible' : ''} ${className}`}
-    >
-      {children}
-    </section>
-  );
-};
+}> = ({ children, className = '', ariaLabelledBy }) => (
+  <section
+    aria-labelledby={ariaLabelledBy}
+    className={`perf-section ${className}`}
+  >
+    {children}
+  </section>
+);
 
 const HERO_AUTO_ADVANCE_MS = 4000;
 
@@ -243,13 +208,20 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
         className="group/hero relative w-full h-[310px] sm:h-[395px] md:h-[455px] lg:h-[500px] overflow-hidden select-none touch-pan-y cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-[var(--brand)] rounded-2xl"
       >
         {activeBook.cover_url && (
-          <img
-            src={activeBook.cover_url}
-            alt=""
+          <div
             aria-hidden="true"
-            draggable={false}
-            className="absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-[0.20] dark:opacity-[0.28] transition-opacity duration-200 pointer-events-none select-none will-change-[opacity]"
-          />
+            style={{ contain: 'strict' }}
+            className="absolute inset-0 pointer-events-none select-none overflow-hidden"
+          >
+            <img
+              src={activeBook.cover_url}
+              alt=""
+              draggable={false}
+              loading="eager"
+              decoding="async"
+              className="w-full h-full object-cover blur-xl opacity-[0.16] dark:opacity-[0.24]"
+            />
+          </div>
         )}
         <div
           aria-hidden="true"
@@ -308,7 +280,7 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
                   opacity,
                   zIndex,
                 }}
-                className={`absolute w-[182px] sm:w-[235px] md:w-[272px] lg:w-[300px] aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] transition-[transform,opacity] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
+                className={`absolute w-[182px] sm:w-[235px] md:w-[272px] lg:w-[300px] aspect-[2/3] rounded-r-xl rounded-l-[3px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)] transition-[transform,opacity] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand)] ${
                   isCenter ? 'shadow-2xl' : 'hover:opacity-95'
                 }`}
               >
@@ -406,6 +378,355 @@ const HeroPosterCarousel: React.FC<HeroPosterCarouselProps> = React.memo(
   }
 );
 
+const TrendingShowcase: React.FC<{
+  trendingBooks: Book[];
+  trendingLoading: boolean;
+  trendingError: boolean;
+  onRetry: () => void;
+  onSelectBook: (book: Book) => void;
+  onQuickRead?: (book: Book) => void;
+}> = React.memo(({
+  trendingBooks,
+  trendingLoading,
+  trendingError,
+  onRetry,
+  onSelectBook,
+  onQuickRead,
+}) => {
+  const { t, formatNumber } = useI18n();
+  const [heroIndex, setHeroIndex] = useState<number>(0);
+
+  const heroPosters = useMemo(() => {
+    const withCovers = trendingBooks.filter((b) => Boolean(b.cover_url));
+    return withCovers.length > 0 ? withCovers : trendingBooks;
+  }, [trendingBooks]);
+
+  useEffect(() => {
+    if (heroPosters.length > 0 && heroIndex >= heroPosters.length) {
+      setHeroIndex(0);
+    }
+  }, [heroPosters.length, heroIndex]);
+
+  const activeHeroIndex = heroPosters.length > 0 ? Math.min(heroIndex, heroPosters.length - 1) : 0;
+  const activeHeroBook = heroPosters[activeHeroIndex] || null;
+  const activeTrendingHighlightId = activeHeroBook?.id || null;
+
+  const topTen = useMemo(() => trendingBooks.slice(0, 10), [trendingBooks]);
+  const podiumBooks = useMemo(() => topTen.slice(0, 3), [topTen]);
+  const shelfBooks = useMemo(() => topTen.slice(3, 10), [topTen]);
+  const maxDownloads = useMemo(
+    () => Math.max(1, ...topTen.map((b) => b.download_count || 0)),
+    [topTen]
+  );
+
+  return (
+    <section aria-label={t.home.trendingHeroTitle} className="min-w-0 flex flex-col gap-5">
+      {trendingLoading ? (
+        <div className="flex flex-col gap-5">
+          <div className="w-full h-[300px] sm:h-[380px] md:h-[440px] flex items-center justify-center gap-4 overflow-hidden">
+            <div className="hidden sm:block w-36 md:w-44 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper opacity-70" />
+            <div className="w-48 sm:w-56 md:w-64 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/80 shimmer-paper" />
+            <div className="hidden sm:block w-36 md:w-44 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper opacity-70" />
+          </div>
+          <div className="vector-panel p-4 flex flex-col gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-28 rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
+              ))}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              {[4, 5, 6, 7, 8, 9, 10].map((i) => (
+                <div key={i} className="h-32 rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper" />
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : trendingError ? (
+        <div className="py-8 flex flex-col items-center justify-center text-center gap-2.5">
+          <p className="text-sm text-[var(--danger)]">{t.home.errLatest}</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
+            {t.states.retry}
+          </button>
+        </div>
+      ) : heroPosters.length === 0 || !activeHeroBook ? (
+        <div className="py-6 text-center">
+          <p className="text-sm text-[var(--muted)]">{t.home.emptyBooks}</p>
+        </div>
+      ) : (
+        <>
+          <HeroPosterCarousel
+            posters={heroPosters}
+            activeIndex={activeHeroIndex}
+            onChangeIndex={setHeroIndex}
+            onSelectBook={onSelectBook}
+            ariaLabel={t.home.trendingHeroTitle}
+          />
+
+          <div className="vector-panel overflow-hidden min-w-0">
+            <div className="px-4 sm:px-5 py-3 border-b border-[var(--line-subtle)] bg-[var(--surface-subtle)]/35 flex items-center justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[var(--vote-bg)] border border-[var(--vote)]/20 text-[var(--vote)] flex items-center justify-center shrink-0">
+                  <AnimatedIcon icon={Flame} motion="pulse" hoverOnly className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex flex-col">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] tracking-tight truncate">
+                      {t.home.trendingHeroTitle}
+                    </h2>
+                    <span className="text-xs font-bold text-[var(--vote)] tabular-nums shrink-0">
+                      #1–{formatNumber(topTen.length)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--muted)] truncate">
+                    {t.home.trendingHeroSubtitle}
+                  </p>
+                </div>
+              </div>
+
+              <a
+                href="#/browse?sort=downloads"
+                aria-label={t.home.viewAll}
+                title={t.home.viewAll}
+                className="group inline-flex items-center gap-1 px-3 py-1.5 rounded-full vector-dock-item text-xs font-semibold text-[var(--brand)] whitespace-nowrap shrink-0"
+              >
+                <span className="hidden sm:inline">{t.home.viewAll}</span>
+                <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
+              </a>
+            </div>
+
+            <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 min-w-0">
+              {podiumBooks.map((book, idx) => {
+                const isFirst = idx === 0;
+                const isActive = book.id === activeTrendingHighlightId;
+                const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
+                const ratio = Math.max(0.14, (book.download_count || 0) / maxDownloads);
+
+                const medalConfig =
+                  idx === 0
+                    ? {
+                        Icon: Crown,
+                        ring: 'border-amber-500/45 bg-gradient-to-br from-amber-500/[0.08] via-[var(--surface)] to-[var(--surface)]',
+                        crest: 'text-amber-600 dark:text-amber-400',
+                        bar: 'bg-amber-500',
+                      }
+                    : idx === 1
+                      ? {
+                          Icon: Medal,
+                          ring: 'border-slate-400/45 dark:border-slate-500/45 bg-[var(--surface)]',
+                          crest: 'text-slate-600 dark:text-slate-300',
+                          bar: 'bg-[var(--brand)]',
+                        }
+                      : {
+                          Icon: Award,
+                          ring: 'border-orange-500/35 bg-[var(--surface)]',
+                          crest: 'text-orange-700 dark:text-orange-400',
+                          bar: 'bg-[var(--brand)]/85',
+                        };
+
+                const CrestIcon = medalConfig.Icon;
+
+                return (
+                  <div
+                    key={book.id}
+                    role="button"
+                    tabIndex={0}
+                    onMouseEnter={() => prefetchBookDetail(book)}
+                    onClick={() => onSelectBook(book)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectBook(book);
+                      }
+                    }}
+                    className={`group relative rounded-xl border p-3 sm:p-3.5 flex items-end gap-3 transition-colors cursor-pointer min-w-0 shadow-[var(--shadow-card)] hover:border-[var(--brand)]/60 ${
+                      isFirst ? 'col-span-2 sm:col-span-1' : ''
+                    } ${medalConfig.ring} ${
+                      isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
+                    }`}
+                  >
+                    <div className="flex flex-col items-center shrink-0">
+                      <div
+                        className={`${
+                          isFirst ? 'w-16 sm:w-[70px]' : 'w-12 sm:w-[60px]'
+                        } aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]`}
+                      >
+                        <BookCoverVisual book={book} size="sm" priority />
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        className="w-[112%] h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/85 to-[var(--border-strong)]/30 mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.18)]"
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 self-stretch">
+                      <div className="flex items-start justify-between gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
+                          }}
+                          title={t.home.heroTrendingRank(idx + 1)}
+                          className={`inline-flex items-center gap-1 text-xs font-display font-bold tabular-nums cursor-pointer hover:opacity-80 ${medalConfig.crest}`}
+                        >
+                          <CrestIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>#{formatNumber(idx + 1)}</span>
+                        </button>
+
+                        {onQuickRead && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onQuickRead(book);
+                            }}
+                            title={t.home.readNow}
+                            aria-label={`${t.home.readNow}: ${book.title}`}
+                            className="touch-press w-7 h-7 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex flex-col gap-0.5">
+                        <h3 className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug transition-colors">
+                          {book.title}
+                        </h3>
+                        <p className="text-[11px] text-[var(--muted)] truncate">
+                          {book.author || t.book.unknownAuthor}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Download className="w-3 h-3 text-[var(--brand)] shrink-0" aria-hidden="true" />
+                            <span>{t.home.downloadsCountLabel(formatNumber(book.download_count || 0))}</span>
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                          <div
+                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${medalConfig.bar}`}
+                            style={{ transform: `scaleX(${ratio})` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {shelfBooks.length > 0 && (
+              <div className="border-t border-[var(--line-subtle)] px-3 sm:px-4 pt-3.5 pb-3.5 bg-[var(--surface-subtle)]/20">
+                <div className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory -mx-3 px-3 sm:mx-0 sm:px-0 pb-1 lg:grid lg:grid-cols-7 lg:gap-2.5 lg:overflow-visible no-scrollbar min-w-0">
+                  {shelfBooks.map((book, offsetIdx) => {
+                    const rank = offsetIdx + 4;
+                    const isActive = book.id === activeTrendingHighlightId;
+                    const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
+                    const ratio = Math.max(0.1, (book.download_count || 0) / maxDownloads);
+
+                    return (
+                      <div
+                        key={book.id}
+                        role="button"
+                        tabIndex={0}
+                        onMouseEnter={() => prefetchBookDetail(book)}
+                        onClick={() => onSelectBook(book)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectBook(book);
+                          }
+                        }}
+                        className={`group w-[134px] sm:w-[146px] lg:w-auto shrink-0 snap-start vector-card p-2.5 flex flex-col justify-between gap-2 cursor-pointer min-w-0 ${
+                          isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
+                            }}
+                            title={t.home.heroTrendingRank(rank)}
+                            className={`text-xs font-display font-bold tabular-nums cursor-pointer ${
+                              isActive ? 'text-[var(--brand)]' : 'text-[var(--text-muted)] hover:text-[var(--brand)]'
+                            }`}
+                          >
+                            #{formatNumber(rank).padStart(2, '0')}
+                          </button>
+
+                          {onQuickRead && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onQuickRead(book);
+                              }}
+                              title={t.home.readNow}
+                              aria-label={`${t.home.readNow}: ${book.title}`}
+                              className="touch-press w-6 h-6 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <BookOpen className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col items-center my-0.5">
+                          <div className="w-14 sm:w-16 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
+                            <BookCoverVisual book={book} size="sm" />
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            className="w-4/5 h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/80 to-transparent mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.16)]"
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <h3
+                            className={`text-xs font-semibold line-clamp-1 leading-snug transition-colors ${
+                              isActive
+                                ? 'text-[var(--brand)]'
+                                : 'text-[var(--ink)] group-hover:text-[var(--brand)]'
+                            }`}
+                          >
+                            {book.title}
+                          </h3>
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)] tabular-nums min-w-0">
+                            <span className="truncate">{book.author || t.book.unknownAuthor}</span>
+                            <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--ink)] shrink-0">
+                              <Download className="w-2.5 h-2.5 text-[var(--brand)]" aria-hidden="true" />
+                              <span>{formatNumber(book.download_count || 0)}</span>
+                            </span>
+                          </div>
+                          <div className="w-full h-1 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                            <div
+                              className="h-full w-full origin-left rounded-full bg-[var(--brand)]/75"
+                              style={{ transform: `scaleX(${ratio})` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+});
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectBook,
   onQuickRead,
@@ -418,34 +739,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const uid = user?.id;
   const { t, lang, formatNumber } = useI18n();
 
+  const initialTrending = useMemo(() => peekCached<Book[]>('home:trending:downloads:10', 30 * 60_000) ?? [], []);
+  const initialLatest = useMemo(() => peekCached<Book[]>('home:newest:8', 30 * 60_000) ?? [], []);
+  const initialCategories = useMemo(() => peekCached<Category[]>('categories', 45 * 60_000) ?? [], []);
+  const initialRequests = useMemo(
+    () => peekCached<BookRequest[]>(getTopRequestsCacheKey({ status: 'open', sort: 'votes', limit: 3, offset: 0 }), 15 * 60_000),
+    []
+  );
+  const initialCollections = useMemo(
+    () => (peekCached<BookCollection[]>('collections:pub:anon:all::0:popular:3:0', 30 * 60_000) ?? []).slice(0, 3),
+    []
+  );
+  const initialAuthors = useMemo(
+    () => (peekCached<AuthorSummary[]>('authors:home:10', 45 * 60_000) ?? []).slice(0, 10),
+    []
+  );
+
   // 1. Top 10 Trending by Download Count + Interactive Poster Hero
-  const [trendingBooks, setTrendingBooks] = useState<Book[]>([]);
-  const [trendingLoading, setTrendingLoading] = useState<boolean>(true);
+  const [trendingBooks, setTrendingBooks] = useState<Book[]>(initialTrending);
+  const [trendingLoading, setTrendingLoading] = useState<boolean>(initialTrending.length === 0);
   const [trendingError, setTrendingError] = useState<boolean>(false);
-  const [heroIndex, setHeroIndex] = useState<number>(0);
 
   // 2. Finish My Reading (Folded by default)
   const [continueItems, setContinueItems] = useState<ContinueReadingItem[]>([]);
 
   // 3. Newly Added Books & Requests
-  const [latestBooks, setLatestBooks] = useState<Book[]>([]);
-  const [latestLoading, setLatestLoading] = useState<boolean>(true);
+  const [latestBooks, setLatestBooks] = useState<Book[]>(initialLatest);
+  const [latestLoading, setLatestLoading] = useState<boolean>(initialLatest.length === 0);
   const [latestError, setLatestError] = useState<boolean>(false);
 
-  const [requests, setRequests] = useState<BookRequest[]>([]);
-  const [requestsLoading, setRequestsLoading] = useState<boolean>(true);
+  const [requests, setRequests] = useState<BookRequest[]>(initialRequests ?? []);
+  const [requestsLoading, setRequestsLoading] = useState<boolean>(initialRequests === undefined);
   const [requestsError, setRequestsError] = useState<boolean>(false);
 
   // 4. Categories Directory (all category descriptions folded initially)
-  const [allCategories, setAllCategories] = useState<Category[]>([]);
-  const [catsLoading, setCatsLoading] = useState<boolean>(true);
+  const [allCategories, setAllCategories] = useState<Category[]>(initialCategories);
+  const [catsLoading, setCatsLoading] = useState<boolean>(initialCategories.length === 0);
   const [catsError, setCatsError] = useState<boolean>(false);
   const [dirSubtitleOpen, setDirSubtitleOpen] = useState<boolean>(false);
   const [openCatDescKeys, setOpenCatDescKeys] = useState<Record<string, boolean>>({});
 
   // 5. Featured Booklists & Franchises + Authors Showcase
-  const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>([]);
-  const [featuredAuthors, setFeaturedAuthors] = useState<AuthorSummary[]>([]);
+  const [featuredCollections, setFeaturedCollections] = useState<BookCollection[]>(initialCollections);
+  const [featuredAuthors, setFeaturedAuthors] = useState<AuthorSummary[]>(initialAuthors);
 
   // Scroll affordance
   const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
@@ -497,57 +833,66 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  const trendingCountRef = useRef(trendingBooks.length);
+  trendingCountRef.current = trendingBooks.length;
+  const catsCountRef = useRef(allCategories.length);
+  catsCountRef.current = allCategories.length;
+  const latestCountRef = useRef(latestBooks.length);
+  latestCountRef.current = latestBooks.length;
+  const requestsLoadedRef = useRef(initialRequests !== undefined);
+
   const loadTrending = useCallback(async () => {
-    setTrendingLoading(true);
+    if (trendingCountRef.current === 0) setTrendingLoading(true);
     setTrendingError(false);
     try {
       const top = await getTopDownloadedBooks(10);
       if (mountedRef.current) setTrendingBooks(top);
     } catch (err) {
       console.warn('Top downloaded books fetch error:', err);
-      if (mountedRef.current) setTrendingError(true);
+      if (mountedRef.current && trendingCountRef.current === 0) setTrendingError(true);
     } finally {
       if (mountedRef.current) setTrendingLoading(false);
     }
   }, []);
 
   const loadCategories = useCallback(async () => {
-    setCatsLoading(true);
+    if (catsCountRef.current === 0) setCatsLoading(true);
     setCatsError(false);
     try {
       const data = await getCategories();
       if (mountedRef.current) setAllCategories(data);
     } catch (err) {
       console.warn('Categories load error:', err);
-      if (mountedRef.current) setCatsError(true);
+      if (mountedRef.current && catsCountRef.current === 0) setCatsError(true);
     } finally {
       if (mountedRef.current) setCatsLoading(false);
     }
   }, []);
 
   const loadTopRequests = useCallback(async () => {
-    setRequestsLoading(true);
+    if (!requestsLoadedRef.current) setRequestsLoading(true);
     setRequestsError(false);
     try {
       const data = await getTopRequests({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
+      requestsLoadedRef.current = true;
       if (mountedRef.current) setRequests(data);
     } catch (err) {
       console.warn('Top requests fetch error:', err);
-      if (mountedRef.current) setRequestsError(true);
+      if (mountedRef.current && !requestsLoadedRef.current) setRequestsError(true);
     } finally {
       if (mountedRef.current) setRequestsLoading(false);
     }
   }, []);
 
   const loadLatestBooks = useCallback(async () => {
-    setLatestLoading(true);
+    if (latestCountRef.current === 0) setLatestLoading(true);
     setLatestError(false);
     try {
       const newest = await getRecentlyAddedBooks(8);
       if (mountedRef.current) setLatestBooks(newest);
     } catch (err) {
       console.warn('Latest books fetch error:', err);
-      if (mountedRef.current) setLatestError(true);
+      if (mountedRef.current && latestCountRef.current === 0) setLatestError(true);
     } finally {
       if (mountedRef.current) setLatestLoading(false);
     }
@@ -564,24 +909,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         if (mountedRef.current) setFeaturedCollections(preview.slice(0, 3));
       }
     } catch {
-      if (mountedRef.current) setFeaturedCollections([]);
+      if (mountedRef.current) setFeaturedCollections((prev) => (prev.length > 0 ? prev : []));
     }
   }, []);
 
   const loadAuthors = useCallback(async () => {
     try {
-      const list = await getAuthorsDirectory();
+      const list = await getHomeAuthorsSummary(10);
       if (mountedRef.current) setFeaturedAuthors(list.slice(0, 10));
     } catch {
-      if (mountedRef.current) setFeaturedAuthors([]);
+      if (mountedRef.current) setFeaturedAuthors((prev) => (prev.length > 0 ? prev : []));
     }
   }, []);
 
-  // Public catalog data + SWR subscriptions
+  // Public catalog data + SWR subscriptions (runs immediately without auth waterfall)
   useEffect(() => {
     loadTrending();
     loadLatestBooks();
     loadCategories();
+    loadTopRequests();
+    loadCollections();
     loadAuthors();
 
     const unsubTrending = subscribeCacheKey<Book[]>('home:trending:downloads:10', (fresh) => {
@@ -593,6 +940,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const unsubNewest = subscribeCacheKey<Book[]>('home:newest:8', (fresh) => {
       if (mountedRef.current) setLatestBooks(fresh);
     });
+    const reqKey = getTopRequestsCacheKey({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
+    const unsubReq = subscribeCacheKey<BookRequest[]>(reqKey, (fresh) => {
+      if (mountedRef.current) setRequests(fresh);
+    });
 
     const handleBooksChanged = () => {
       loadTrending();
@@ -601,49 +952,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       loadCollections();
       loadAuthors();
     };
-    const handleCategoriesChanged = () => {
-      loadCategories();
-    };
+    const handleCategoriesChanged = () => loadCategories();
+    const onReqChanged = () => loadTopRequests();
+    const onCollChanged = () => loadCollections();
+
     window.addEventListener('ebookbd:books_changed', handleBooksChanged);
     window.addEventListener('ebookbd:categories_changed', handleCategoriesChanged);
+    window.addEventListener('ebookbd:requests_changed', onReqChanged);
+    window.addEventListener('ebookbd:collections_changed', onCollChanged);
     return () => {
       unsubTrending();
       unsubCats();
       unsubNewest();
+      unsubReq();
       window.removeEventListener('ebookbd:books_changed', handleBooksChanged);
       window.removeEventListener('ebookbd:categories_changed', handleCategoriesChanged);
-    };
-  }, [loadTrending, loadCategories, loadLatestBooks, loadCollections, loadAuthors]);
-
-  // Auth-aware sections: top requests + collections
-  useEffect(() => {
-    if (authLoading) return;
-    loadTopRequests();
-    loadCollections();
-
-    const reqKey = getTopRequestsCacheKey({ status: 'open', sort: 'votes', limit: 3, offset: 0 });
-    const unsubReq = subscribeCacheKey<BookRequest[]>(reqKey, (fresh) => {
-      if (mountedRef.current) setRequests(fresh);
-    });
-
-    const onReqChanged = () => loadTopRequests();
-    const onCollChanged = () => loadCollections();
-    window.addEventListener('ebookbd:requests_changed', onReqChanged);
-    window.addEventListener('ebookbd:collections_changed', onCollChanged);
-    return () => {
-      unsubReq();
       window.removeEventListener('ebookbd:requests_changed', onReqChanged);
       window.removeEventListener('ebookbd:collections_changed', onCollChanged);
     };
-  }, [authLoading, uid, loadTopRequests, loadCollections]);
+  }, [loadTrending, loadCategories, loadLatestBooks, loadTopRequests, loadCollections, loadAuthors]);
 
-  // Finish My Reading items
+  // Refresh personalized feeds when authenticated user resolves/changes
   useEffect(() => {
     if (authLoading) return;
     if (!uid) {
       setContinueItems([]);
       return;
     }
+    loadTopRequests();
+    loadCollections();
     let active = true;
     getContinueReading(uid, { limit: 6 })
       .then((items) => {
@@ -653,7 +990,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [authLoading, uid]);
+  }, [authLoading, uid, loadTopRequests, loadCollections]);
 
   // Structured Category Directory
   const categoryDirectory = useMemo<{
@@ -735,22 +1072,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     else onSelectBook(bookProxy);
   };
 
-  const heroPosters = useMemo(() => {
-    const withCovers = trendingBooks.filter((b) => Boolean(b.cover_url));
-    return withCovers.length > 0 ? withCovers : trendingBooks;
-  }, [trendingBooks]);
-
-  // Keep hero poster index valid
-  useEffect(() => {
-    if (heroPosters.length > 0 && heroIndex >= heroPosters.length) {
-      setHeroIndex(0);
-    }
-  }, [heroPosters.length, heroIndex]);
-
-  const activeHeroIndex = heroPosters.length > 0 ? Math.min(heroIndex, heroPosters.length - 1) : 0;
-  const activeHeroBook = heroPosters[activeHeroIndex] || null;
-  const activeTrendingHighlightId = activeHeroBook?.id || null;
-
   const firstContinueItem = continueItems[0] || null;
   const firstContinuePct =
     firstContinueItem && firstContinueItem.pages && firstContinueItem.pages > 0
@@ -761,335 +1082,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <div className="w-full min-w-0 bg-[var(--bg)] text-[var(--ink)]">
       <div className="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 pb-20 sm:pb-12 flex flex-col gap-6 sm:gap-7">
 
-        {/* ═════════════════════════════════════════════════════════════
-            1. LARGE INTERACTIVE POSTER-ONLY HERO SLIDER (No descriptions/text)
-           ═════════════════════════════════════════════════════════════ */}
-        <section aria-label={t.home.trendingHeroTitle} className="min-w-0 flex flex-col gap-5">
-          {trendingLoading ? (
-            <div className="flex flex-col gap-5">
-              <div className="w-full h-[300px] sm:h-[380px] md:h-[440px] flex items-center justify-center gap-4 overflow-hidden">
-                <div className="hidden sm:block w-36 md:w-44 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper opacity-70" />
-                <div className="w-48 sm:w-56 md:w-64 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/80 shimmer-paper" />
-                <div className="hidden sm:block w-36 md:w-44 aspect-[2/3] rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper opacity-70" />
-              </div>
-              <div className="vector-panel p-4 flex flex-col gap-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-28 rounded-xl bg-[var(--surface-subtle)]/70 shimmer-paper" />
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-                  {[4, 5, 6, 7, 8, 9, 10].map((i) => (
-                    <div key={i} className="h-32 rounded-xl bg-[var(--surface-subtle)]/55 shimmer-paper" />
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : trendingError ? (
-            <div className="py-8 flex flex-col items-center justify-center text-center gap-2.5">
-              <p className="text-sm text-[var(--danger)]">{t.home.errLatest}</p>
-              <button
-                type="button"
-                onClick={loadTrending}
-                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--brand)] text-[var(--brand-ink)] hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                <AnimatedIcon icon={RefreshCw} motion="sway" hoverOnly className="w-3.5 h-3.5" />
-                {t.states.retry}
-              </button>
-            </div>
-          ) : heroPosters.length === 0 || !activeHeroBook ? (
-            <div className="py-6 text-center">
-              <p className="text-sm text-[var(--muted)]">{t.home.emptyBooks}</p>
-            </div>
-          ) : (
-            <>
-              <HeroPosterCarousel
-                posters={heroPosters}
-                activeIndex={activeHeroIndex}
-                onChangeIndex={setHeroIndex}
-                onSelectBook={onSelectBook}
-                ariaLabel={t.home.trendingHeroTitle}
-              />
-
-              {/* Self-Explanatory Top 10 Ranked Bookshelf Leaderboard */}
-              {(() => {
-                const topTen = trendingBooks.slice(0, 10);
-                const podiumBooks = topTen.slice(0, 3);
-                const shelfBooks = topTen.slice(3, 10);
-                const maxDownloads = Math.max(
-                  1,
-                  ...topTen.map((b) => b.download_count || 0)
-                );
-
-                return (
-                  <div className="vector-panel overflow-hidden min-w-0">
-                    {/* Shelf Header Explaining Rank Basis Immediately */}
-                    <div className="px-4 sm:px-5 py-3 border-b border-[var(--line-subtle)] bg-[var(--surface-subtle)]/35 flex items-center justify-between gap-3 min-w-0">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[var(--vote-bg)] border border-[var(--vote)]/20 text-[var(--vote)] flex items-center justify-center shrink-0">
-                          <AnimatedIcon icon={Flame} motion="pulse" className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 flex flex-col">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <h2 className="text-sm sm:text-base font-display font-bold text-[var(--ink)] tracking-tight truncate">
-                              {t.home.trendingHeroTitle}
-                            </h2>
-                            <span className="text-xs font-bold text-[var(--vote)] tabular-nums shrink-0">
-                              #1–{formatNumber(topTen.length)}
-                            </span>
-                          </div>
-                          <p className="text-[11px] sm:text-xs text-[var(--muted)] truncate">
-                            {t.home.trendingHeroSubtitle}
-                          </p>
-                        </div>
-                      </div>
-
-                      <a
-                        href="#/browse?sort=downloads"
-                        aria-label={t.home.viewAll}
-                        title={t.home.viewAll}
-                        className="group inline-flex items-center gap-1 px-3 py-1.5 rounded-full vector-dock-item text-xs font-semibold text-[var(--brand)] whitespace-nowrap shrink-0"
-                      >
-                        <span className="hidden sm:inline">{t.home.viewAll}</span>
-                        <AnimatedIcon icon={ArrowRight} motion="bounce" hoverOnly className="w-4 h-4" />
-                      </a>
-                    </div>
-
-                    {/* Tier 1: Podium Top 3 Leaders (#1 Gold, #2 Silver, #3 Bronze) */}
-                    <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 min-w-0">
-                      {podiumBooks.map((book, idx) => {
-                        const isFirst = idx === 0;
-                        const isActive = book.id === activeTrendingHighlightId;
-                        const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
-                        const ratio = Math.max(0.14, (book.download_count || 0) / maxDownloads);
-
-                        const medalConfig =
-                          idx === 0
-                            ? {
-                                Icon: Crown,
-                                ring: 'border-amber-500/45 bg-gradient-to-br from-amber-500/[0.08] via-[var(--surface)] to-[var(--surface)]',
-                                crest: 'text-amber-600 dark:text-amber-400',
-                                bar: 'bg-amber-500',
-                              }
-                            : idx === 1
-                              ? {
-                                  Icon: Medal,
-                                  ring: 'border-slate-400/45 dark:border-slate-500/45 bg-[var(--surface)]',
-                                  crest: 'text-slate-600 dark:text-slate-300',
-                                  bar: 'bg-[var(--brand)]',
-                                }
-                              : {
-                                  Icon: Award,
-                                  ring: 'border-orange-500/35 bg-[var(--surface)]',
-                                  crest: 'text-orange-700 dark:text-orange-400',
-                                  bar: 'bg-[var(--brand)]/85',
-                                };
-
-                        const CrestIcon = medalConfig.Icon;
-
-                        return (
-                          <div
-                            key={book.id}
-                            role="button"
-                            tabIndex={0}
-                            onMouseEnter={() => prefetchBookDetail(book)}
-                            onClick={() => onSelectBook(book)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                onSelectBook(book);
-                              }
-                            }}
-                            className={`group relative rounded-xl border p-3 sm:p-3.5 flex items-end gap-3 transition-all cursor-pointer min-w-0 shadow-[var(--shadow-card)] hover:border-[var(--brand)]/60 ${
-                              isFirst ? 'col-span-2 sm:col-span-1' : ''
-                            } ${medalConfig.ring} ${
-                              isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
-                            }`}
-                          >
-                            {/* Standing Physical Book Cover Resting on Shelf Ledge */}
-                            <div className="flex flex-col items-center shrink-0">
-                              <div
-                                className={`${
-                                  isFirst ? 'w-16 sm:w-[70px]' : 'w-12 sm:w-[60px]'
-                                } aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]`}
-                              >
-                                <BookCoverVisual book={book} size="sm" priority />
-                              </div>
-                              <div
-                                aria-hidden="true"
-                                className="w-[112%] h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/85 to-[var(--border-strong)]/30 mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.18)]"
-                              />
-                            </div>
-
-                            {/* Rank Crest, Title, Author & Download Demand Gauge */}
-                            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 self-stretch">
-                              <div className="flex items-start justify-between gap-1.5 min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
-                                  }}
-                                  title={t.home.heroTrendingRank(idx + 1)}
-                                  className={`inline-flex items-center gap-1 text-xs font-display font-bold tabular-nums cursor-pointer hover:opacity-80 ${medalConfig.crest}`}
-                                >
-                                  <CrestIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                  <span>#{formatNumber(idx + 1)}</span>
-                                </button>
-
-                                {onQuickRead && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onQuickRead(book);
-                                    }}
-                                    title={t.home.readNow}
-                                    aria-label={`${t.home.readNow}: ${book.title}`}
-                                    className="touch-press w-7 h-7 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
-                                  >
-                                    <AnimatedIcon icon={BookOpen} motion="flutter" hoverOnly className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-
-                              <div className="min-w-0 flex flex-col gap-0.5">
-                                <h3 className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] group-hover:text-[var(--brand)] line-clamp-2 leading-snug transition-colors">
-                                  {book.title}
-                                </h3>
-                                <p className="text-[11px] text-[var(--muted)] truncate">
-                                  {book.author || t.book.unknownAuthor}
-                                </p>
-                              </div>
-
-                              {/* Proportional Download Meter Showing Rank Order */}
-                              <div className="flex flex-col gap-1 min-w-0">
-                                <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
-                                  <span className="inline-flex items-center gap-1 truncate">
-                                    <Download className="w-3 h-3 text-[var(--brand)] shrink-0" aria-hidden="true" />
-                                    <span>{t.home.downloadsCountLabel(formatNumber(book.download_count || 0))}</span>
-                                  </span>
-                                </div>
-                                <div className="w-full h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                                  <div
-                                    className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${medalConfig.bar}`}
-                                    style={{ transform: `scaleX(${ratio})` }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Tier 2: Ranks #4 – #10 Standing Shelf Ledge */}
-                    {shelfBooks.length > 0 && (
-                      <div className="border-t border-[var(--line-subtle)] px-3 sm:px-4 pt-3.5 pb-3.5 bg-[var(--surface-subtle)]/20">
-                        <div className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory -mx-3 px-3 sm:mx-0 sm:px-0 pb-1 lg:grid lg:grid-cols-7 lg:gap-2.5 lg:overflow-visible no-scrollbar min-w-0">
-                          {shelfBooks.map((book, offsetIdx) => {
-                            const rank = offsetIdx + 4;
-                            const isActive = book.id === activeTrendingHighlightId;
-                            const heroMatchIdx = heroPosters.findIndex((p) => p.id === book.id);
-                            const ratio = Math.max(0.1, (book.download_count || 0) / maxDownloads);
-
-                            return (
-                              <div
-                                key={book.id}
-                                role="button"
-                                tabIndex={0}
-                                onMouseEnter={() => prefetchBookDetail(book)}
-                                onClick={() => onSelectBook(book)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    onSelectBook(book);
-                                  }
-                                }}
-                                className={`group w-[134px] sm:w-[146px] lg:w-auto shrink-0 snap-start vector-card p-2.5 flex flex-col justify-between gap-2 cursor-pointer min-w-0 ${
-                                  isActive ? 'ring-2 ring-[var(--brand)] border-[var(--brand)]' : ''
-                                }`}
-                              >
-                                {/* Rank index + quick read orb */}
-                                <div className="flex items-center justify-between gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (heroMatchIdx >= 0) setHeroIndex(heroMatchIdx);
-                                    }}
-                                    title={t.home.heroTrendingRank(rank)}
-                                    className={`text-xs font-display font-bold tabular-nums cursor-pointer ${
-                                      isActive ? 'text-[var(--brand)]' : 'text-[var(--text-muted)] hover:text-[var(--brand)]'
-                                    }`}
-                                  >
-                                    #{formatNumber(rank).padStart(2, '0')}
-                                  </button>
-
-                                  {onQuickRead && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onQuickRead(book);
-                                      }}
-                                      title={t.home.readNow}
-                                      aria-label={`${t.home.readNow}: ${book.title}`}
-                                      className="touch-press w-6 h-6 vector-dock-control inline-flex items-center justify-center shrink-0 cursor-pointer"
-                                    >
-                                      <BookOpen className="w-3 h-3" aria-hidden="true" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                {/* Upright Standing Book Cover on Shelf Ledge */}
-                                <div className="flex flex-col items-center my-0.5">
-                                  <div className="w-14 sm:w-16 aspect-[2/3] rounded-r-md rounded-l-[2px] overflow-hidden book-cover-depth book-spine-effect bg-[var(--surface-subtle)]">
-                                    <BookCoverVisual book={book} size="sm" />
-                                  </div>
-                                  <div
-                                    aria-hidden="true"
-                                    className="w-4/5 h-[3px] rounded-full bg-gradient-to-b from-[var(--border-strong)]/80 to-transparent mt-0.5 shadow-[0_2px_4px_rgba(0,0,0,0.16)]"
-                                  />
-                                </div>
-
-                                {/* Title + Proportional Download Meter */}
-                                <div className="flex flex-col gap-1 min-w-0">
-                                  <h3
-                                    className={`text-xs font-semibold line-clamp-1 leading-snug transition-colors ${
-                                      isActive
-                                        ? 'text-[var(--brand)]'
-                                        : 'text-[var(--ink)] group-hover:text-[var(--brand)]'
-                                    }`}
-                                  >
-                                    {book.title}
-                                  </h3>
-                                  <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)] tabular-nums min-w-0">
-                                    <span className="truncate">{book.author || t.book.unknownAuthor}</span>
-                                    <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--ink)] shrink-0">
-                                      <Download className="w-2.5 h-2.5 text-[var(--brand)]" aria-hidden="true" />
-                                      <span>{formatNumber(book.download_count || 0)}</span>
-                                    </span>
-                                  </div>
-                                  <div className="w-full h-1 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                                    <div
-                                      className="h-full w-full origin-left rounded-full bg-[var(--brand)]/75"
-                                      style={{ transform: `scaleX(${ratio})` }}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </>
-          )}
-        </section>
+        <TrendingShowcase
+          trendingBooks={trendingBooks}
+          trendingLoading={trendingLoading}
+          trendingError={trendingError}
+          onRetry={loadTrending}
+          onSelectBook={onSelectBook}
+          onQuickRead={onQuickRead}
+        />
 
         {/* ═════════════════════════════════════════════════════════════
             2. FOLDED CONTINUE READING STRIP (Unified Card Vector)
@@ -1101,7 +1101,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <div className="flex items-center justify-between gap-2.5 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <AnimatedIcon icon={Clock} motion="sway" className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                <AnimatedIcon icon={Clock} motion="sway" hoverOnly className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-finish-reading"
                   className="text-xs sm:text-sm font-display font-bold text-[var(--ink)] tracking-tight whitespace-nowrap shrink-0"
@@ -1255,7 +1255,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div aria-labelledby="section-newest" className="lg:col-span-8 min-w-0 w-full flex flex-col gap-3.5">
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
               <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={Sparkles} motion="pulse" className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <AnimatedIcon icon={Sparkles} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-newest"
                   className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
@@ -1316,7 +1316,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="vector-panel p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  <AnimatedIcon icon={Flame} motion="pulse" className="w-4 h-4 text-[var(--vote)] shrink-0" />
+                  <AnimatedIcon icon={Flame} motion="pulse" hoverOnly className="w-4 h-4 text-[var(--vote)] shrink-0" />
                   <h3 className="text-base font-display font-bold text-[var(--ink)] truncate">
                     {t.demand.title}
                   </h3>
@@ -1418,7 +1418,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="flex flex-col gap-1.5 border-b border-[var(--line-subtle)] pb-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={Compass} motion="sway" className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <AnimatedIcon icon={Compass} motion="sway" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-categories-directory"
                   className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
@@ -1590,7 +1590,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
               <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={ListVideo} motion="float" className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <AnimatedIcon icon={ListVideo} motion="float" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-somogro"
                   className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"
@@ -1633,7 +1633,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <div className="flex items-center justify-between border-b border-[var(--line-subtle)] pb-2">
               <div className="flex items-center gap-2 min-w-0">
-                <AnimatedIcon icon={PenLine} motion="wiggle" className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                <AnimatedIcon icon={PenLine} motion="wiggle" hoverOnly className="w-4 h-4 text-[var(--brand)] shrink-0" />
                 <h2
                   id="section-authors"
                   className="text-base sm:text-lg font-display font-bold text-[var(--ink)] tracking-tight truncate"

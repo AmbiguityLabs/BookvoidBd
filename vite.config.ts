@@ -21,17 +21,17 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'e-bookBd — বাংলা ই-বুক লাইব্রেরি',
-          short_name: 'e-bookBd',
+          name: 'OpenShelf — Global Open PDF Library',
+          short_name: 'OpenShelf',
           description:
-            'ই-বুকবিডি: নিখরচায় বাংলা ও বিশ্বসাহিত্যের পিডিএফ ই-বুক লাইব্রেরি। বই খুঁজুন, অনলাইনে পড়ুন, ডাউনলোড ও সংরক্ষণ করুন।',
+            'OpenShelf: Free worldwide digital PDF e-book library. Discover world literature, academic works, read online, and download.',
           theme_color: '#123BFF',
           background_color: '#0A0B0D',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
           scope: '/',
-          lang: 'bn',
+          lang: 'en',
           dir: 'ltr',
           categories: ['books', 'education', 'reference'],
           icons: [
@@ -92,7 +92,7 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/msuetondmaoivismldpy\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'ebookbd-public-covers',
+                cacheName: 'openshelf-public-covers',
                 expiration: { maxEntries: 160, maxAgeSeconds: 60 * 60 * 24 * 14 },
                 cacheableResponse: { statuses: [0, 200] },
               },
@@ -100,11 +100,24 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: process.env.VITE_PWA_DEV === 'true',
           type: 'module',
         },
       }),
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('pdfjs-dist')) return 'vendor-pdf';
+            if (id.includes('@supabase')) return 'vendor-supabase';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

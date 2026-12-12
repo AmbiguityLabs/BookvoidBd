@@ -1,24 +1,24 @@
 /**
- * e-bookBd English Localization Dictionary
+ * OpenShelf English Localization Dictionary
  * TypeScript enforces 100% key parity with `bn.ts`.
  */
 
 export const en = {
   app: {
-    name: 'e-bookBd',
+    name: 'OpenShelf',
     subtitle: 'Digital Library',
-    tagline: 'Open Bengali & world PDFs',
+    tagline: 'Open global PDF library',
   },
   titles: {
-    home: 'e-bookBd — Library',
-    browse: 'Browse — e-bookBd',
-    authors: 'Authors — e-bookBd',
-    collections: 'Booklists & Franchises — e-bookBd',
-    demand: 'Requests — e-bookBd',
-    upload: 'Upload — e-bookBd',
-    library: 'Library — e-bookBd',
-    profile: 'Profile — e-bookBd',
-    admin: 'Admin — e-bookBd',
+    home: 'OpenShelf — Global Open PDF Library',
+    browse: 'Browse — OpenShelf',
+    authors: 'Authors — OpenShelf',
+    collections: 'Booklists & Series — OpenShelf',
+    demand: 'Requests — OpenShelf',
+    upload: 'Upload — OpenShelf',
+    library: 'Library — OpenShelf',
+    profile: 'Profile — OpenShelf',
+    admin: 'Admin — OpenShelf',
     readPrefix: 'Read',
   },
   nav: {
@@ -195,7 +195,7 @@ export const en = {
   },
   upload: {
     title: 'Upload',
-    subtitle: 'Share open-access Bengali or educational PDFs with readers',
+    subtitle: 'Share open-access books and educational PDFs with readers worldwide',
     selectFile: 'Pick PDF',
     dragDrop: 'or drop here',
     fileRequirements: 'PDF · Max 500 MB',
@@ -562,7 +562,7 @@ export const en = {
     tabWorks: 'Works',
     tabTimeline: 'Timeline',
     tabAbout: 'About',
-    bioPlaceholder: 'Open-access works and archival editions available in the e-bookBd digital library.',
+    bioPlaceholder: 'Open-access works and archival editions available in the OpenShelf digital library.',
     editBio: 'Edit bio',
     saveBio: 'Save bio',
   },

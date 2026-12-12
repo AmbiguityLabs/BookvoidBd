@@ -31,14 +31,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     <Modal
       isOpen={showIOSGuide}
       onClose={() => setShowIOSGuide(false)}
-      title={lang === 'bn' ? 'হোম স্ক্রিনে ইনস্টল করুন' : 'Install e-bookBd App'}
+      title={lang === 'bn' ? 'হোম স্ক্রিনে ইনস্টল করুন' : 'Install OpenShelf App'}
       maxWidth="sm"
     >
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)]">
           <BrandLogo variant="badge" className="w-12 h-12 shrink-0" />
           <div className="min-w-0">
-            <p className="text-sm font-bold text-[var(--ink)] font-display">e-bookBd</p>
+            <p className="text-sm font-bold text-[var(--ink)] font-display">OpenShelf</p>
             <p className="text-xs text-[var(--muted)]">
               {lang === 'bn'
                 ? 'সাফারি থেকে দ্রুত অ্যাপ হিসেবে যুক্ত করুন'

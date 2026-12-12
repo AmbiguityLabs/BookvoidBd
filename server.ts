@@ -100,20 +100,20 @@ interface PublicBookSeoRow {
 
 const STATIC_ROUTE_SEO: Record<string, { title: string; description: string }> = {
   '/browse': {
-    title: 'সব বই ও বিভাগ | Browse Books — e-bookBd',
-    description: 'বিষয়, বিভাগ ও জনপ্রিয়তার ভিত্তিতে বাংলা ও বিশ্বসাহিত্যের পিডিএফ বই খুঁজুন ও পড়ুন।',
+    title: 'Browse Books & Topics | OpenShelf',
+    description: 'Search and read open-access PDF books across literature, science, and education from around the world.',
   },
   '/collections': {
-    title: 'বুকলিস্ট সমূহ | Curated Booklists — e-bookBd',
-    description: 'পাঠক ও সংকলকদের তৈরি নির্বাচিত বাংলা ই-বুক ও পিডিএফ বইয়ের তালিকা।',
+    title: 'Curated Booklists & Series | OpenShelf',
+    description: 'Explore curated reading lists, complete author collections, and thematic PDF booklists shared by readers worldwide.',
   },
   '/authors': {
-    title: 'লেখক তালিকা | Authors — e-bookBd',
-    description: 'বাংলা ও বিশ্বসাহিত্যের জনপ্রিয় লেখকদের পিডিএফ বইসমূহ একসাথে দেখুন।',
+    title: 'Authors & Works | OpenShelf',
+    description: 'Discover authors from around the world and read their open-access PDF editions online.',
   },
   '/demand': {
-    title: 'বইয়ের চাহিদা | Book Requests — e-bookBd',
-    description: 'প্রয়োজনীয় বাংলা পিডিএফ বইয়ের জন্য অনুরোধ জানান বা অন্যের চাহিদায় বই আপলোড করুন।',
+    title: 'Book Requests | OpenShelf',
+    description: 'Request PDF editions you are looking for or share open-access books requested by the global community.',
   },
 };
 
@@ -142,8 +142,8 @@ async function injectRouteSeoHtml(html: string, req: express.Request): Promise<s
     );
     const book = rows?.[0];
     if (book) {
-      const seoTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
-      const seoDesc = (book.description || `${book.title}${book.author ? ` (${book.author})` : ''} — Read online or download PDF free on e-bookBd.`)
+      const seoTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | OpenShelf`;
+      const seoDesc = (book.description || `${book.title}${book.author ? ` (${book.author})` : ''} — Read online or download PDF free on OpenShelf.`)
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 220);
@@ -260,7 +260,7 @@ async function startServer() {
     entry.count += 1;
     // Allow up to 120 requests per minute per IP for API operations
     if (entry.count > 120) {
-      return res.status(429).json({ error: 'অতিরিক্ত অনুরোধ করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' });
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
     }
     next();
   });
@@ -557,7 +557,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`e-bookBd server running on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
+    console.log(`OpenShelf server running on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
   });
 }
 

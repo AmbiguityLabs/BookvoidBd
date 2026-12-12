@@ -1,5 +1,5 @@
 /**
- * Auth Context for e-bookBd
+ * Auth Context for OpenShelf
  * 100% Real Supabase Authentication & Session Management
  * Direct integration with https://msuetondmaoivismldpy.supabase.co
  * Provides real user profile, genuine JWT token for Worker, and role state.

@@ -7,7 +7,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { DEFAULT_APP_CONFIG, getAppConfig } from '../api/worker';
 import { DEFAULT_SITE_SETTINGS, getSiteSettings } from '../api/supabase';
-import { subscribeCacheKey } from '../api/cache';
+import { peekCached, subscribeCacheKey } from '../api/cache';
 import type { AppConfig, SiteSettings } from '../types';
 
 interface AppConfigContextValue {
@@ -27,9 +27,15 @@ const AppConfigContext = createContext<AppConfigContextValue>({
 });
 
 export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [config, setConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
-  const [configLoaded, setConfigLoaded] = useState(false);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [config, setConfig] = useState<AppConfig>(
+    () => peekCached<AppConfig>('app_config') ?? DEFAULT_APP_CONFIG
+  );
+  const [configLoaded, setConfigLoaded] = useState<boolean>(
+    () => Boolean(peekCached<AppConfig>('app_config'))
+  );
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(
+    () => peekCached<SiteSettings>('site_settings') ?? DEFAULT_SITE_SETTINGS
+  );
 
   const refreshConfig = useCallback(async () => {
     const fresh = await getAppConfig();

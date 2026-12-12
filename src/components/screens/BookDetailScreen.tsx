@@ -366,10 +366,10 @@ export const BookDetailScreen: React.FC<BookDetailScreenProps> = ({
 
   const handleShare = async () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}#/book/${book.id}`;
-    const shareTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
+    const shareTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | OpenShelf`;
     const shareText = lang === 'bn'
-      ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — e-bookBd বাংলা ই-বুক লাইব্রেরিতে পড়ুন ও বিনামূল্যে ডাউনলোড করুন।`
-      : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} on e-bookBd.`;
+      ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — OpenShelf ডিজিটাল লাইব্রেরিতে পড়ুন ও বিনামূল্যে ডাউনলোড করুন।`
+      : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} on OpenShelf.`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {

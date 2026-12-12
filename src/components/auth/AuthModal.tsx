@@ -1,5 +1,5 @@
 /**
- * Unified One-Way Reader Access & Registration Modal for e-bookBd
+ * Unified One-Way Reader Access & Registration Modal for OpenShelf
  * Single linear flow: enter email + password -> signs in returning readers immediately,
  * or advances seamlessly to complete profile registration for new readers.
  */

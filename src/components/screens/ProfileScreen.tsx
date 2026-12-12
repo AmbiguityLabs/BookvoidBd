@@ -1,5 +1,5 @@
 /**
- * e-bookBd - YouTube-Style Channel Profile Screen
+ * OpenShelf - Channel Profile Screen
  * Clean channel banner, avatar + handle identity header, sticky desktop tab bar
  * (Home / Books / Playlists / About / Settings), and full account/preferences studio.
  */
@@ -3297,7 +3297,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onSelectBook }) =>
         description={
           lang === 'bn'
             ? 'আপনি কি অ্যাকাউন্ট থেকে সাইন আউট করতে চান?'
-            : 'Sign out of your e-bookBd account on this device?'
+            : 'Sign out of your OpenShelf account on this device?'
         }
         confirmLabel={t.profile.logout}
       />

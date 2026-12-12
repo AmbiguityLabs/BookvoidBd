@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="e-bookBd Digital PDF Library">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="OpenShelf Global Digital PDF Library">
   <defs>
     <linearGradient id="og-bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#050A28"/>
@@ -47,8 +47,8 @@
   </g>
 
   <!-- Right Brand Typography -->
-  <text x="516" y="275" font-family="Georgia, 'Times New Roman', serif" font-size="84" font-weight="700" fill="#FFFFFF" letter-spacing="-1">e-bookBd</text>
-  <text x="518" y="344" font-family="system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#A5B4FC">Open Bengali &amp; World PDF Library</text>
+  <text x="516" y="275" font-family="Georgia, 'Times New Roman', serif" font-size="84" font-weight="700" fill="#FFFFFF" letter-spacing="-1">OpenShelf</text>
+  <text x="518" y="344" font-family="system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#A5B4FC">Global Open Digital PDF Library</text>
   <text x="518" y="408" font-family="system-ui, -apple-system, sans-serif" font-size="24" fill="#CBD5E1">Read online, explore curated booklists, download PDFs,</text>
-  <text x="518" y="446" font-family="system-ui, -apple-system, sans-serif" font-size="24" fill="#CBD5E1">and share open-access editions with the community.</text>
+  <text x="518" y="446" font-family="system-ui, -apple-system, sans-serif" font-size="24" fill="#CBD5E1">and share open-access editions with readers worldwide.</text>
 </svg>

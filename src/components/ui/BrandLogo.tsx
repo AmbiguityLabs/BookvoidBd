@@ -13,7 +13,7 @@ interface BrandLogoProps {
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   variant = 'mark',
   className = 'w-9 h-9',
-  title = 'e-bookBd',
+  title = 'OpenShelf',
 }) => {
   const uid = useId().replace(/:/g, '');
   const topId = `eb-top-${uid}`;

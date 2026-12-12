@@ -1,5 +1,5 @@
 /**
- * e-bookBd - Ultra Modern Details Share Handler & Modal
+ * OpenShelf - Share Handler & Modal
  * Integrates Web Share API (navigator.share) for one-click native sharing
  * along with sleek direct-share shortcuts for WhatsApp, Facebook, Telegram, Twitter/X, LinkedIn, and Copy Link.
  */
@@ -32,7 +32,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   if (!isOpen) return null;
 
-  const embedCode = `<iframe src="${WORKER_BASE_URL.replace(/\/$/, '')}/embed/${book.id}?m=download&th=light" width="100%" height="64" style="border:0;border-radius:10px;" loading="lazy" title="${(book.title || 'e-bookBd').replace(/"/g, '&quot;')}"></iframe>`;
+  const embedCode = `<iframe src="${WORKER_BASE_URL.replace(/\/$/, '')}/embed/${book.id}?m=download&th=light" width="100%" height="64" style="border:0;border-radius:10px;" loading="lazy" title="${(book.title || 'OpenShelf').replace(/"/g, '&quot;')}"></iframe>`;
 
   const handleCopyEmbed = async () => {
     try {
@@ -45,10 +45,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   // Build clean canonical URL and share metadata
   const shareUrl = `${window.location.origin}${window.location.pathname}#/book/${book.id}`;
-  const shareTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
+  const shareTitle = `${book.title}${book.author ? ` — ${book.author}` : ''} | OpenShelf`;
   const shareText = lang === 'bn'
-    ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — e-bookBd বাংলা ই-বুক লাইব্রেরিতে বিনামূল্যে পড়ুন ও ডাউনলোড করুন।`
-    : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} for free on e-bookBd Bengali PDF Library.`;
+    ? `"${book.title}"${book.author ? ` (${book.author})` : ''} — OpenShelf ডিজিটাল লাইব্রেরিতে বিনামূল্যে পড়ুন ও ডাউনলোড করুন।`
+    : `Read & download "${book.title}"${book.author ? ` by ${book.author}` : ''} for free on OpenShelf Digital PDF Library.`;
 
   // Native Web Share API
   const canNativeShare = typeof navigator !== 'undefined' && !!navigator.share;

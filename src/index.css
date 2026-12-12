@@ -191,7 +191,7 @@
     text-rendering: optimizeLegibility;
     overflow-x: clip;
     max-width: 100%;
-    scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
   }
 
   html[lang="bn"] {
@@ -275,11 +275,11 @@
   }
 
   .vector-dock {
-    @apply rounded-full backdrop-blur-xl bg-[var(--surface)]/78 dark:bg-[#141716]/80 border border-black/10 dark:border-white/15 shadow-[0_10px_34px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.52)];
+    @apply rounded-full backdrop-blur-md bg-[var(--surface)]/86 dark:bg-[#141716]/88 border border-black/10 dark:border-white/15 shadow-[0_10px_30px_rgba(0,0,0,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)];
   }
 
   .vector-dock-inline {
-    @apply rounded-full backdrop-blur-xl bg-[var(--surface)]/78 dark:bg-[#141716]/80 border border-black/10 dark:border-white/15 shadow-[var(--shadow-card)];
+    @apply rounded-full backdrop-blur-md bg-[var(--surface)]/86 dark:bg-[#141716]/88 border border-black/10 dark:border-white/15 shadow-[var(--shadow-card)];
   }
 
   .vector-dock-item {
@@ -291,11 +291,11 @@
   }
 
   .vector-dock-control {
-    @apply rounded-full backdrop-blur-xl bg-[var(--surface)]/82 dark:bg-[#141716]/82 border border-black/10 dark:border-white/15 shadow-[0_6px_20px_rgba(0,0,0,0.12)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors duration-150;
+    @apply rounded-full bg-[var(--surface)]/95 dark:bg-[#181C20]/95 border border-black/10 dark:border-white/15 shadow-[0_4px_14px_rgba(0,0,0,0.12)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.45)] text-[var(--ink)] hover:text-[var(--brand)] transition-colors duration-150;
   }
 
   .vector-dock-control-dark {
-    @apply rounded-full backdrop-blur-xl bg-black/55 hover:bg-black/75 border border-white/15 text-white shadow-[0_6px_18px_rgba(0,0,0,0.32)] transition-colors duration-150;
+    @apply rounded-full bg-black/72 hover:bg-black/85 border border-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.32)] transition-colors duration-150;
   }
 }
 
@@ -513,26 +513,20 @@
   animation: search-tap-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Smooth Scroll-Triggered Reveal (compositor-only opacity + transform) */
+/* Offscreen layout/paint containment for silky scrolling */
+.perf-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+
 .scroll-reveal {
-  opacity: 0;
-  transform: translate3d(0, 6px, 0);
-  transition:
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 1;
+  transform: none;
 }
 
 .scroll-reveal-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scroll-reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
+  transform: none;
 }
 
 /* Immediate Tactile Press */

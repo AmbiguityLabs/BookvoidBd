@@ -1,7 +1,7 @@
 /**
- * e-bookBd - Upload Screen
+ * OpenShelf - Upload Screen
  * Direct-to-storage PDF upload with integrity verification
- * Mobile-first, bilingual support (English & Bengali), paper & forest ink styling
+ * Mobile-first, multilingual support (English & Bengali), paper & forest ink styling
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -2348,7 +2348,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       author: completedResult.meta?.author || 'Unknown',
                       category: completedResult.meta?.category || 'General',
                       cover_url: activeCoverUrl,
-                      language: 'bn',
+                      language: 'en',
                       pages: pdfPageCount,
                     }}
                     size="sm"

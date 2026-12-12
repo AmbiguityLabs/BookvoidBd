@@ -104,10 +104,11 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
   const tone = TONE_SURFACES[collection.accent_tone || 'evergreen'] || TONE_SURFACES.evergreen;
   const rawCovers = collection.preview_covers || [];
 
-  // Guarantee every book in the collection (up to 150) has its own standing volume on the shelf
-  const targetCount = Math.max(rawCovers.length, Math.min(collection.book_count || 0, 150));
+  // Cap preview spine density on compact cards while showing fuller shelves on detail headers
+  const spineCap = size === 'lg' ? 150 : 36;
+  const targetCount = Math.max(Math.min(rawCovers.length, spineCap), Math.min(collection.book_count || 0, spineCap));
   const allVolumes: SpineItem[] = React.useMemo(() => {
-    const out: SpineItem[] = rawCovers.map((c) => ({
+    const out: SpineItem[] = rawCovers.slice(0, spineCap).map((c) => ({
       book_id: c.book_id,
       title: c.title,
       author: c.author,
@@ -122,17 +123,18 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
       });
     }
     return out;
-  }, [rawCovers, targetCount, collection.name, collection.author_focus]);
+  }, [rawCovers, spineCap, targetCount, collection.name, collection.author_focus]);
 
+  const mosaicCount = size === 'lg' ? 18 : 9;
   const mosaicTiles = React.useMemo(() => {
     const withCovers = allVolumes.filter((v) => Boolean(v.cover_url));
     if (withCovers.length === 0) return [];
     const tiles: SpineItem[] = [];
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < mosaicCount; i++) {
       tiles.push(withCovers[i % withCovers.length]);
     }
     return tiles;
-  }, [allVolumes]);
+  }, [allVolumes, mosaicCount]);
 
   const heightCls =
     size === 'lg' ? 'h-56 sm:h-64' : size === 'sm' ? 'h-32' : 'h-44';
@@ -240,6 +242,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
               src={item.cover_url}
               alt={item.title}
               loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               className={`w-full h-full object-cover ${isSingleRow ? 'object-center' : 'object-left'}`}
             />
@@ -272,12 +275,13 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
 
     return (
       <div
+        style={{ contain: 'layout paint' }}
         className={`relative w-full ${heightCls} bg-[var(--surface-subtle)] ${borderless ? '' : 'border-b border-[var(--line-subtle)]'} overflow-hidden flex flex-col justify-between p-2.5 sm:p-3 select-none`}
       >
         {/* Layer 1: Soft Diagonal Archival Mosaic Backdrop */}
         {mosaicTiles.length > 0 && (
           <div
-            className="absolute inset-[-18%] -rotate-6 grid grid-cols-6 gap-1.5 opacity-[0.14] dark:opacity-[0.20] pointer-events-none"
+            className={`absolute inset-[-18%] -rotate-6 grid ${size === 'lg' ? 'grid-cols-6' : 'grid-cols-3'} gap-1.5 opacity-[0.14] dark:opacity-[0.20] pointer-events-none`}
             aria-hidden="true"
           >
             {mosaicTiles.map((tile, i) => (
@@ -287,6 +291,7 @@ export const CollectionSpineStack: React.FC<CollectionSpineStackProps> = ({
                     src={tile.cover_url}
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />

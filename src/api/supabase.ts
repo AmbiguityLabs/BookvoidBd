@@ -561,7 +561,7 @@ export function getCategories(): Promise<Category[]> {
         if (categoryTreeAvailable === true) {
           bookCatsQuery = bookCatsQuery.is('category_id', null);
         }
-        const { data: bookCats } = await bookCatsQuery.limit(1000);
+        const { data: bookCats } = await bookCatsQuery.limit(250);
 
         if (bookCats && bookCats.length > 0) {
           const countById = new Map<number, number>();
@@ -1703,7 +1703,7 @@ export async function getActiveAnnouncement(): Promise<Announcement | null> {
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  site_name: 'e-bookBd',
+  site_name: 'OpenShelf',
   site_logo_url: null,
   site_tagline: '',
   site_hide_title: false,
@@ -1735,10 +1735,13 @@ export async function getSiteSettings(): Promise<SiteSettings> {
         return {
           ...DEFAULT_SITE_SETTINGS,
           ...mapped,
-          site_name:
-            typeof mapped.site_name === 'string' && mapped.site_name.trim()
-              ? mapped.site_name.trim()
-              : DEFAULT_SITE_SETTINGS.site_name,
+          site_name: (() => {
+            const raw = typeof mapped.site_name === 'string' ? mapped.site_name.trim() : '';
+            if (!raw || /^(e-?book\s*bd|ই-?বুক\s*বিডি)$/i.test(raw)) {
+              return DEFAULT_SITE_SETTINGS.site_name;
+            }
+            return raw;
+          })(),
           site_logo_url:
             typeof mapped.site_logo_url === 'string' && mapped.site_logo_url.trim()
               ? mapped.site_logo_url.trim()
@@ -3166,6 +3169,113 @@ export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
         })),
         categories: Array.from(g.categories),
       }));
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * Lightweight featured-authors loader for HomeScreen:
+ * Queries only top popular books + authors table in parallel instead of scanning 2,000 books + 120 profiles.
+ */
+export async function getHomeAuthorsSummary(limit = 10): Promise<AuthorSummary[]> {
+  return cachedSWR(
+    `authors:home:${limit}`,
+    120_000,
+    600_000,
+    async () => {
+      const [booksRes, authorsRes] = await Promise.all([
+        supabase
+          .from('books')
+          .select('id, title, author, author_avatar_url, cover_url, download_count, view_count, rating_avg, rating_count, category, created_at')
+          .eq('status', 'approved')
+          .eq('is_private', false)
+          .order('download_count', { ascending: false })
+          .limit(120),
+        authorsTableAvailable !== false
+          ? supabase.from('authors').select('name, avatar_url, bio').limit(120)
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+
+      if (booksRes.error) throw booksRes.error;
+      const books = hydrateBookList((booksRes.data || []) as unknown as Book[]);
+
+      const authorTableMap = new Map<string, { avatar_url?: string | null; bio?: string | null }>();
+      if (!authorsRes.error && Array.isArray(authorsRes.data)) {
+        authorsTableAvailable = true;
+        for (const row of authorsRes.data as any[]) {
+          const k = normalizeAuthorKey(row.name);
+          if (k) authorTableMap.set(k, { avatar_url: row.avatar_url, bio: row.bio });
+        }
+      } else if (isMissingCapabilityError(authorsRes.error)) {
+        authorsTableAvailable = false;
+      }
+
+      const localAuthorMeta = readLocalAuthorMeta();
+      const grouped = new Map<
+        string,
+        {
+          name: string;
+          books: Book[];
+          avatar_url: string | null;
+          bio: string | null;
+          downloads: number;
+          views: number;
+          latestUploadAt: string;
+          categories: Set<string>;
+        }
+      >();
+
+      for (const b of books) {
+        const displayAuthor = (b.author || '').trim().replace(/\s+/g, ' ');
+        if (!displayAuthor) continue;
+        const key = normalizeAuthorKey(displayAuthor);
+        let entry = grouped.get(key);
+        if (!entry) {
+          const tableRec = authorTableMap.get(key);
+          const localRec = localAuthorMeta[key];
+          entry = {
+            name: displayAuthor,
+            books: [],
+            avatar_url: tableRec?.avatar_url || localRec?.avatar_url || b.author_avatar_url || null,
+            bio: tableRec?.bio || localRec?.bio || null,
+            downloads: 0,
+            views: 0,
+            latestUploadAt: b.created_at,
+            categories: new Set<string>(),
+          };
+          grouped.set(key, entry);
+        } else if (!entry.avatar_url && b.author_avatar_url) {
+          entry.avatar_url = b.author_avatar_url;
+        }
+        entry.books.push(b);
+        entry.downloads += b.download_count || 0;
+        entry.views += b.view_count || 0;
+        if (b.category) entry.categories.add(b.category);
+      }
+
+      return Array.from(grouped.entries())
+        .map(([key, g]): AuthorSummary => ({
+          name: g.name,
+          slug: encodeURIComponent(g.name),
+          avatar_url: g.avatar_url || localAuthorMeta[key]?.avatar_url || null,
+          bio: g.bio,
+          book_count: g.books.length,
+          total_downloads: g.downloads,
+          total_views: g.views,
+          avg_rating: 0,
+          earliest_year: null,
+          latest_year: null,
+          latest_upload_at: g.latestUploadAt,
+          preview_covers: g.books.slice(0, 4).map((bk) => ({
+            book_id: bk.id,
+            title: bk.title,
+            cover_url: bk.cover_url,
+          })),
+          categories: Array.from(g.categories),
+        }))
+        .sort((a, b) => b.total_downloads - a.total_downloads || b.book_count - a.book_count)
+        .slice(0, limit);
     },
     { persistL2: true }
   );

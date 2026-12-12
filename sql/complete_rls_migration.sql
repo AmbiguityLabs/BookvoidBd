@@ -1,5 +1,5 @@
 -- ============================================================================
--- e-bookBd — Complete Unified Backend Schema, Safety & RLS Migration (One-Run)
+-- OpenShelf — Complete Unified Backend Schema, Safety & RLS Migration (One-Run)
 -- Idempotent: Safe to run multiple times on fresh OR existing databases.
 --
 -- Includes:
@@ -1209,7 +1209,7 @@ $$;
 
 -- ── 10. Seed Site Settings, Categories & Tags ────────────────────────────────
 insert into public.site_settings (key, value, description, is_public) values
-  ('site_name',          '"e-bookBd"'::jsonb, 'সাইটের নাম', true),
+  ('site_name',          '"OpenShelf"'::jsonb, 'সাইটের নাম', true),
   ('maintenance_mode',   'false'::jsonb,      'true হলে ফ্রন্টএন্ড রক্ষণাবেক্ষণ-পেজ দেখাবে', true),
   ('registration_open',  'true'::jsonb,       'false হলে নতুন সাইন-আপ ডাটাবেজই আটকে দেয়', true),
   ('uploads_enabled',    'true'::jsonb,       'ফ্রন্টএন্ডে আপলোড বোতাম দেখানো/লুকানো', true),

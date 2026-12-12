@@ -1,5 +1,5 @@
 /**
- * e-bookBd - Universal Lightweight Image Editor
+ * OpenShelf - Universal Lightweight Image Editor
  * High performance HTML5 Canvas editor with zero heavy dependencies.
  * Serves book covers, profile avatars, and site-wide images.
  */

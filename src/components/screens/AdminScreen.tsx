@@ -1,7 +1,7 @@
 /**
- * e-bookBd - Admin & Editorial Screen
+ * OpenShelf - Admin & Editorial Screen
  * Catalog review queue, book request fulfillment, category taxonomy, user roles & settings
- * Mobile-first, bilingual support (English & Bengali), paper & forest ink aesthetics
+ * Mobile-first, multilingual support (English & Bengali), paper & forest ink aesthetics
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -130,7 +130,7 @@ export const AdminScreen: React.FC = () => {
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
   const [settings, setSettings] = useState<SiteSettings | null>(null);
-  const [brandNameInput, setBrandNameInput] = useState('e-bookBd');
+  const [brandNameInput, setBrandNameInput] = useState('OpenShelf');
   const [brandTaglineInput, setBrandTaglineInput] = useState('');
   const [brandLogoInput, setBrandLogoInput] = useState('');
   const [brandHideTitle, setBrandHideTitle] = useState(false);
@@ -337,7 +337,7 @@ export const AdminScreen: React.FC = () => {
         ]);
         if (seq !== loadSeqRef.current) return;
         setSettings(settingsData);
-        setBrandNameInput(settingsData.site_name || 'e-bookBd');
+        setBrandNameInput(settingsData.site_name || 'OpenShelf');
         setBrandTaglineInput(settingsData.site_tagline || '');
         setBrandLogoInput(settingsData.site_logo_url || '');
         setBrandHideTitle(Boolean(settingsData.site_hide_title));
@@ -643,7 +643,7 @@ export const AdminScreen: React.FC = () => {
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return;
-    const cleanName = brandNameInput.trim() || 'e-bookBd';
+    const cleanName = brandNameInput.trim() || 'OpenShelf';
     const cleanLogo = brandLogoInput.trim() || null;
     const cleanTagline = brandTaglineInput.trim();
     const hideTitle = Boolean(brandHideTitle && cleanLogo);
@@ -728,7 +728,7 @@ export const AdminScreen: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ebookbd-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `openshelf-backup-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -1732,7 +1732,7 @@ export const AdminScreen: React.FC = () => {
                       {!(brandHideTitle && brandLogoInput.trim()) && (
                         <span className="flex flex-col min-w-0 leading-tight">
                           <span className="font-display font-bold text-sm text-[var(--ink)] truncate">
-                            {brandNameInput.trim() || 'e-bookBd'}
+                            {brandNameInput.trim() || 'OpenShelf'}
                           </span>
                           {brandTaglineInput.trim() && (
                             <span className="text-[11px] text-[var(--muted)] truncate">
@@ -1752,7 +1752,7 @@ export const AdminScreen: React.FC = () => {
                       label={lang === 'bn' ? 'ব্র্যান্ডের নাম' : 'Brand Name'}
                       value={brandNameInput}
                       onChange={(e) => setBrandNameInput(e.target.value)}
-                      placeholder="e-bookBd"
+                      placeholder="OpenShelf"
                       maxLength={48}
                       disabled={!isAdmin}
                     />

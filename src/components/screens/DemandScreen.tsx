@@ -126,7 +126,7 @@ const RequestCoverVisual: React.FC<{
                 size === 'drawer' ? 'text-[11px]' : 'text-[9px]'
               }`}
             >
-              {cleanAuthor || 'e-bookBd'}
+              {cleanAuthor || 'OpenShelf'}
             </p>
           </div>
         </div>

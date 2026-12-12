@@ -7,6 +7,7 @@
 import { supabase, searchBooks } from './supabase';
 import {
   cached,
+  cachedSWR,
   emitCollectionsChanged,
   getAuthCacheScope,
   invalidate,
@@ -184,7 +185,7 @@ async function hydrateMissingPreviewCovers(collections: BookCollection[]): Promi
       .select('collection_id, book_id, position, books(id, title, author, category, cover_url, status, is_private)')
       .in('collection_id', truncatedIds)
       .order('position', { ascending: true })
-      .limit(2500);
+      .limit(Math.min(truncatedIds.length * 60, 480));
 
     if (error || !Array.isArray(data) || data.length === 0) return collections;
 
@@ -239,7 +240,11 @@ export async function getPublicCollections(
 
   const cacheKey = `collections:pub:${getAuthCacheScope()}:${kind}:${q.trim()}:${featuredOnly ? 1 : 0}:${sort}:${limit}:${offset}`;
 
-  return cached(cacheKey, 30_000, async () => {
+  return cachedSWR(
+    cacheKey,
+    60_000,
+    300_000,
+    async () => {
     // 1. Try optimized collections directory RPC
     if (getPublicCollectionsRpcAvailable !== false) {
       const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_collections', {
@@ -295,7 +300,9 @@ export async function getPublicCollections(
       rows.sort((a, b) => b.save_count - a.save_count || b.book_count - a.book_count);
     }
     return rows;
-  });
+  },
+    { persistL2: getAuthCacheScope() === 'anon' && !q.trim() }
+  );
 }
 
 let getPublicCollectionsByOwnerRpcAvailable: boolean | null = null;
@@ -835,7 +842,7 @@ export async function buildCatalogPreviewCollections(): Promise<BookCollection[]
           book_count: list.length,
           save_count: 0,
           created_at: list[0]?.created_at || new Date().toISOString(),
-          owner_name: 'e-bookBd লাইব্রেরি',
+          owner_name: 'OpenShelf Library',
           preview_covers: list.slice(0, 250).map((b) => ({
             book_id: b.id,
             title: b.title,

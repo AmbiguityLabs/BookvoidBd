@@ -112,10 +112,11 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
 
   const warmDetail = () => {
     import('../screens/BookDetailScreen');
-    if (onQuickRead) {
-      import('../screens/PdfReaderScreen').catch(() => {});
-    }
     prefetchBookDetail(book);
+  };
+
+  const warmReader = () => {
+    import('../screens/PdfReaderScreen').catch(() => {});
   };
 
   return (
@@ -158,7 +159,7 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
             title={t.book.pendingWarning}
             className="absolute top-1.5 left-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
           >
-            <AnimatedIcon icon={Clock} motion="sway" className="w-3 h-3 shrink-0" />
+            <AnimatedIcon icon={Clock} motion="sway" hoverOnly className="w-3 h-3 shrink-0" />
             <span>{t.book.pendingWarning}</span>
           </div>
         )}
@@ -166,6 +167,8 @@ const BookCardBase: React.FC<BookCardProps> = ({ book, onClick, onQuickRead, pri
         {onQuickRead && book.status !== 'pending' && (
           <button
             type="button"
+            onMouseEnter={warmReader}
+            onTouchStart={warmReader}
             onClick={(e) => {
               e.stopPropagation();
               onQuickRead(book);

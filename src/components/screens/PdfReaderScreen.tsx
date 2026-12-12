@@ -1,5 +1,5 @@
 /**
- * e-bookBd — Core PDF Reader Engine + Layered Editing Engine
+ * OpenShelf — Core PDF Reader Engine + Layered Editing Engine
  *
  * Architecture:
  *  - Core Reader Engine: ReadTicketManager + CachedStrictRangeTransport + PdfRenderQueue + ReaderViewport.

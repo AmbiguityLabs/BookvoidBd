@@ -1,5 +1,5 @@
 /**
- * Multi-tier Client Caching Layer for e-bookBd
+ * Multi-tier Client Caching Layer for OpenShelf
  * - L1: True LRU in-memory Map (MAX_ENTRIES = 300)
  * - In-flight request deduplication (prevents stampedes / duplicate concurrent RPCs)
  * - SWR (Stale-While-Revalidate) for instant UI response + silent background refresh
@@ -265,6 +265,23 @@ export function cachedSWR<T>(
     ...options,
     staleWhileRevalidateMs: staleTtlMs,
   });
+}
+
+/**
+ * Synchronously peek cached value from L1 (or L2 localStorage) for instant 0ms first-render hydration.
+ */
+export function peekCached<T>(key: string, maxAgeMs = 30 * 60_000): T | undefined {
+  const now = Date.now();
+  const hit = l1Get<T>(key);
+  if (hit && now - hit.t < maxAgeMs) {
+    return hit.v;
+  }
+  const l2Hit = l2Get<T>(key);
+  if (l2Hit && now - l2Hit.t < maxAgeMs) {
+    l1Set(key, l2Hit);
+    return l2Hit.v;
+  }
+  return undefined;
 }
 
 /**

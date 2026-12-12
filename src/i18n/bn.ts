@@ -1,5 +1,5 @@
 /**
- * e-bookBd Bengali Localization Dictionary & Formatters
+ * OpenShelf Bengali Localization Dictionary & Formatters
  * Strictly typed against `TranslationDict` so missing keys fail at compile time.
  */
 
@@ -7,20 +7,20 @@ import type { TranslationDict } from './en';
 
 export const bn: TranslationDict = {
   app: {
-    name: 'e-bookBd',
-    subtitle: 'ই-বুক লাইব্রেরি',
-    tagline: 'উন্মুক্ত বাংলা ও বিশ্ব পিডিএফ',
+    name: 'OpenShelf',
+    subtitle: 'ডিজিটাল লাইব্রেরি',
+    tagline: 'উন্মুক্ত বিশ্ব পিডিএফ লাইব্রেরি',
   },
   titles: {
-    home: 'e-bookBd — লাইব্রেরি',
-    browse: 'খুঁজুন — e-bookBd',
-    authors: 'লেখক ও রচনাবলি — e-bookBd',
-    collections: 'বুকলিস্ট ও সিরিজ — e-bookBd',
-    demand: 'চাহিদা — e-bookBd',
-    upload: 'আপলোড — e-bookBd',
-    library: 'লাইব্রেরি — e-bookBd',
-    profile: 'প্রোফাইল — e-bookBd',
-    admin: 'অ্যাডমিন — e-bookBd',
+    home: 'OpenShelf — ডিজিটাল লাইব্রেরি',
+    browse: 'খুঁজুন — OpenShelf',
+    authors: 'লেখক ও রচনাবলি — OpenShelf',
+    collections: 'বুকলিস্ট ও সিরিজ — OpenShelf',
+    demand: 'চাহিদা — OpenShelf',
+    upload: 'আপলোড — OpenShelf',
+    library: 'লাইব্রেরি — OpenShelf',
+    profile: 'প্রোফাইল — OpenShelf',
+    admin: 'অ্যাডমিন — OpenShelf',
     readPrefix: 'পড়ুন',
   },
   nav: {
@@ -38,7 +38,7 @@ export const bn: TranslationDict = {
     mobileAria: 'মোবাইল নেভিগেশন',
   },
   home: {
-    heroTitle: 'ফ্রি বাংলা পিডিএফ',
+    heroTitle: 'বিশ্বব্যাপী ফ্রি পিডিএফ পড়ুন',
     heroDesc: 'ট্যাপ করে পড়ুন বা ডাউনলোড করুন',
     continueReading: 'চলমান',
     featured: 'নির্বাচিত',
@@ -197,7 +197,7 @@ export const bn: TranslationDict = {
   },
   upload: {
     title: 'আপলোড',
-    subtitle: 'পাঠকদের জন্য উন্মুক্ত বাংলা বা শিক্ষামূলক পিডিএফ শেয়ার করুন',
+    subtitle: 'বিশ্বজুড়ে পাঠকদের জন্য উন্মুক্ত বই বা শিক্ষামূলক পিডিএফ শেয়ার করুন',
     selectFile: 'পিডিএফ নিন',
     dragDrop: 'অথবা এখানে ছাড়ুন',
     fileRequirements: 'PDF · সর্বোচ্চ ৫০০ MB',
@@ -564,7 +564,7 @@ export const bn: TranslationDict = {
     tabWorks: 'রচনাবলি',
     tabTimeline: 'সময়কাল',
     tabAbout: 'পরিচিতি',
-    bioPlaceholder: 'ই-বুকবিডি ডিজিটাল লাইব্রেরিতে সংরক্ষিত এই লেখকের উন্মুক্ত পিডিএফ রচনাবলি ও সংস্করণসমূহ।',
+    bioPlaceholder: 'OpenShelf ডিজিটাল লাইব্রেরিতে সংরক্ষিত এই লেখকের উন্মুক্ত পিডিএফ রচনাবলি ও সংস্করণসমূহ।',
     editBio: 'পরিচিতি লিখুন',
     saveBio: 'সংরক্ষণ',
   },

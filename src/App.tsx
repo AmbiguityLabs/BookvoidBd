@@ -1,6 +1,6 @@
 /**
- * e-bookBd - Main Application Entry
- * Bengali PDF E-Book Library
+ * OpenShelf - Main Application Entry
+ * Global Open Digital PDF E-Book Library
  */
 
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
@@ -11,12 +11,10 @@ import { AppConfigProvider } from './context/AppConfigContext';
 import { Header } from './components/layout/Header';
 import { BottomNav } from './components/layout/BottomNav';
 import { OfflineBanner, BookOpeningLoader } from './components/ui/States';
-import { BookReadOpeningStage } from './components/ui/BookReadOpeningStage';
 import { READER_THEMES, readSavedReaderTheme } from './components/reader/types';
 import { HomeScreen } from './components/screens/HomeScreen';
-import { AuthModal } from './components/auth/AuthModal';
 import { getActiveAnnouncement, getBookById } from './api/supabase';
-import { emitBooksChanged } from './api/cache';
+import { emitBooksChanged, peekCached } from './api/cache';
 import type { Book, Announcement, ReaderPlaylistContext } from './types';
 
 const lz = <T extends Record<string, any>>(f: () => Promise<T>, k: keyof T) =>
@@ -74,17 +72,19 @@ class ReaderErrorBoundary extends React.Component<
   }
 }
 
-const BrowseScreen      = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
-const AuthorsScreen     = lz(() => import('./components/screens/AuthorsScreen'), 'AuthorsScreen');
-const CollectionsScreen = lz(() => import('./components/screens/CollectionsScreen'), 'CollectionsScreen');
-const BookDetailScreen  = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
-const PdfReaderScreen   = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
-const UploadScreen      = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
-const LibraryScreen     = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
-const DemandScreen      = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
-const ProfileScreen      = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
+const AuthModal           = lz(() => import('./components/auth/AuthModal'), 'AuthModal');
+const BookReadOpeningStage = lz(() => import('./components/ui/BookReadOpeningStage'), 'BookReadOpeningStage');
+const BrowseScreen        = lz(() => import('./components/screens/BrowseScreen'), 'BrowseScreen');
+const AuthorsScreen       = lz(() => import('./components/screens/AuthorsScreen'), 'AuthorsScreen');
+const CollectionsScreen   = lz(() => import('./components/screens/CollectionsScreen'), 'CollectionsScreen');
+const BookDetailScreen    = lz(() => import('./components/screens/BookDetailScreen'), 'BookDetailScreen');
+const PdfReaderScreen     = lz(() => import('./components/screens/PdfReaderScreen'), 'PdfReaderScreen');
+const UploadScreen        = lz(() => import('./components/screens/UploadScreen'), 'UploadScreen');
+const LibraryScreen       = lz(() => import('./components/screens/LibraryScreen'), 'LibraryScreen');
+const DemandScreen        = lz(() => import('./components/screens/DemandScreen'), 'DemandScreen');
+const ProfileScreen       = lz(() => import('./components/screens/ProfileScreen'), 'ProfileScreen');
 const PublicProfileScreen = lz(() => import('./components/screens/PublicProfileScreen'), 'PublicProfileScreen');
-const AdminScreen        = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
+const AdminScreen         = lz(() => import('./components/screens/AdminScreen'), 'AdminScreen');
 
 type AppTab = 'home' | 'browse' | 'authors' | 'collections' | 'demand' | 'upload' | 'library' | 'profile' | 'public_profile' | 'admin';
 
@@ -263,7 +263,7 @@ function parseInitialRoute(): {
 }
 
 function MainApp() {
-  const { user, isAdminOrMod, openAuthModal, isLoading: authLoading } = useAuth();
+  const { user, isAdminOrMod, openAuthModal, isAuthModalOpen, isLoading: authLoading } = useAuth();
   const { t, lang } = useI18n();
 
   const initialRoute = useRef(parseInitialRoute()).current;
@@ -281,7 +281,9 @@ function MainApp() {
   const [uploadAuthor, setUploadAuthor] = useState<string | null>(initialRoute.uploadAuthor);
   const [uploadTitle, setUploadTitle] = useState<string | null>(initialRoute.uploadTitle);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
-  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(
+    () => peekCached<Announcement | null>('announcement') ?? null
+  );
 
   const selectedBookRef = useRef<Book | null>(null);
   selectedBookRef.current = selectedBook;
@@ -312,8 +314,8 @@ function MainApp() {
       currentTab === 'public_profile' ? t.titles.home : (t.titles[currentTab] || t.titles.home);
     let nextDescription =
       lang === 'bn'
-        ? 'ই-বুকবিডি: নিখরচায় বাংলা ও বিশ্বসাহিত্যের পিডিএফ ই-বুক লাইব্রেরি। বই খুঁজুন, অনলাইনে পড়ুন, ডাউনলোড ও সংরক্ষণ করুন।'
-        : 'e-bookBd: Free Bengali and world literature PDF e-book library. Read online, explore booklists, and download.';
+        ? 'OpenShelf: বিশ্বজুড়ে উন্মুক্ত পিডিএফ ও বিশ্বসাহিত্যের ডিজিটাল ই-বুক লাইব্রেরি। বই খুঁজুন, অনলাইনে পড়ুন, ডাউনলোড ও সংরক্ষণ করুন।'
+        : 'OpenShelf: Free worldwide digital PDF e-book library. Discover books, read online, explore booklists, and download.';
     let canonicalPath = '/';
 
     if (readingBook) {
@@ -352,12 +354,11 @@ function MainApp() {
     document.querySelector('meta[name="description"]')?.setAttribute('content', nextDescription);
   }, [readingBook, selectedBook, currentTab, activeAuthorName, activeCollectionKey, activePublicProfileKey, t, lang]);
 
-  // Idle warm-up of the most visited dynamic routes (including PDF reader)
+  // Idle warm-up of primary light screens (keep pdfjs-dist deferred until user opens or hovers a book)
   useEffect(() => {
     const warm = () => {
       import('./components/screens/BrowseScreen').catch(() => {});
       import('./components/screens/BookDetailScreen').catch(() => {});
-      import('./components/screens/PdfReaderScreen').catch(() => {});
     };
     const id = 'requestIdleCallback' in window
       ? (window as any).requestIdleCallback(warm, { timeout: 3500 })
@@ -483,7 +484,7 @@ function MainApp() {
             pendingBookRouteRef.current = null;
             setSelectedBook(selectedBookRef.current);
             setResolvingRoute(false);
-            document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | e-bookBd`;
+            document.title = `${selectedBookRef.current.title}${selectedBookRef.current.author ? ` — ${selectedBookRef.current.author}` : ''} | OpenShelf`;
             return;
           }
 
@@ -496,7 +497,7 @@ function MainApp() {
               selectedBookRef.current = fetched;
               setSelectedBook(fetched);
               setResolvingRoute(false);
-              document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | e-bookBd`;
+              document.title = `${fetched.title}${fetched.author ? ` — ${fetched.author}` : ''} | OpenShelf`;
               return;
             }
             if (authRef.current.authLoading) {
@@ -727,7 +728,7 @@ function MainApp() {
     setResolvingRoute(false);
     selectedBookRef.current = book;
     setSelectedBook(book);
-    document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | e-bookBd`;
+    document.title = `${book.title}${book.author ? ` — ${book.author}` : ''} | OpenShelf`;
     const targetHash = `#/book/${book.id}`;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
@@ -890,7 +891,7 @@ function MainApp() {
               <BookOpeningLoader size="md" />
             </div>
           ) : selectedBook ? (
-            <div className="animate-fade-in min-w-0" key={selectedBook.id}>
+            <div className="min-w-0" key={selectedBook.id}>
               <BookDetailScreen
                 key={selectedBook.id}
                 book={selectedBook}
@@ -906,7 +907,7 @@ function MainApp() {
               />
             </div>
           ) : (
-            <div className="animate-fade-in min-w-0" key={currentTab}>
+            <div className="min-w-0" key={currentTab}>
               {currentTab === 'home' && (
                 <HomeScreen
                   onSelectBook={handleSelectBook}
@@ -1034,16 +1035,18 @@ function MainApp() {
               const th = READER_THEMES[readSavedReaderTheme()];
               return (
                 <div className={`fixed inset-0 z-50 h-dvh w-full ${th.bg} ${th.ink}`}>
-                  <BookReadOpeningStage
-                    title={readingBook.title}
-                    author={readingBook.author}
-                    coverUrl={readingBook.cover_url}
-                    sizeBytes={readingBook.size_bytes}
-                    pages={readingBook.pages}
-                    progress={0.08}
-                    isDocumentReady={false}
-                    palette={th}
-                  />
+                  <Suspense fallback={null}>
+                    <BookReadOpeningStage
+                      title={readingBook.title}
+                      author={readingBook.author}
+                      coverUrl={readingBook.cover_url}
+                      sizeBytes={readingBook.size_bytes}
+                      pages={readingBook.pages}
+                      progress={0.08}
+                      isDocumentReady={false}
+                      palette={th}
+                    />
+                  </Suspense>
                 </div>
               );
             })()}
@@ -1059,8 +1062,12 @@ function MainApp() {
         </ReaderErrorBoundary>
       )}
 
-      {/* Supabase Live Auth Modal */}
-      <AuthModal />
+      {/* Supabase Live Auth Modal (loaded only when opened) */}
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * e-bookBd Type Definitions
+ * OpenShelf Type Definitions
  */
 
 export type UserRole = 'user' | 'moderator' | 'admin';

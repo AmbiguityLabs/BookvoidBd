@@ -1,6 +1,6 @@
 {
-  "name": "Remix e-bookBd - বাংলা ই-বুক লাইব্রেরি",
-  "description": "ই-বুকবিডি: নিখরচায় বাংলা পিডিএফ ই-বুক লাইব্রেরি। অনুসন্ধান, বই ডাউনলোড, চাহিদা ও আপলোড।",
+  "name": "OpenShelf — Global Open PDF Library",
+  "description": "OpenShelf: Free worldwide digital PDF e-book library. Discover, read online, organize booklists, and share open-access books.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

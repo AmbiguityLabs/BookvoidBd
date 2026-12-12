@@ -39,7 +39,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
-  // Default palette to e-bookBd master brand ('teal')
+  // Default palette to OpenShelf master brand ('teal')
   const [palette, setPaletteState] = useState<PaletteTheme>(() => {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem('ebookbd_palette');

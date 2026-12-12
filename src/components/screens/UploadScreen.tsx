@@ -17,7 +17,8 @@ import {
 import {
   getCategories,
   getTags,
-  getAuthorsDirectory,
+  searchAuthorsAutocomplete,
+  findExactAuthor,
   ensureUserCategory,
   GLOBAL_BOOK_LANGUAGES,
   getBookLanguageLabel,
@@ -115,7 +116,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [authorBio, setAuthorBio] = useState('');
-  const [existingAuthors, setExistingAuthors] = useState<AuthorSummary[]>([]);
+  const [authorOptions, setAuthorOptions] = useState<AuthorSummary[]>([]);
+  const [authorSearching, setAuthorSearching] = useState(false);
+  const [matchedAuthorRecord, setMatchedAuthorRecord] = useState<AuthorSummary | null>(null);
+  const [checkingExactAuthor, setCheckingExactAuthor] = useState(false);
+  const [exactAuthorCheckedKey, setExactAuthorCheckedKey] = useState('');
   const [authorDropdownOpen, setAuthorDropdownOpen] = useState(false);
   const [category, setCategory] = useState('');
   const [bookLanguage, setBookLanguage] = useState<string>(() => (lang === 'bn' ? 'bn' : 'en'));
@@ -200,35 +205,29 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     []
   );
 
-  const matchedExistingAuthor = useMemo(() => {
-    const key = normalizeAuthorKey(author);
-    if (!key) return null;
-    return existingAuthors.find((a) => normalizeAuthorKey(a.name) === key) || null;
-  }, [author, existingAuthors, normalizeAuthorKey]);
+  const currentAuthorKey = normalizeAuthorKey(author);
 
-  const filteredAuthorOptions = useMemo(() => {
-    const q = normalizeAuthorKey(author);
-    const sorted = [...existingAuthors].sort(
-      (a, b) =>
-        (b.book_count || 0) - (a.book_count || 0) ||
-        (b.total_downloads || 0) - (a.total_downloads || 0)
-    );
-    if (!q) return sorted.slice(0, 8);
-    const starts: AuthorSummary[] = [];
-    const contains: AuthorSummary[] = [];
-    for (const item of sorted) {
-      const nameKey = normalizeAuthorKey(item.name);
-      if (nameKey.startsWith(q)) {
-        starts.push(item);
-      } else if (nameKey.includes(q) || (item.bio && item.bio.toLowerCase().includes(q))) {
-        contains.push(item);
-      }
+  const matchedExistingAuthor = useMemo(() => {
+    if (!currentAuthorKey) return null;
+    if (
+      matchedAuthorRecord &&
+      normalizeAuthorKey(matchedAuthorRecord.name) === currentAuthorKey
+    ) {
+      return matchedAuthorRecord;
     }
-    return [...starts, ...contains].slice(0, 10);
-  }, [author, existingAuthors, normalizeAuthorKey]);
+    return (
+      authorOptions.find((a) => normalizeAuthorKey(a.name) === currentAuthorKey) ||
+      null
+    );
+  }, [currentAuthorKey, matchedAuthorRecord, authorOptions, normalizeAuthorKey]);
+
+  const filteredAuthorOptions = authorOptions;
 
   const shouldShowManualAuthorSetup =
-    author.trim().length >= 2 && !matchedExistingAuthor;
+    author.trim().length >= 2 &&
+    !matchedExistingAuthor &&
+    !checkingExactAuthor &&
+    exactAuthorCheckedKey === currentAuthorKey;
 
   const activeCoverUrl =
     uploadedCoverUrl ||
@@ -592,17 +591,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         })
         .catch(console.warn);
     };
-    const loadAuthors = () => {
-      getAuthorsDirectory()
-        .then((list) => {
-          if (!active) return;
-          setExistingAuthors(list);
-        })
-        .catch(console.warn);
-    };
     loadCats();
     loadTags();
-    loadAuthors();
     const unsubCats = subscribeCacheKey<Category[]>('categories', (cats) => {
       if (!active) return;
       setCategories(cats);
@@ -611,21 +601,98 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       if (!active) return;
       setSuggestedTags(tg);
     });
-    const unsubAuthors = subscribeCacheKey<AuthorSummary[]>('authors:directory', (list) => {
-      if (!active) return;
-      setExistingAuthors(list);
-    });
     window.addEventListener('ebookbd:categories_changed', loadCats);
-    window.addEventListener('ebookbd:books_changed', loadAuthors);
     return () => {
       active = false;
       unsubCats();
       unsubTags();
-      unsubAuthors();
       window.removeEventListener('ebookbd:categories_changed', loadCats);
-      window.removeEventListener('ebookbd:books_changed', loadAuthors);
     };
   }, []);
+
+  // Lazy server-side author autocomplete (runs only when dropdown is open)
+  useEffect(() => {
+    if (!authorDropdownOpen) return;
+    let cancelled = false;
+    const delay = author.trim() ? 180 : 0;
+    setAuthorSearching(true);
+    const timer = window.setTimeout(() => {
+      searchAuthorsAutocomplete(author, 8)
+        .then((list) => {
+          if (cancelled) return;
+          setAuthorOptions(list);
+          const key = normalizeAuthorKey(author);
+          if (key) {
+            const hit = list.find((a) => normalizeAuthorKey(a.name) === key) || null;
+            if (hit) {
+              setMatchedAuthorRecord(hit);
+              setExactAuthorCheckedKey(key);
+            }
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setAuthorOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setAuthorSearching(false);
+        });
+    }, delay);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [authorDropdownOpen, author, normalizeAuthorKey]);
+
+  // O(1) indexed exact match verification against the full DB before showing New Author card
+  useEffect(() => {
+    const clean = author.trim();
+    const key = normalizeAuthorKey(clean);
+    if (clean.length < 2) {
+      setCheckingExactAuthor(false);
+      setExactAuthorCheckedKey('');
+      if (!clean) setMatchedAuthorRecord(null);
+      return;
+    }
+
+    if (matchedAuthorRecord && normalizeAuthorKey(matchedAuthorRecord.name) === key) {
+      setCheckingExactAuthor(false);
+      setExactAuthorCheckedKey(key);
+      return;
+    }
+
+    const fromOptions = authorOptions.find((a) => normalizeAuthorKey(a.name) === key);
+    if (fromOptions) {
+      setMatchedAuthorRecord(fromOptions);
+      setCheckingExactAuthor(false);
+      setExactAuthorCheckedKey(key);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingExactAuthor(true);
+    const timer = window.setTimeout(() => {
+      findExactAuthor(clean)
+        .then((found) => {
+          if (cancelled) return;
+          setMatchedAuthorRecord(found);
+          setExactAuthorCheckedKey(key);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMatchedAuthorRecord(null);
+            setExactAuthorCheckedKey(key);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setCheckingExactAuthor(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [author, authorOptions, matchedAuthorRecord, normalizeAuthorKey]);
 
   useEffect(() => {
     if (!authorDropdownOpen) return;
@@ -1350,6 +1417,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     setTitle('');
     setAuthor('');
     setAuthorBio('');
+    setMatchedAuthorRecord(null);
+    setExactAuthorCheckedKey('');
+    setAuthorOptions([]);
     setAuthorDropdownOpen(false);
     setCategory('');
     setBookLanguage(lang === 'bn' ? 'bn' : 'en');
@@ -1924,6 +1994,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                           onClick={() => {
                             setAuthor('');
                             setAuthorBio('');
+                            setMatchedAuthorRecord(null);
+                            setExactAuthorCheckedKey('');
                             if (authorPhotoResult?.previewUrl) {
                               URL.revokeObjectURL(authorPhotoResult.previewUrl);
                             }
@@ -1945,11 +2017,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     )}
 
                     {/* Matching Existing Authors Dropdown */}
-                    {authorDropdownOpen && (filteredAuthorOptions.length > 0 || shouldShowManualAuthorSetup) && (
+                    {authorDropdownOpen && (authorSearching || filteredAuthorOptions.length > 0 || shouldShowManualAuthorSetup) && (
                       <div
                         role="listbox"
                         className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 rounded-xl border border-[var(--line)] bg-[var(--surface)] shadow-xl max-h-72 overflow-y-auto divide-y divide-[var(--line-subtle)]"
                       >
+                        {authorSearching && filteredAuthorOptions.length === 0 && (
+                          <div className="px-3 py-2.5 text-xs text-[var(--muted)]">
+                            {t.states.loading}
+                          </div>
+                        )}
                         {filteredAuthorOptions.map((item) => {
                           const isSelected = matchedExistingAuthor?.name === item.name;
                           return (
@@ -1961,6 +2038,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => {
                                 setAuthor(item.name);
+                                setMatchedAuthorRecord(item);
+                                setExactAuthorCheckedKey(normalizeAuthorKey(item.name));
                                 setAuthorBio('');
                                 if (authorPhotoResult?.previewUrl) {
                                   URL.revokeObjectURL(authorPhotoResult.previewUrl);
@@ -2080,6 +2159,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       type="button"
                       onClick={() => {
                         setAuthor('');
+                        setMatchedAuthorRecord(null);
+                        setExactAuthorCheckedKey('');
                         setAuthorDropdownOpen(true);
                       }}
                       className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"

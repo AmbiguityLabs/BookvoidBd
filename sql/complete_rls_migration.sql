@@ -381,6 +381,12 @@ end $$;
 
 create index if not exists books_status_created_idx on public.books (status, created_at desc);
 create index if not exists idx_books_public_visible on public.books (status, is_private, created_at desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_lang_idx    on public.books (language, created_at desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_cat_created_idx on public.books (category, created_at desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_downloads_idx on public.books (download_count desc, created_at desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_views_idx   on public.books (view_count desc, created_at desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_rating_idx  on public.books (rating_avg desc, rating_count desc) where status = 'approved' and is_private = false;
+create index if not exists books_approved_author_norm_idx on public.books (lower(btrim(author)), created_at desc) where status = 'approved' and is_private = false;
 create index if not exists books_category_idx       on public.books (category) where status = 'approved';
 create index if not exists books_category_id_idx    on public.books (category_id) where status = 'approved';
 create index if not exists books_uploader_idx       on public.books (uploader_id);
@@ -672,24 +678,57 @@ create trigger page_marks_touch_trg before update on public.page_marks
 
 -- ── 5. Authors, Author Follows & Creator Follows ─────────────────────────────
 create table if not exists public.authors (
-  id              uuid primary key default gen_random_uuid(),
-  name            text not null,
-  normalized_name text generated always as (lower(btrim(name))) stored,
-  avatar_url      text,
-  bio             text check (bio is null or char_length(bio) <= 2000),
-  updated_by      uuid references public.profiles(id) on delete set null,
-  created_at      timestamptz not null default now(),
-  updated_at      timestamptz not null default now(),
+  id               uuid primary key default gen_random_uuid(),
+  name             text not null,
+  normalized_name  text generated always as (lower(btrim(name))) stored,
+  avatar_url       text,
+  bio              text check (bio is null or char_length(bio) <= 2000),
+  book_count       int not null default 0,
+  total_downloads  bigint not null default 0,
+  total_views      bigint not null default 0,
+  earliest_year    integer,
+  latest_year      integer,
+  latest_upload_at timestamptz,
+  updated_by       uuid references public.profiles(id) on delete set null,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
   unique (normalized_name)
 );
+
+alter table public.authors
+  add column if not exists book_count       int not null default 0,
+  add column if not exists total_downloads  bigint not null default 0,
+  add column if not exists total_views      bigint not null default 0,
+  add column if not exists earliest_year    integer,
+  add column if not exists latest_year      integer,
+  add column if not exists latest_upload_at timestamptz;
+
+create index if not exists authors_name_trgm_idx on public.authors using gin (name extensions.gin_trgm_ops);
+create index if not exists authors_norm_trgm_idx on public.authors using gin (normalized_name extensions.gin_trgm_ops);
+create index if not exists authors_rank_idx      on public.authors (book_count desc, total_downloads desc, latest_upload_at desc) where book_count > 0;
 
 create or replace function public.authors_before_write() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   new.name := btrim(regexp_replace(new.name, '\s+', ' ', 'g'));
   new.updated_at := now();
-  if auth.uid() is not null then
+  if current_setting('app.bypass_author_guard', true) <> '1' and auth.uid() is not null then
     new.updated_by := auth.uid();
+    if tg_op = 'INSERT' then
+      new.book_count := 0;
+      new.total_downloads := 0;
+      new.total_views := 0;
+      new.earliest_year := null;
+      new.latest_year := null;
+      new.latest_upload_at := null;
+    elsif tg_op = 'UPDATE' then
+      new.book_count := old.book_count;
+      new.total_downloads := old.total_downloads;
+      new.total_views := old.total_views;
+      new.earliest_year := old.earliest_year;
+      new.latest_year := old.latest_year;
+      new.latest_upload_at := old.latest_upload_at;
+    end if;
   end if;
   return new;
 end $$;
@@ -697,6 +736,147 @@ end $$;
 drop trigger if exists authors_before_write_trg on public.authors;
 create trigger authors_before_write_trg before insert or update on public.authors
   for each row execute function public.authors_before_write();
+
+create or replace function public.sync_author_stats_for_name(p_raw_name text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_clean text := btrim(regexp_replace(coalesce(p_raw_name, ''), '\s+', ' ', 'g'));
+  v_norm  text := lower(v_clean);
+  v_stat  record;
+begin
+  if v_norm = '' then return; end if;
+
+  select
+    max(btrim(regexp_replace(b.author, '\s+', ' ', 'g'))) as display_name,
+    count(*)::int as cnt,
+    coalesce(sum(b.download_count), 0)::bigint as dl,
+    coalesce(sum(b.view_count), 0)::bigint as vw,
+    min(b.published_year) filter (where b.published_year > 0) as min_yr,
+    max(b.published_year) filter (where b.published_year > 0) as max_yr,
+    max(b.created_at) as max_created,
+    max(b.author_avatar_url) filter (where nullif(btrim(b.author_avatar_url), '') is not null) as any_avatar
+  into v_stat
+  from public.books b
+  where b.status = 'approved'
+    and not coalesce(b.is_private, false)
+    and lower(btrim(b.author)) = v_norm;
+
+  perform set_config('app.bypass_author_guard', '1', true);
+
+  if coalesce(v_stat.cnt, 0) > 0 then
+    insert into public.authors (
+      name, avatar_url, book_count, total_downloads, total_views, earliest_year, latest_year, latest_upload_at
+    )
+    values (
+      coalesce(v_stat.display_name, v_clean),
+      v_stat.any_avatar,
+      v_stat.cnt,
+      v_stat.dl,
+      v_stat.vw,
+      v_stat.min_yr,
+      v_stat.max_yr,
+      v_stat.max_created
+    )
+    on conflict (normalized_name) do update set
+      avatar_url       = coalesce(public.authors.avatar_url, excluded.avatar_url),
+      book_count       = excluded.book_count,
+      total_downloads  = excluded.total_downloads,
+      total_views      = excluded.total_views,
+      earliest_year    = excluded.earliest_year,
+      latest_year      = excluded.latest_year,
+      latest_upload_at = excluded.latest_upload_at,
+      updated_at       = now();
+  else
+    update public.authors
+    set
+      book_count       = 0,
+      total_downloads  = 0,
+      total_views      = 0,
+      earliest_year    = null,
+      latest_year      = null,
+      latest_upload_at = null,
+      updated_at       = now()
+    where normalized_name = v_norm;
+  end if;
+
+  perform set_config('app.bypass_author_guard', '0', true);
+end $$;
+
+create or replace function public.books_sync_author_stats() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_norm text;
+begin
+  if tg_op = 'UPDATE'
+     and old.author is not distinct from new.author
+     and old.status is not distinct from new.status
+     and coalesce(old.is_private, false) = coalesce(new.is_private, false)
+     and old.published_year is not distinct from new.published_year
+     and old.author_avatar_url is not distinct from new.author_avatar_url then
+    if new.status = 'approved' and not coalesce(new.is_private, false)
+       and (old.download_count is distinct from new.download_count or old.view_count is distinct from new.view_count) then
+      v_norm := lower(btrim(regexp_replace(coalesce(new.author, ''), '\s+', ' ', 'g')));
+      if v_norm <> '' then
+        perform set_config('app.bypass_author_guard', '1', true);
+        update public.authors
+        set
+          total_downloads = greatest(0, total_downloads + coalesce(new.download_count, 0) - coalesce(old.download_count, 0)),
+          total_views     = greatest(0, total_views + coalesce(new.view_count, 0) - coalesce(old.view_count, 0))
+        where normalized_name = v_norm;
+        perform set_config('app.bypass_author_guard', '0', true);
+      end if;
+    end if;
+    return null;
+  end if;
+
+  if tg_op = 'DELETE' or tg_op = 'UPDATE' then
+    if old.author is not null and btrim(old.author) <> '' then
+      perform public.sync_author_stats_for_name(old.author);
+    end if;
+  end if;
+  if tg_op = 'INSERT' or tg_op = 'UPDATE' then
+    if new.author is not null and btrim(new.author) <> '' then
+      perform public.sync_author_stats_for_name(new.author);
+    end if;
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists books_sync_author_trg on public.books;
+create trigger books_sync_author_trg after insert or update or delete on public.books
+  for each row execute function public.books_sync_author_stats();
+
+-- One-time idempotent backfill of pre-aggregated author stats
+do $$ begin
+  perform set_config('app.bypass_author_guard', '1', true);
+  insert into public.authors (
+    name, avatar_url, book_count, total_downloads, total_views, earliest_year, latest_year, latest_upload_at
+  )
+  select
+    max(btrim(regexp_replace(b.author, '\s+', ' ', 'g'))),
+    max(b.author_avatar_url) filter (where nullif(btrim(b.author_avatar_url), '') is not null),
+    count(*)::int,
+    coalesce(sum(b.download_count), 0)::bigint,
+    coalesce(sum(b.view_count), 0)::bigint,
+    min(b.published_year) filter (where b.published_year > 0),
+    max(b.published_year) filter (where b.published_year > 0),
+    max(b.created_at)
+  from public.books b
+  where b.status = 'approved'
+    and not coalesce(b.is_private, false)
+    and nullif(btrim(b.author), '') is not null
+  group by lower(btrim(regexp_replace(b.author, '\s+', ' ', 'g')))
+  on conflict (normalized_name) do update set
+    avatar_url       = coalesce(public.authors.avatar_url, excluded.avatar_url),
+    book_count       = excluded.book_count,
+    total_downloads  = excluded.total_downloads,
+    total_views      = excluded.total_views,
+    earliest_year    = excluded.earliest_year,
+    latest_year      = excluded.latest_year,
+    latest_upload_at = excluded.latest_upload_at,
+    updated_at       = now();
+  perform set_config('app.bypass_author_guard', '0', true);
+end $$;
 
 create table if not exists public.author_follows (
   user_id                uuid not null references public.profiles(id) on delete cascade,
@@ -1337,6 +1517,7 @@ do $$ declare r record; begin
     where n.nspname = 'public'
       and p.proname = any (array[
         'category_descendants','search_books','trending_books','related_books','inc_book_counter',
+        'autocomplete_authors','match_author_exact','search_authors_directory','get_top_topics','get_top_tags',
         'get_creator_follow_state','get_public_profile','get_author_follower_count',
         'top_requests','fulfill_request','reject_request',
         'get_public_collections','get_public_collections_by_owner','get_collection_detail',
@@ -1517,6 +1698,201 @@ language sql stable security definer set search_path = public as $$
   select count(*)::int
   from public.author_follows
   where normalized_author_name = lower(btrim(regexp_replace(coalesce(p_author_name, ''), '\s+', ' ', 'g')));
+$$;
+
+-- Scalable indexed autocomplete for Upload screen author picker
+create or replace function public.autocomplete_authors(
+  p_query text default '',
+  p_limit int default 8
+)
+returns table (
+  name            text,
+  avatar_url      text,
+  bio             text,
+  book_count      int,
+  total_downloads bigint
+)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_q   text := lower(btrim(regexp_replace(coalesce(p_query, ''), '\s+', ' ', 'g')));
+  v_pat text;
+  v_lim int := least(greatest(coalesce(p_limit, 8), 1), 24);
+begin
+  if v_q = '' then
+    return query
+    select a.name, a.avatar_url, a.bio, a.book_count, a.total_downloads
+    from public.authors a
+    where a.book_count > 0 or a.avatar_url is not null or a.bio is not null
+    order by a.book_count desc, a.total_downloads desc, a.latest_upload_at desc nulls last
+    limit v_lim;
+  else
+    v_pat := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+    return query
+    select a.name, a.avatar_url, a.bio, a.book_count, a.total_downloads
+    from public.authors a
+    where a.normalized_name like v_pat
+    order by
+      case when a.normalized_name = v_q then 0
+           when a.normalized_name like replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%' then 1
+           else 2 end asc,
+      a.book_count desc,
+      a.total_downloads desc
+    limit v_lim;
+  end if;
+end $$;
+
+-- O(1) indexed exact match lookup for Upload screen author check
+create or replace function public.match_author_exact(p_name text)
+returns table (
+  name            text,
+  avatar_url      text,
+  bio             text,
+  book_count      int,
+  total_downloads bigint
+)
+language sql stable security definer set search_path = public as $$
+  select a.name, a.avatar_url, a.bio, a.book_count, a.total_downloads
+  from public.authors a
+  where a.normalized_name = lower(btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')))
+  limit 1;
+$$;
+
+-- Server-side paginated directory RPC (lateral cover lookup only for current page rows)
+create or replace function public.search_authors_directory(
+  p_query  text default null,
+  p_sort   text default 'books',
+  p_limit  int default 24,
+  p_offset int default 0
+)
+returns table (
+  name             text,
+  avatar_url       text,
+  bio              text,
+  book_count       int,
+  total_downloads  bigint,
+  total_views      bigint,
+  earliest_year    integer,
+  latest_year      integer,
+  latest_upload_at timestamptz,
+  preview_covers   jsonb,
+  categories       text[]
+)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_q   text := lower(btrim(regexp_replace(coalesce(p_query, ''), '\s+', ' ', 'g')));
+  v_pat text;
+  v_lim int := least(greatest(coalesce(p_limit, 24), 1), 49);
+  v_off int := greatest(coalesce(p_offset, 0), 0);
+begin
+  if v_q <> '' then
+    v_pat := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  end if;
+
+  return query
+  with page_authors as (
+    select a.*
+    from public.authors a
+    where a.book_count > 0
+      and (v_q = '' or a.normalized_name like v_pat)
+    order by
+      case when p_sort = 'downloads'  then a.total_downloads end desc nulls last,
+      case when p_sort = 'latest_pub' then a.latest_year end desc nulls last,
+      case when p_sort = 'latest_pub' then a.latest_upload_at end desc nulls last,
+      case when p_sort = 'name'       then a.name end asc nulls last,
+      a.book_count desc,
+      a.total_downloads desc,
+      a.latest_upload_at desc nulls last
+    limit v_lim offset v_off
+  )
+  select
+    pa.name,
+    pa.avatar_url,
+    pa.bio,
+    pa.book_count,
+    pa.total_downloads,
+    pa.total_views,
+    pa.earliest_year,
+    pa.latest_year,
+    pa.latest_upload_at,
+    coalesce(cov.preview_covers, '[]'::jsonb) as preview_covers,
+    coalesce(cov.cats, array[]::text[]) as categories
+  from page_authors pa
+  left join lateral (
+    select
+      jsonb_agg(jsonb_build_object(
+        'book_id', b.id,
+        'title', b.title,
+        'cover_url', b.cover_url
+      ) order by b.created_at desc) as preview_covers,
+      array_remove(array_agg(distinct b.category), null) as cats
+    from (
+      select id, title, cover_url, category, created_at
+      from public.books b
+      where b.status = 'approved'
+        and not coalesce(b.is_private, false)
+        and lower(btrim(b.author)) = pa.normalized_name
+      order by b.created_at desc
+      limit 4
+    ) b
+  ) cov on true;
+end $$;
+
+-- Server-side aggregated top topics (avoids arbitrary client row-limit sampling)
+create or replace function public.get_top_topics(p_limit int default 80)
+returns table (
+  id         bigint,
+  name       text,
+  slug       text,
+  sort_order int,
+  book_count int
+)
+language sql stable security definer set search_path = public as $$
+  with topic_books as (
+    select
+      btrim(b.category) as cat_name,
+      count(*)::int as cnt
+    from public.books b
+    where b.status = 'approved'
+      and not coalesce(b.is_private, false)
+      and nullif(btrim(b.category), '') is not null
+    group by btrim(b.category)
+  )
+  select
+    c.id,
+    coalesce(c.name, tb.cat_name) as name,
+    coalesce(c.slug, lower(regexp_replace(tb.cat_name, '\s+', '-', 'g'))) as slug,
+    coalesce(c.sort_order, 200) as sort_order,
+    coalesce(tb.cnt, 0)::int as book_count
+  from public.categories c
+  full outer join topic_books tb
+    on lower(btrim(c.name)) = lower(tb.cat_name)
+  where (c.id is null or c.is_active)
+  order by coalesce(tb.cnt, 0) desc, coalesce(c.sort_order, 200) asc, coalesce(c.name, tb.cat_name) asc
+  limit least(greatest(coalesce(p_limit, 80), 1), 200);
+$$;
+
+-- Server-side aggregated top tags
+create or replace function public.get_top_tags(p_limit int default 40)
+returns table (
+  id         bigint,
+  name       text,
+  slug       text,
+  kind       text,
+  book_count int
+)
+language sql stable security definer set search_path = public as $$
+  select
+    t.id,
+    t.name,
+    t.slug,
+    t.kind,
+    count(bt.book_id)::int as book_count
+  from public.tags t
+  join public.book_tags bt on bt.tag_id = t.id
+  join public.books b on b.id = bt.book_id and b.status = 'approved' and not coalesce(b.is_private, false)
+  group by t.id, t.name, t.slug, t.kind
+  order by count(bt.book_id) desc, t.name asc
+  limit least(greatest(coalesce(p_limit, 40), 1), 120);
 $$;
 
 create or replace function public.top_requests(
@@ -2463,10 +2839,12 @@ do $$ declare r record; begin
         'handle_new_user','profiles_guard','profiles_audit',
         'categories_guard','books_sync_category','books_guard','books_after_status',
         'history_to_progress','trg_counter','reviews_guard',
-        'authors_before_write','book_requests_guard','book_requests_autovote','request_votes_cnt',
+        'authors_before_write','sync_author_stats_for_name','books_sync_author_stats',
+        'book_requests_guard','book_requests_autovote','request_votes_cnt',
         'collections_limit','collections_before_write','collection_books_before_insert',
         'sync_collection_book_count','sync_collection_save_count','reports_guard',
         'category_descendants','search_books','trending_books','related_books','inc_book_counter',
+        'autocomplete_authors','match_author_exact','search_authors_directory','get_top_topics','get_top_tags',
         'get_public_profile','get_creator_follow_state','get_author_follower_count',
         'top_requests','fulfill_request','reject_request',
         'get_public_collections','get_public_collections_by_owner','get_collection_detail',
@@ -2488,6 +2866,11 @@ grant execute on function
   public.search_books(text, text, text, text, text, int, int, bigint),
   public.trending_books(int, int),
   public.related_books(uuid, int),
+  public.autocomplete_authors(text, int),
+  public.match_author_exact(text),
+  public.search_authors_directory(text, text, int, int),
+  public.get_top_topics(int),
+  public.get_top_tags(int),
   public.get_public_profile(text),
   public.get_creator_follow_state(uuid),
   public.get_author_follower_count(text),

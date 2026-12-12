@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { AuthorSummary, Book } from '../../types';
 import {
-  getAuthorsDirectory,
+  searchAuthorsDirectoryPage,
   getBookPublicationSortTimestamp,
   getBooksByAuthor,
   getUserAuthorFollows,
@@ -131,9 +131,11 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
   const { t, formatNumber, formatDate, lang } = useI18n();
   const [toastMsg, showToast] = useToast(3000);
 
-  // Directory State
+  // Directory State (Server-side paginated)
   const [authors, setAuthors] = useState<AuthorSummary[]>([]);
   const [dirLoading, setDirLoading] = useState(true);
+  const [dirLoadingMore, setDirLoadingMore] = useState(false);
+  const [dirHasMore, setDirHasMore] = useState(false);
   const [dirError, setDirError] = useState<string | null>(null);
   const [dirQuery, setDirQuery] = useState('');
   const [dirSort, setDirSort] = useState<DirectorySort>('books');
@@ -166,23 +168,56 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
   const [bioDraft, setBioDraft] = useState('');
   const [isSavingBio, setIsSavingBio] = useState(false);
 
-  // Load Directory (also gives us real rank for author detail)
-  const loadDirectory = async () => {
-    setDirLoading(true);
-    setDirError(null);
+  const DIRECTORY_PAGE_SIZE = 24;
+
+  // Load Directory (server-side search, sort & pagination)
+  const loadDirectory = async (reset = true) => {
+    if (reset) {
+      setDirLoading(true);
+      setDirError(null);
+    } else {
+      setDirLoadingMore(true);
+    }
     try {
-      const list = await getAuthorsDirectory();
-      setAuthors(list);
+      const nextOffset = reset ? 0 : authors.length;
+      const res = await searchAuthorsDirectoryPage({
+        query: dirQuery,
+        sort: dirSort,
+        limit: DIRECTORY_PAGE_SIZE,
+        offset: nextOffset,
+      });
+      if (reset) {
+        setAuthors(res.authors);
+      } else {
+        setAuthors((prev) => {
+          const seen = new Set(prev.map((a) => a.name.trim().toLowerCase()));
+          const merged = [...prev];
+          for (const item of res.authors) {
+            const k = item.name.trim().toLowerCase();
+            if (!seen.has(k)) {
+              seen.add(k);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      }
+      setDirHasMore(res.hasMore);
     } catch (err) {
-      setDirError(toUserFriendlyError(err, lang));
+      if (reset) setDirError(toUserFriendlyError(err, lang));
     } finally {
-      setDirLoading(false);
+      if (reset) setDirLoading(false);
+      else setDirLoadingMore(false);
     }
   };
 
   useEffect(() => {
-    loadDirectory();
-  }, []);
+    const delay = dirQuery.trim() ? 240 : 0;
+    const timer = window.setTimeout(() => {
+      void loadDirectory(true);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [dirQuery, dirSort]);
 
   useEffect(() => {
     let active = true;
@@ -226,42 +261,14 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
 
   useEffect(() => {
     const onChanged = () => {
-      loadDirectory();
+      void loadDirectory(true);
       if (authorName) loadAuthorWorks(authorName);
     };
     window.addEventListener('ebookbd:books_changed', onChanged);
     return () => window.removeEventListener('ebookbd:books_changed', onChanged);
-  }, [authorName]);
+  }, [authorName, dirQuery, dirSort]);
 
-  const filteredAuthors = useMemo(() => {
-    const q = dirQuery.trim().toLowerCase();
-    let list = q
-      ? authors.filter(
-          (a) =>
-            a.name.toLowerCase().includes(q) ||
-            a.categories.some((c) => c.toLowerCase().includes(q))
-        )
-      : [...authors];
-
-    list.sort((a, b) => {
-      switch (dirSort) {
-        case 'downloads':
-          return b.total_downloads - a.total_downloads || b.book_count - a.book_count;
-        case 'latest_pub': {
-          const yrA = a.latest_year ?? 0;
-          const yrB = b.latest_year ?? 0;
-          if (yrA !== yrB) return yrB - yrA;
-          return b.latest_upload_at.localeCompare(a.latest_upload_at);
-        }
-        case 'name':
-          return a.name.localeCompare(b.name);
-        case 'books':
-        default:
-          return b.book_count - a.book_count || b.total_downloads - a.total_downloads;
-      }
-    });
-    return list;
-  }, [authors, dirQuery, dirSort]);
+  const filteredAuthors = authors;
 
   const availableYears = useMemo(() => {
     const yrs = new Set<number>();
@@ -1050,7 +1057,7 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
           ))}
         </div>
       ) : dirError ? (
-        <ErrorState message={dirError} onRetry={loadDirectory} />
+        <ErrorState message={dirError} onRetry={() => void loadDirectory(true)} />
       ) : filteredAuthors.length === 0 ? (
         <EmptyState
           title={t.authors.emptyTitle}
@@ -1196,6 +1203,19 @@ export const AuthorsScreen: React.FC<AuthorsScreenProps> = ({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {!dirLoading && !dirError && dirHasMore && (
+        <div className="flex justify-center pt-2">
+          <Button
+            variant="secondary"
+            size="md"
+            loading={dirLoadingMore}
+            onClick={() => void loadDirectory(false)}
+          >
+            {lang === 'bn' ? 'আরও লেখক দেখুন' : 'Load more authors'}
+          </Button>
         </div>
       )}
     </div>

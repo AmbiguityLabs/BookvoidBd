@@ -716,13 +716,50 @@ export function getCategories(): Promise<Category[]> {
     5 * 60_000,
     20 * 60_000,
     async () => {
+      // Fast server-side aggregation RPC for large catalogs
+      try {
+        const { data: rpcTopics, error: rpcErr } = await supabase.rpc('get_top_topics', {
+          p_limit: 120,
+        });
+        if (!rpcErr && Array.isArray(rpcTopics)) {
+          const list: Category[] = [];
+          for (const row of rpcTopics as Array<{
+            id?: number | null;
+            name?: string | null;
+            slug?: string | null;
+            sort_order?: number | null;
+            book_count?: number | null;
+          }>) {
+            const cleanName = (row.name || '').trim();
+            if (!cleanName || isLegacyLocalCategoryName(cleanName)) continue;
+            const count = Number(row.book_count || 0);
+            list.push({
+              id: row.id ?? undefined,
+              name: cleanName,
+              slug: row.slug || toTagSlug(cleanName),
+              description: null,
+              parent_id: null,
+              kind: 'topic',
+              sort_order: row.sort_order ?? 200,
+              is_active: true,
+              book_count: count,
+              total_book_count: count,
+            });
+          }
+          if (list.length > 0) return list;
+        }
+      } catch {
+        // Fall through to bounded query if RPC not yet installed
+      }
+
       let dbCategories: Category[] = [];
       try {
         const { data: cats, error: catsErr } = await supabase
           .from('categories')
           .select('*')
           .eq('is_active', true)
-          .order('sort_order', { ascending: true });
+          .order('sort_order', { ascending: true })
+          .limit(200);
         if (!catsErr && Array.isArray(cats)) {
           dbCategories = cats as Category[];
         }
@@ -752,7 +789,8 @@ export function getCategories(): Promise<Category[]> {
           .select('category, category_id')
           .eq('status', 'approved')
           .eq('is_private', false)
-          .limit(500);
+          .order('created_at', { ascending: false })
+          .limit(300);
 
         if (Array.isArray(bookCats)) {
           const countByCatId = new Map<number, number>();
@@ -924,19 +962,45 @@ export function getTags(): Promise<Tag[]> {
     10 * 60_000,
     30 * 60_000,
     async () => {
+      // Fast server-side SQL aggregation RPC for large catalogs
+      try {
+        const { data: rpcTags, error: rpcErr } = await supabase.rpc('get_top_tags', {
+          p_limit: 50,
+        });
+        if (!rpcErr && Array.isArray(rpcTags) && rpcTags.length > 0) {
+          return (rpcTags as Array<{
+            id?: number;
+            name: string;
+            slug: string;
+            kind?: string;
+            book_count?: number;
+          }>)
+            .filter((t) => Number(t.book_count || 0) > 0)
+            .map((t) => ({
+              id: t.id,
+              name: t.name,
+              slug: t.slug,
+              kind: t.kind || 'topic',
+              book_count: Number(t.book_count || 0),
+            }));
+        }
+      } catch {
+        // Fall through to bounded client merge
+      }
+
       const tagMap = new Map<string, Tag>();
 
       try {
         const [{ data: tagRows }, { data: bookTagLinks }, { data: bookRows }] = await Promise.all([
-          supabase.from('tags').select('*'),
-          supabase.from('book_tags').select('tag_id').limit(1000),
+          supabase.from('tags').select('*').limit(150),
+          supabase.from('book_tags').select('tag_id').limit(500),
           supabase
             .from('books')
             .select('id, description')
             .eq('status', 'approved')
             .eq('is_private', false)
             .order('created_at', { ascending: false })
-            .limit(350),
+            .limit(150),
         ]);
 
         const usageByTagId = new Map<number, number>();
@@ -3264,7 +3328,375 @@ export async function saveAuthorPhoto(
 }
 
 /**
- * Aggregate approved public books by author with optional author portraits
+ * Lightweight, index-backed author autocomplete for large-scale databases.
+ * Never loads full catalog; queries only up to `limit` matching rows on demand.
+ */
+export async function searchAuthorsAutocomplete(
+  query: string,
+  limit = 8
+): Promise<AuthorSummary[]> {
+  const clean = query.trim().replace(/\s+/g, ' ');
+  const norm = normalizeAuthorKey(clean);
+  const safeLim = Math.min(Math.max(limit, 1), 24);
+
+  return cachedSWR(
+    `authors:ac:${norm || '__top__'}:${safeLim}`,
+    60_000,
+    240_000,
+    async () => {
+      // 1. Primary fast path: trigram-indexed RPC on public.authors
+      try {
+        const { data: rpcRows, error: rpcErr } = await supabase.rpc('autocomplete_authors', {
+          p_query: clean,
+          p_limit: safeLim,
+        });
+        if (!rpcErr && Array.isArray(rpcRows)) {
+          const localMeta = readLocalAuthorMeta();
+          return (rpcRows as Array<{
+            name: string;
+            avatar_url?: string | null;
+            bio?: string | null;
+            book_count?: number;
+            total_downloads?: number;
+          }>).map((r): AuthorSummary => {
+            const k = normalizeAuthorKey(r.name);
+            const loc = localMeta[k];
+            return {
+              name: r.name,
+              slug: encodeURIComponent(r.name),
+              avatar_url: r.avatar_url || loc?.avatar_url || null,
+              bio: r.bio ?? loc?.bio ?? null,
+              book_count: Number(r.book_count || 0),
+              total_downloads: Number(r.total_downloads || 0),
+              total_views: 0,
+              avg_rating: 0,
+              earliest_year: null,
+              latest_year: null,
+              latest_upload_at: '',
+              preview_covers: [],
+              categories: [],
+            };
+          });
+        }
+      } catch {
+        // Fallback below if RPC not yet installed
+      }
+
+      // 2. Fallback: indexed query on public.authors + bounded trigram books query
+      const safe = sanitizeFilterQuery(clean);
+      const localMeta = readLocalAuthorMeta();
+      const map = new Map<string, AuthorSummary>();
+
+      if (authorsTableAvailable !== false) {
+        try {
+          let q = supabase.from('authors').select('name, avatar_url, bio').limit(safeLim);
+          if (safe) {
+            q = q.ilike('name', `%${safe}%`);
+          }
+          const { data: aRows, error: aErr } = await q;
+          if (!aErr && Array.isArray(aRows)) {
+            authorsTableAvailable = true;
+            for (const row of aRows as Array<{ name: string; avatar_url?: string | null; bio?: string | null }>) {
+              const k = normalizeAuthorKey(row.name);
+              if (!k || map.has(k)) continue;
+              const loc = localMeta[k];
+              map.set(k, {
+                name: row.name,
+                slug: encodeURIComponent(row.name),
+                avatar_url: row.avatar_url || loc?.avatar_url || null,
+                bio: row.bio ?? loc?.bio ?? null,
+                book_count: 0,
+                total_downloads: 0,
+                total_views: 0,
+                avg_rating: 0,
+                earliest_year: null,
+                latest_year: null,
+                latest_upload_at: '',
+                preview_covers: [],
+                categories: [],
+              });
+            }
+          } else if (isMissingCapabilityError(aErr)) {
+            authorsTableAvailable = false;
+          }
+        } catch {}
+      }
+
+      if (map.size < safeLim) {
+        let bq = supabase
+          .from('books')
+          .select('author, author_avatar_url, download_count, created_at')
+          .eq('status', 'approved')
+          .eq('is_private', false)
+          .order('download_count', { ascending: false })
+          .limit(safeLim * 4);
+        if (safe) {
+          bq = bq.ilike('author', `%${safe}%`);
+        }
+        const { data: bRows } = await bq;
+        for (const row of (bRows || []) as Array<{
+          author?: string | null;
+          author_avatar_url?: string | null;
+          download_count?: number;
+          created_at?: string;
+        }>) {
+          const display = (row.author || '').trim().replace(/\s+/g, ' ');
+          if (!display) continue;
+          const k = normalizeAuthorKey(display);
+          const existing = map.get(k);
+          if (existing) {
+            existing.book_count += 1;
+            existing.total_downloads += row.download_count || 0;
+            if (!existing.avatar_url && row.author_avatar_url) {
+              existing.avatar_url = row.author_avatar_url;
+            }
+          } else if (map.size < safeLim) {
+            const loc = localMeta[k];
+            map.set(k, {
+              name: display,
+              slug: encodeURIComponent(display),
+              avatar_url: loc?.avatar_url || row.author_avatar_url || null,
+              bio: loc?.bio ?? null,
+              book_count: 1,
+              total_downloads: row.download_count || 0,
+              total_views: 0,
+              avg_rating: 0,
+              earliest_year: null,
+              latest_year: null,
+              latest_upload_at: row.created_at || '',
+              preview_covers: [],
+              categories: [],
+            });
+          }
+        }
+      }
+
+      return Array.from(map.values())
+        .sort((a, b) => {
+          if (norm) {
+            const aStarts = normalizeAuthorKey(a.name).startsWith(norm) ? 0 : 1;
+            const bStarts = normalizeAuthorKey(b.name).startsWith(norm) ? 0 : 1;
+            if (aStarts !== bStarts) return aStarts - bStarts;
+          }
+          return b.book_count - a.book_count || b.total_downloads - a.total_downloads;
+        })
+        .slice(0, safeLim);
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * O(1) indexed exact match lookup for checking whether an author already exists in a large DB.
+ */
+export async function findExactAuthor(authorName: string): Promise<AuthorSummary | null> {
+  const clean = authorName.trim().replace(/\s+/g, ' ');
+  const key = normalizeAuthorKey(clean);
+  if (!key) return null;
+
+  return cachedSWR(
+    `authors:exact:${key}`,
+    60_000,
+    240_000,
+    async () => {
+      const localRec = readLocalAuthorMeta()[key];
+
+      try {
+        const { data: rpcRows, error: rpcErr } = await supabase.rpc('match_author_exact', {
+          p_name: clean,
+        });
+        if (!rpcErr && Array.isArray(rpcRows)) {
+          const row = rpcRows[0] as
+            | {
+                name: string;
+                avatar_url?: string | null;
+                bio?: string | null;
+                book_count?: number;
+                total_downloads?: number;
+              }
+            | undefined;
+          if (row) {
+            return {
+              name: row.name,
+              slug: encodeURIComponent(row.name),
+              avatar_url: row.avatar_url || localRec?.avatar_url || null,
+              bio: row.bio ?? localRec?.bio ?? null,
+              book_count: Number(row.book_count || 0),
+              total_downloads: Number(row.total_downloads || 0),
+              total_views: 0,
+              avg_rating: 0,
+              earliest_year: null,
+              latest_year: null,
+              latest_upload_at: '',
+              preview_covers: [],
+              categories: [],
+            };
+          }
+          return null;
+        }
+      } catch {
+        // Fallback below if RPC not yet installed
+      }
+
+      if (authorsTableAvailable !== false) {
+        try {
+          const { data: aRow, error: aErr } = await supabase
+            .from('authors')
+            .select('name, avatar_url, bio')
+            .eq('normalized_name', key)
+            .maybeSingle();
+          if (!aErr && aRow) {
+            authorsTableAvailable = true;
+            return {
+              name: aRow.name,
+              slug: encodeURIComponent(aRow.name),
+              avatar_url: aRow.avatar_url || localRec?.avatar_url || null,
+              bio: aRow.bio ?? localRec?.bio ?? null,
+              book_count: 1,
+              total_downloads: 0,
+              total_views: 0,
+              avg_rating: 0,
+              earliest_year: null,
+              latest_year: null,
+              latest_upload_at: '',
+              preview_covers: [],
+              categories: [],
+            };
+          }
+          if (isMissingCapabilityError(aErr)) authorsTableAvailable = false;
+        } catch {}
+      }
+
+      const safe = sanitizeFilterQuery(clean);
+      const { data: bRow } = await supabase
+        .from('books')
+        .select('author, author_avatar_url, created_at')
+        .eq('status', 'approved')
+        .eq('is_private', false)
+        .ilike('author', safe)
+        .limit(1)
+        .maybeSingle();
+
+      if (bRow && normalizeAuthorKey(bRow.author) === key) {
+        return {
+          name: (bRow.author || clean).trim(),
+          slug: encodeURIComponent((bRow.author || clean).trim()),
+          avatar_url: localRec?.avatar_url || bRow.author_avatar_url || null,
+          bio: localRec?.bio ?? null,
+          book_count: 1,
+          total_downloads: 0,
+          total_views: 0,
+          avg_rating: 0,
+          earliest_year: null,
+          latest_year: null,
+          latest_upload_at: bRow.created_at || '',
+          preview_covers: [],
+          categories: [],
+        };
+      }
+
+      return null;
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * Server-side paginated author directory lookup for large-scale databases.
+ */
+export async function searchAuthorsDirectoryPage(params: {
+  query?: string;
+  sort?: 'books' | 'downloads' | 'latest_pub' | 'name';
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{ authors: AuthorSummary[]; hasMore: boolean }> {
+  const clean = (params.query || '').trim().replace(/\s+/g, ' ');
+  const sort = params.sort || 'books';
+  const limit = Math.min(Math.max(params.limit ?? 24, 1), 48);
+  const offset = Math.max(params.offset ?? 0, 0);
+
+  return cachedSWR(
+    `authors:page:${normalizeAuthorKey(clean)}:${sort}:${limit}:${offset}`,
+    45_000,
+    180_000,
+    async () => {
+      try {
+        const { data: rpcRows, error: rpcErr } = await supabase.rpc('search_authors_directory', {
+          p_query: clean || null,
+          p_sort: sort,
+          p_limit: limit + 1,
+          p_offset: offset,
+        });
+        if (!rpcErr && Array.isArray(rpcRows)) {
+          const hasMore = rpcRows.length > limit;
+          const sliced = rpcRows.slice(0, limit);
+          const localMeta = readLocalAuthorMeta();
+          const authors = sliced.map((r: any): AuthorSummary => {
+            const k = normalizeAuthorKey(r.name);
+            const loc = localMeta[k];
+            const covers = Array.isArray(r.preview_covers) ? r.preview_covers : [];
+            return {
+              name: r.name,
+              slug: encodeURIComponent(r.name),
+              avatar_url: r.avatar_url || loc?.avatar_url || null,
+              bio: r.bio ?? loc?.bio ?? null,
+              book_count: Number(r.book_count || 0),
+              total_downloads: Number(r.total_downloads || 0),
+              total_views: Number(r.total_views || 0),
+              avg_rating: 0,
+              earliest_year: r.earliest_year ?? null,
+              latest_year: r.latest_year ?? null,
+              latest_upload_at: r.latest_upload_at || '',
+              preview_covers: covers,
+              categories: Array.isArray(r.categories) ? r.categories : [],
+            };
+          });
+          return { authors, hasMore };
+        }
+      } catch {
+        // Fallback below when RPC is not yet deployed
+      }
+
+      // Bounded fallback when SQL RPC is unavailable
+      const all = await getAuthorsDirectory();
+      const qLower = clean.toLowerCase();
+      const filtered = qLower
+        ? all.filter(
+            (a) =>
+              a.name.toLowerCase().includes(qLower) ||
+              a.categories.some((c) => c.toLowerCase().includes(qLower))
+          )
+        : [...all];
+
+      filtered.sort((a, b) => {
+        switch (sort) {
+          case 'downloads':
+            return b.total_downloads - a.total_downloads || b.book_count - a.book_count;
+          case 'latest_pub': {
+            const yrA = a.latest_year ?? 0;
+            const yrB = b.latest_year ?? 0;
+            if (yrA !== yrB) return yrB - yrA;
+            return b.latest_upload_at.localeCompare(a.latest_upload_at);
+          }
+          case 'name':
+            return a.name.localeCompare(b.name);
+          case 'books':
+          default:
+            return b.book_count - a.book_count || b.total_downloads - a.total_downloads;
+        }
+      });
+
+      return {
+        authors: filtered.slice(offset, offset + limit),
+        hasMore: offset + limit < filtered.length,
+      };
+    },
+    { persistL2: true }
+  );
+}
+
+/**
+ * Legacy directory helper (bounded fallback for pre-migration environments)
  */
 export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
   return cachedSWR(
@@ -3272,32 +3704,58 @@ export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
     60_000,
     240_000,
     async () => {
-      const allBooksRaw: Book[] = [];
-      const pageSize = 500;
-      for (let from = 0; from < 2000; from += pageSize) {
-        const { data, error } = await supabase
-          .from('books')
-          .select(BOOK_LIST_COLUMNS)
-          .eq('status', 'approved')
-          .eq('is_private', false)
-          .order('created_at', { ascending: false })
-          .range(from, from + pageSize - 1);
-        if (error) throw error;
-        const rows = (data || []) as unknown as Book[];
-        allBooksRaw.push(...rows);
-        if (rows.length < pageSize) break;
+      // Try server-side indexed RPC first (fast, pre-aggregated)
+      try {
+        const { data: rpcRows, error: rpcErr } = await supabase.rpc('search_authors_directory', {
+          p_query: null,
+          p_sort: 'books',
+          p_limit: 48,
+          p_offset: 0,
+        });
+        if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0) {
+          const localMeta = readLocalAuthorMeta();
+          return (rpcRows as any[]).map((r): AuthorSummary => {
+            const k = normalizeAuthorKey(r.name);
+            const loc = localMeta[k];
+            return {
+              name: r.name,
+              slug: encodeURIComponent(r.name),
+              avatar_url: r.avatar_url || loc?.avatar_url || null,
+              bio: r.bio ?? loc?.bio ?? null,
+              book_count: Number(r.book_count || 0),
+              total_downloads: Number(r.total_downloads || 0),
+              total_views: Number(r.total_views || 0),
+              avg_rating: 0,
+              earliest_year: r.earliest_year ?? null,
+              latest_year: r.latest_year ?? null,
+              latest_upload_at: r.latest_upload_at || '',
+              preview_covers: Array.isArray(r.preview_covers) ? r.preview_covers : [],
+              categories: Array.isArray(r.categories) ? r.categories : [],
+            };
+          });
+        }
+      } catch {
+        // Fallback below
       }
 
-      const books = hydrateBookList(allBooksRaw);
+      const { data, error } = await supabase
+        .from('books')
+        .select(BOOK_LIST_COLUMNS)
+        .eq('status', 'approved')
+        .eq('is_private', false)
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) throw error;
 
-      // Best-effort fetch of public.authors records
+      const books = hydrateBookList((data || []) as unknown as Book[]);
+
       const authorTableMap = new Map<string, { avatar_url?: string | null; bio?: string | null }>();
       if (authorsTableAvailable !== false) {
         try {
           const { data: aRows, error: aErr } = await supabase
             .from('authors')
             .select('name, avatar_url, bio')
-            .limit(1000);
+            .limit(300);
           if (!aErr && Array.isArray(aRows)) {
             authorsTableAvailable = true;
             for (const row of aRows as any[]) {
@@ -3306,30 +3764,6 @@ export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
             }
           } else if (isMissingCapabilityError(aErr)) {
             authorsTableAvailable = false;
-          }
-        } catch {}
-      }
-
-      // Best-effort fetch of creator profile author photo preference (opt-in)
-      const uploaderIds = Array.from(new Set(books.map((b) => b.uploader_id).filter(Boolean))).slice(0, 120);
-      const profileByAuthorName = new Map<string, string>();
-      if (uploaderIds.length > 0) {
-        try {
-          const { data: pRows } = await supabase
-            .from('profiles')
-            .select('id, display_name, username, avatar_url, preferences')
-            .in('id', uploaderIds);
-          if (Array.isArray(pRows)) {
-            for (const p of pRows as any[]) {
-              const prefs = p.preferences || {};
-              const optPhoto = prefs.author_photo_url || (prefs.use_avatar_as_author ? p.avatar_url : null);
-              if (optPhoto && p.display_name) {
-                profileByAuthorName.set(normalizeAuthorKey(p.display_name), optPhoto);
-              }
-              if (optPhoto && p.username) {
-                profileByAuthorName.set(normalizeAuthorKey(p.username), optPhoto);
-              }
-            }
           }
         } catch {}
       }
@@ -3362,11 +3796,10 @@ export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
         if (!entry) {
           const tableRec = authorTableMap.get(key);
           const localRec = localAuthorMeta[key];
-          const profPhoto = profileByAuthorName.get(key) || null;
           entry = {
             name: displayAuthor,
             books: [],
-            avatar_url: tableRec?.avatar_url || localRec?.avatar_url || b.author_avatar_url || profPhoto || null,
+            avatar_url: tableRec?.avatar_url || localRec?.avatar_url || b.author_avatar_url || null,
             bio: tableRec?.bio || localRec?.bio || null,
             downloads: 0,
             views: 0,
@@ -3427,7 +3860,7 @@ export async function getAuthorsDirectory(): Promise<AuthorSummary[]> {
 
 /**
  * Lightweight featured-authors loader for HomeScreen:
- * Queries only top popular books + authors table in parallel instead of scanning 2,000 books + 120 profiles.
+ * Uses pre-aggregated indexed RPC when available; otherwise queries bounded top books.
  */
 export async function getHomeAuthorsSummary(limit = 10): Promise<AuthorSummary[]> {
   return cachedSWR(
@@ -3435,6 +3868,39 @@ export async function getHomeAuthorsSummary(limit = 10): Promise<AuthorSummary[]
     120_000,
     600_000,
     async () => {
+      try {
+        const { data: rpcRows, error: rpcErr } = await supabase.rpc('search_authors_directory', {
+          p_query: null,
+          p_sort: 'downloads',
+          p_limit: limit,
+          p_offset: 0,
+        });
+        if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0) {
+          const localMeta = readLocalAuthorMeta();
+          return (rpcRows as any[]).map((r): AuthorSummary => {
+            const k = normalizeAuthorKey(r.name);
+            const loc = localMeta[k];
+            return {
+              name: r.name,
+              slug: encodeURIComponent(r.name),
+              avatar_url: r.avatar_url || loc?.avatar_url || null,
+              bio: r.bio ?? loc?.bio ?? null,
+              book_count: Number(r.book_count || 0),
+              total_downloads: Number(r.total_downloads || 0),
+              total_views: Number(r.total_views || 0),
+              avg_rating: 0,
+              earliest_year: r.earliest_year ?? null,
+              latest_year: r.latest_year ?? null,
+              latest_upload_at: r.latest_upload_at || '',
+              preview_covers: Array.isArray(r.preview_covers) ? r.preview_covers : [],
+              categories: Array.isArray(r.categories) ? r.categories : [],
+            };
+          });
+        }
+      } catch {
+        // Fallback below
+      }
+
       const [booksRes, authorsRes] = await Promise.all([
         supabase
           .from('books')
@@ -3442,9 +3908,9 @@ export async function getHomeAuthorsSummary(limit = 10): Promise<AuthorSummary[]
           .eq('status', 'approved')
           .eq('is_private', false)
           .order('download_count', { ascending: false })
-          .limit(120),
+          .limit(80),
         authorsTableAvailable !== false
-          ? supabase.from('authors').select('name, avatar_url, bio').limit(120)
+          ? supabase.from('authors').select('name, avatar_url, bio').limit(80)
           : Promise.resolve({ data: null, error: null }),
       ]);
 
@@ -3533,14 +3999,14 @@ export async function getHomeAuthorsSummary(limit = 10): Promise<AuthorSummary[]
 }
 
 /**
- * Fetch all approved public books authored by a specific writer
+ * Fetch approved public books authored by a specific writer using indexed exact-author lookup
  */
 export async function getBooksByAuthor(authorName: string): Promise<{
   books: Book[];
   avatar_url: string | null;
   bio: string | null;
 }> {
-  const cleanName = authorName.trim();
+  const cleanName = authorName.trim().replace(/\s+/g, ' ');
   const targetKey = normalizeAuthorKey(cleanName);
   if (!targetKey) return { books: [], avatar_url: null, bio: null };
 
@@ -3555,9 +4021,9 @@ export async function getBooksByAuthor(authorName: string): Promise<{
         .select(BOOK_LIST_COLUMNS)
         .eq('status', 'approved')
         .eq('is_private', false)
-        .ilike('author', `%${safe}%`)
+        .ilike('author', safe)
         .order('created_at', { ascending: false })
-        .limit(400);
+        .limit(120);
 
       if (error) throw error;
       const hydrated = hydrateBookList((data || []) as unknown as Book[]).filter(
